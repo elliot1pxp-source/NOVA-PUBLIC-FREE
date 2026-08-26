@@ -13,6 +13,54 @@ export type SearchResult = {
 const USER_AGENT =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 
+// Every outbound request from the server is made with credentials: "omit" so
+// the server never forwards the caller's cookies, session tokens, or any other
+// ambient auth to a third-party (or attacker-controlled) URL. We also only send
+// the minimal headers needed to fetch page content.
+const SERVER_FETCH_INIT: RequestInit = {
+  redirect: "follow",
+  signal: AbortSignal.timeout(15_000),
+  credentials: "omit",
+};
+
+// Guard against Server-Side Request Forgery: the web-search page fetcher is
+// handed URLs that originated from search results (and can be influenced by
+// model/hostile input). Reject anything that isn't a public, routable http/https
+// target — no loopback, no link-local (cloud metadata), no private ranges,
+// no non-http(s) schemes. Without this a malicious result could pivot the
+// server into internal services (admin API, KV, cloud credentials).
+function isPublicHttpUrl(url: string): boolean {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+
+  const hostname = parsed.hostname.toLowerCase();
+  // Block explicit and obfuscated localhost / loopback. Hostnames only.
+  if (hostname === "localhost" || hostname.endsWith(".localhost")) return false;
+  if (hostname === "0.0.0.0" || hostname === "[::]" || hostname === "[::1]") return false;
+
+  // Block IPv6 link-local / unique-local / loopback ranges.
+  if (hostname.startsWith("fe80:") || hostname.startsWith("fc") || hostname.startsWith("fd") || hostname.startsWith("::1")) return false;
+
+  // Block IPv4 private / reserved ranges.
+  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+  if (ipv4) {
+    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
+    if (a > 255 || b > 255) return false;
+    // 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16
+    if (a === 10) return false;
+    if (a === 127) return false;
+    if (a === 172 && b >= 16 && b <= 31) return false;
+    if (a === 192 && b === 168) return false;
+    if (a === 169 && b === 254) return false; // cloud metadata (169.254.169.254)
+  }
+  return true;
+}
+
 const DEFAULT_FETCH_HEADERS = {
   "User-Agent": USER_AGENT,
   Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -57,16 +105,14 @@ function pageHtmlToText(html: string): string {
 
 async function fetchPageContent(url: string): Promise<string | undefined> {
   try {
-    const parsed = new URL(url);
-    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    if (!isPublicHttpUrl(url)) return undefined;
 
     const response = await fetch(url, {
+      ...SERVER_FETCH_INIT,
       headers: {
         ...DEFAULT_FETCH_HEADERS,
         Accept: "text/html,application/xhtml+xml",
       },
-      redirect: "follow",
-      signal: AbortSignal.timeout(15_000),
     });
 
     if (!response.ok) return undefined;
@@ -86,6 +132,7 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
 async function scrapeSerperPage(url: string, apiKey: string): Promise<string | undefined> {
   try {
     const response = await fetch("https://scrape.serper.dev", {
+      ...SERVER_FETCH_INIT,
       method: "POST",
       headers: {
         "X-API-KEY": apiKey,
@@ -136,6 +183,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
 
   try {
     const response = await fetch("https://google.serper.dev/search", {
+      ...SERVER_FETCH_INIT,
       method: "POST",
       headers: {
         "X-API-KEY": apiKey,
@@ -170,6 +218,7 @@ async function searchDuckDuckGoHtml(query: string): Promise<SearchResult[]> {
     const response = await fetch(
       `https://html.duckduckgo.com/html/?${new URLSearchParams({ q: query }).toString()}`,
       {
+        ...SERVER_FETCH_INIT,
         headers: {
           ...DEFAULT_FETCH_HEADERS,
           Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",

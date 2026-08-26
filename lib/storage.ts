@@ -84,6 +84,17 @@ export const branchesKey = (chatId: string) => `${BRANCHES_PREFIX}${chatId}`;
 const CLIENT_ID_KEY = "nova_client_id_v1";
 const CLIENT_ID_COOKIE = "nova_client_id_v1";
 
+function cookieName(): string {
+  if (!isBrowser()) return CLIENT_ID_COOKIE;
+  // The __Host- prefix is the strongest host-only cookie hardening: it
+  // requires Secure + Path=/ and forbids a Domain attribute, so the cookie
+  // can never be scoped to a parent domain or set over plain HTTP. We only
+  // apply it on HTTPS; over plain HTTP (e.g. local dev) we keep the
+  // unprefixed name so the id still persists.
+  const secure = window.location.protocol === "https:";
+  return secure ? `__Host-${CLIENT_ID_COOKIE}` : CLIENT_ID_COOKIE;
+}
+
 function readCookie(name: string): string | null {
   if (!isBrowser()) return null;
   const match = document.cookie.match(new RegExp("(?:^|; )" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^;]*)"));
@@ -92,15 +103,22 @@ function readCookie(name: string): string | null {
 
 function writeCookie(name: string, value: string) {
   if (!isBrowser()) return;
-  // 10-year expiry, available on every path, SameSite=Lax keeps it usable for
-  // top-level navigations (the app is a SPA; no cross-site embedding needed).
-  document.cookie = `${name}=${encodeURIComponent(value)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; path=/; SameSite=Lax`;
+  // Host-scoped (no Domain attr) + Path=/ + SameSite=Lax. Secure is added
+  // only when the page is served over HTTPS so it keeps working in plain-HTTP
+  // dev. NOTE: the cookie is intentionally NOT HttpOnly because client code
+  // reads it via document.cookie; __Host- + Secure + SameSite is the strongest
+  // protection possible for a client-readable cookie.
+  const secure = window.location.protocol === "https:";
+  const flags = ["path=/"];
+  if (secure) flags.push("Secure");
+  flags.push("SameSite=Lax");
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; ${flags.join("; ")}`;
 }
 
 export function getClientId(): string {
   if (!isBrowser()) return "";
 
-  const fromCookie = readCookie(CLIENT_ID_COOKIE);
+  const fromCookie = readCookie(cookieName());
   if (fromCookie) {
     // Keep localStorage in sync so the server-mode logic that reads the id
     // from storage still works even if the cookie is ever stripped.
@@ -116,7 +134,7 @@ export function getClientId(): string {
 
   const fromStorage = window.localStorage.getItem(CLIENT_ID_KEY);
   if (fromStorage) {
-    writeCookie(CLIENT_ID_COOKIE, fromStorage);
+    writeCookie(cookieName(), fromStorage);
     return fromStorage;
   }
 
@@ -126,7 +144,7 @@ export function getClientId(): string {
   } catch {
     // storage full / disabled — the cookie still carries the id
   }
-  writeCookie(CLIENT_ID_COOKIE, generated);
+  writeCookie(cookieName(), generated);
   return generated;
 }
 
