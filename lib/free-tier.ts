@@ -13,6 +13,24 @@ export const FREE_TIER_MESSAGE_LIMIT = 20;
 export const FREE_TIER_BLOCK_DURATION_MS = 3 * 60 * 60 * 1000;
 export const FREE_TIER_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Admin-configurable per-chat message limit for the free tier. Stored in
+ * global settings; falls back to FREE_TIER_MESSAGE_LIMIT when unset/invalid.
+ */
+export async function getFreeTierMessageLimit(): Promise<number> {
+  try {
+    const settings = await readData<{ freeTierMessageLimit?: number }>(
+      STORAGE_KEYS.GLOBAL_SETTINGS,
+      {}
+    );
+    const raw = settings?.freeTierMessageLimit;
+    const n = typeof raw === "number" ? raw : Number(raw);
+    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : FREE_TIER_MESSAGE_LIMIT;
+  } catch {
+    return FREE_TIER_MESSAGE_LIMIT;
+  }
+}
+
 function createEmptyUsage(): FreeTierUsage {
   return {
     count: 0,
@@ -44,12 +62,13 @@ export function formatBlockedUntil(blockedUntil?: string): string | null {
 
 export async function enforceFreeTierLimit(clientId: string, chatId: string, lastUserMessageId?: string) {
   const now = Date.now();
+  const limit = await getFreeTierMessageLimit();
   const usageRecord = await getFreeTierUsage(clientId, chatId);
   const currentWindowStart = new Date(usageRecord.windowStart).getTime();
   const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
 
   if (blockedUntil > now) {
-    throw new Error("Free tier message limit reached: 20 messages. Please wait 3 hours for the reset or start a new chat.");
+    throw new Error(`Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset or start a new chat.`);
   }
 
   // Retrying the same user message (e.g. auto-retry or regenerate) must not
@@ -70,15 +89,15 @@ export async function enforceFreeTierLimit(clientId: string, chatId: string, las
     usageRecord.windowStart = new Date(now).toISOString();
   }
 
-  if (usageRecord.count >= FREE_TIER_MESSAGE_LIMIT) {
+  if (usageRecord.count >= limit) {
     usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
     await saveFreeTierUsage(clientId, chatId, usageRecord);
-    throw new Error("Free tier message limit reached: 20 messages. Please wait 3 hours for the reset or start a new chat.");
+    throw new Error(`Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset or start a new chat.`);
   }
 
   usageRecord.count += 1;
   usageRecord.lastMessageId = lastUserMessageId ?? usageRecord.lastMessageId;
-  if (usageRecord.count >= FREE_TIER_MESSAGE_LIMIT) {
+  if (usageRecord.count >= limit) {
     usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
   }
 
@@ -87,14 +106,16 @@ export async function enforceFreeTierLimit(clientId: string, chatId: string, las
 
 export async function getFreeTierStatus(clientId: string, chatId: string) {
   const now = Date.now();
+  const limit = await getFreeTierMessageLimit();
   const usageRecord = await getFreeTierUsage(clientId, chatId);
   const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
   const isBlocked = blockedUntil > now;
-  const remaining = Math.max(FREE_TIER_MESSAGE_LIMIT - usageRecord.count, 0);
+  const remaining = Math.max(limit - usageRecord.count, 0);
   const blockedUntilIso = isBlocked ? new Date(blockedUntil).toISOString() : undefined;
 
   return {
     count: usageRecord.count,
+    limit,
     remaining,
     blocked: isBlocked,
     blockedUntil: blockedUntilIso,

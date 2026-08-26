@@ -42,6 +42,12 @@ export type GlobalSettings = {
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
+  /** Free-tier per-chat message limit. Falls back to FREE_TIER_MESSAGE_LIMIT (20) when unset/invalid. */
+  freeTierMessageLimit?: number;
+  /** Optional subtitle shown under "Start chatting with NOVA". Hidden when showWelcomeSubtitle is false or text is empty. */
+  welcomeSubtitle?: string;
+  /** Toggle controlling whether the welcome subtitle is displayed at all. */
+  showWelcomeSubtitle?: boolean;
 };
 
 export type GlobalSettingsHistoryEntry = {
@@ -76,6 +82,9 @@ const DEFAULT_SETTINGS: GlobalSettings = {
     coding: "medium",
   },
   thinkEffortDefaults: {},
+  freeTierMessageLimit: 20,
+  welcomeSubtitle: "",
+  showWelcomeSubtitle: false,
 };
 
 async function readSettings(): Promise<GlobalSettings> {
@@ -193,6 +202,9 @@ export async function PUT(req: Request) {
       applyInitialPromptToEveryMessage,
       thinkEffort,
       thinkEffortDefaults,
+      freeTierMessageLimit,
+      welcomeSubtitle,
+      showWelcomeSubtitle,
     } = body;
     
     const settings = await readSettings();
@@ -202,6 +214,10 @@ export async function PUT(req: Request) {
       FALLBACK_MODELS: settings.FALLBACK_MODELS ? { ...settings.FALLBACK_MODELS } : undefined,
     };
 
+    // Merge semantics: only fields present in the request body are applied.
+    // The admin UI saves each section independently (per-section Apply
+    // buttons), so absent fields must keep their stored values untouched.
+    // To explicitly clear a field, send an explicit empty value (e.g. "").
     if (MAIN_BASED_URL_KEY !== undefined) settings.MAIN_BASED_URL_KEY = MAIN_BASED_URL_KEY;
     if (FALLBACK_API_KEY !== undefined) settings.FALLBACK_API_KEY = FALLBACK_API_KEY;
     if (SERPER_API_KEY !== undefined) settings.SERPER_API_KEY = SERPER_API_KEY;
@@ -238,6 +254,21 @@ export async function PUT(req: Request) {
         if ((VALID_EFFORTS as readonly string[]).includes(v)) normalizedDefaults[key] = v as Effort;
       }
       settings.thinkEffortDefaults = normalizedDefaults;
+    }
+    if (freeTierMessageLimit !== undefined) {
+      // Accept numeric strings from free-text admin input. Clamp to >= 1;
+      // invalid values fall back to the built-in default of 20.
+      const n = Number(freeTierMessageLimit);
+      settings.freeTierMessageLimit =
+        Number.isFinite(n) && n >= 1 ? Math.floor(n) : 20;
+    }
+    if (welcomeSubtitle !== undefined) {
+      const text = String(welcomeSubtitle).trim();
+      // Empty string clears the subtitle entirely.
+      settings.welcomeSubtitle = text.length > 0 ? text : "";
+    }
+    if (showWelcomeSubtitle !== undefined) {
+      settings.showWelcomeSubtitle = Boolean(showWelcomeSubtitle);
     }
 
     const label = typeof body.label === "string" && body.label.trim().length > 0

@@ -22,6 +22,7 @@ export type PendingAttachment =
 
 type FreeTierStatus = {
   count: number;
+  limit?: number;
   remaining: number;
   blocked: boolean;
   blockedUntil?: string;
@@ -292,8 +293,8 @@ export function ChatInput({
                   )}
                 >
                   {freeTierStatus.blocked
-                    ? "20/20 — wait 3 hours"
-                    : `${freeTierStatus.count}/20`}
+                    ? `${freeTierStatus.limit ?? 20}/${freeTierStatus.limit ?? 20} — wait 3 hours`
+                    : `${freeTierStatus.count}/${freeTierStatus.limit ?? 20}`}
                 </span>
               )}
               {isLoading ? (

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw } from "lucide-react";
+import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PRIMARY_MODELS, FALLBACK_MODELS, DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
 import {
@@ -99,6 +99,12 @@ type GlobalSettings = {
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
+  /** Free-tier per-chat message limit (default 20). */
+  freeTierMessageLimit?: number;
+  /** Optional subtitle under "Start chatting with NOVA". */
+  welcomeSubtitle?: string;
+  /** Toggle controlling whether the welcome subtitle is displayed. */
+  showWelcomeSubtitle?: boolean;
 };
 
 // Valid thinking-effort tiers shared by the admin effort controls.
@@ -203,6 +209,9 @@ export default function AdminPage() {
       fileAnalysis: DEFAULT_THINKING_EFFORT.fileAnalysis,
       coding: DEFAULT_THINKING_EFFORT.coding,
     },
+    freeTierMessageLimit: 20,
+    welcomeSubtitle: "",
+    showWelcomeSubtitle: false,
   });
   const [envValues, setEnvValues] = useState({
     ADMIN_KEY: "",
@@ -224,6 +233,9 @@ export default function AdminPage() {
   const [refreshingCodes, setRefreshingCodes] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [changeReason, setChangeReason] = useState<string>("");
+  // Free-text mirror of the numeric message limit so the input can be
+  // temporarily empty/invalid while typing.
+  const [freeLimitText, setFreeLimitText] = useState("20");
 
   // System prompt editor (live runtime)
   const [fileInitialPrompt, setFileInitialPrompt] = useState("");
@@ -523,8 +535,16 @@ export default function AdminPage() {
           // Prefill the editor with whatever is currently active at runtime.
           SYSTEM_PROMPT: settingsData.effectiveSystemPrompt ?? settingsData.settings.SYSTEM_PROMPT ?? "",
           INITIAL_CHAT_PROMPT: settingsData.settings.INITIAL_CHAT_PROMPT ?? "",
+          freeTierMessageLimit:
+            typeof settingsData.settings.freeTierMessageLimit === "number" &&
+            settingsData.settings.freeTierMessageLimit >= 1
+              ? settingsData.settings.freeTierMessageLimit
+              : 20,
+          welcomeSubtitle: settingsData.settings.welcomeSubtitle ?? "",
+          showWelcomeSubtitle: Boolean(settingsData.settings.showWelcomeSubtitle),
         };
         setSettings(loadedSettings);
+        setFreeLimitText(String(loadedSettings.freeTierMessageLimit ?? 20));
         setFileInitialPrompt(settingsData.fileInitialPrompt ?? "");
         setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(loadedSettings, settingsData.env ?? {
           ADMIN_KEY: "",
@@ -591,36 +611,51 @@ export default function AdminPage() {
     setAuthenticated(false);
   };
 
-  const validateSettings = (): string | null => {
-    // Use effective URLs based on useFallbackAsPrimary toggle
-    const effectivePrimaryURL = settings.useFallbackAsPrimary
-      ? settings.FALLBACK_BASED_URL
-      : settings.MAIN_BASED_URL;
-    const effectiveFallbackURL = settings.useFallbackAsPrimary
-      ? settings.MAIN_BASED_URL
-      : settings.FALLBACK_BASED_URL;
+  /** Keys whose presence in a patch triggers endpoint/URL validation. */
+  const ENDPOINT_PATCH_KEYS = [
+    "MAIN_BASED_URL_KEY",
+    "FALLBACK_API_KEY",
+    "SERPER_API_KEY",
+    "MAIN_BASED_URL",
+    "FALLBACK_BASED_URL",
+    "useFallbackAsPrimary",
+  ];
 
-    const urlFields = [
-      { label: "Primary endpoint", value: effectivePrimaryURL },
-      { label: "Fallback endpoint", value: effectiveFallbackURL },
-    ];
+  const validateSettingsFor = (candidate: GlobalSettings, patch: Record<string, unknown>): string | null => {
+    // Only validate what this save actually touches.
+    if (ENDPOINT_PATCH_KEYS.some((k) => k in patch)) {
+      // Use effective URLs based on useFallbackAsPrimary toggle
+      const effectivePrimaryURL = candidate.useFallbackAsPrimary
+        ? candidate.FALLBACK_BASED_URL
+        : candidate.MAIN_BASED_URL;
+      const effectiveFallbackURL = candidate.useFallbackAsPrimary
+        ? candidate.MAIN_BASED_URL
+        : candidate.FALLBACK_BASED_URL;
 
-    for (const field of urlFields) {
-      if (field.value && field.value.trim().length > 0) {
-        try {
-          new URL(field.value.trim());
-        } catch {
-          return `${field.label} must be a valid URL.`;
+      const urlFields = [
+        { label: "Primary endpoint", value: effectivePrimaryURL },
+        { label: "Fallback endpoint", value: effectiveFallbackURL },
+      ];
+
+      for (const field of urlFields) {
+        if (field.value && field.value.trim().length > 0) {
+          try {
+            new URL(field.value.trim());
+          } catch {
+            return `${field.label} must be a valid URL.`;
+          }
         }
       }
     }
 
-    const modelMaps = [settings.PRIMARY_MODELS, settings.FALLBACK_MODELS];
-    for (const map of modelMaps) {
-      if (!map) continue;
-      for (const [key, value] of Object.entries(map)) {
-        if (typeof value !== "string") {
-          return `Model mapping for ${key} must be a string.`;
+    if ("PRIMARY_MODELS" in patch || "FALLBACK_MODELS" in patch) {
+      const modelMaps = [candidate.PRIMARY_MODELS, candidate.FALLBACK_MODELS];
+      for (const map of modelMaps) {
+        if (!map) continue;
+        for (const [key, value] of Object.entries(map)) {
+          if (typeof value !== "string") {
+            return `Model mapping for ${key} must be a string.`;
+          }
         }
       }
     }
@@ -628,10 +663,20 @@ export default function AdminPage() {
     return null;
   };
 
-  const handleSaveGlobalSettings = async () => {
-    const validationError = validateSettings();
+  /**
+   * Saves ONLY the given patch. The server merges the patch over its stored
+   * settings, so fields omitted here stay untouched — letting each section
+   * apply independently without committing unrelated in-progress edits.
+   */
+  const saveGlobalSettings = async (
+    patch: Partial<GlobalSettings> & Record<string, unknown>,
+    opts?: { label?: string; successText?: string }
+  ) => {
+    const candidate = { ...settings, ...patch };
+    const validationError = validateSettingsFor(candidate, patch as Record<string, unknown>);
     if (validationError) {
       setMessage({ type: "error", text: validationError });
+      setTimeout(() => setMessage(null), 3000);
       return;
     }
 
@@ -644,16 +689,17 @@ export default function AdminPage() {
           ...adminHeaders(),
         },
         body: JSON.stringify({
-          ...settings,
-          PRIMARY_MODELS: settings.PRIMARY_MODELS,
-          FALLBACK_MODELS: settings.FALLBACK_MODELS,
-          label: changeReason,
+          ...patch,
+          label: changeReason.trim() || opts?.label || "Updated global settings",
         }),
       });
       const data = await res.json();
       if (data.success) {
-        setMessage({ type: "success", text: "Global settings updated successfully!" });
+        setMessage({ type: "success", text: opts?.successText ?? "Settings updated successfully!" });
         setChangeReason("");
+        // Keep local state in sync with exactly what was persisted; leave
+        // unsaved edits in other sections alone.
+        setSettings((s) => ({ ...s, ...patch }));
       } else {
         setMessage({ type: "error", text: data.error || "Failed to update settings" });
       }
@@ -1293,8 +1339,14 @@ export default function AdminPage() {
                 <span className="text-[10px] text-[#6d7288]">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
                 <button
                   type="button"
-                  onClick={handleSaveGlobalSettings}
-                  className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-black transition-all active:scale-95 hover:bg-white/90"
+                  onClick={() =>
+                    saveGlobalSettings(
+                      { SYSTEM_PROMPT: settings.SYSTEM_PROMPT ?? "" },
+                      { label: "Update system prompt", successText: "System prompt applied!" }
+                    )
+                  }
+                  disabled={loading}
+                  className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-black transition-all active:scale-95 hover:bg-white/90 disabled:opacity-50"
                 >
                   Save System Prompt
                 </button>
@@ -1418,7 +1470,16 @@ export default function AdminPage() {
                 >
                   Clear
                 </button>
-                <span className="ml-auto text-[10px] text-[#6d7288]">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
+                <span className="text-[10px] text-[#6d7288]">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
+                <button
+                  type="button"
+                  onClick={() => saveGlobalSettings({ SYSTEM_PROMPT: settings.SYSTEM_PROMPT ?? "" }, { label: "Update system prompt", successText: "System prompt applied!" })}
+                  disabled={loading}
+                  className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply
+                </button>
               </div>
             </div>
 
@@ -1453,7 +1514,16 @@ export default function AdminPage() {
                 >
                   Clear (use default)
                 </button>
-                <span className="ml-auto text-[10px] text-[#6d7288]">{(settings.INITIAL_CHAT_PROMPT ?? "").length} chars</span>
+                <span className="text-[10px] text-[#6d7288]">{(settings.INITIAL_CHAT_PROMPT ?? "").length} chars</span>
+                <button
+                  type="button"
+                  onClick={() => saveGlobalSettings({ INITIAL_CHAT_PROMPT: settings.INITIAL_CHAT_PROMPT ?? "" }, { label: "Update initial chat prompt", successText: "Initial chat prompt applied!" })}
+                  disabled={loading}
+                  className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply
+                </button>
               </div>
             </div>
 
@@ -1482,6 +1552,25 @@ export default function AdminPage() {
                   ? "Initial prompt is prepended to the system prompt on every message."
                   : "Initial prompt is only prepended on chat start (first message)."}
               </p>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() =>
+                    saveGlobalSettings(
+                      { applyInitialPromptToEveryMessage: settings.applyInitialPromptToEveryMessage },
+                      {
+                        label: `Toggle apply initial prompt to every message: ${settings.applyInitialPromptToEveryMessage ? "on" : "off"}`,
+                        successText: "Initial prompt scope applied!",
+                      }
+                    )
+                  }
+                  disabled={loading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply
+                </button>
+              </div>
             </div>
 
             <div className="grid gap-6 lg:grid-cols-2">
@@ -1633,6 +1722,31 @@ export default function AdminPage() {
                     />
                   </div>
                 </div>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveGlobalSettings(
+                        {
+                          MAIN_BASED_URL_KEY: settings.MAIN_BASED_URL_KEY ?? "",
+                          FALLBACK_API_KEY: settings.FALLBACK_API_KEY ?? "",
+                          SERPER_API_KEY: settings.SERPER_API_KEY ?? "",
+                          MAIN_BASED_URL: settings.MAIN_BASED_URL ?? "",
+                          FALLBACK_BASED_URL: settings.FALLBACK_BASED_URL ?? "",
+                          useFallbackAsPrimary: Boolean(settings.useFallbackAsPrimary),
+                          stringBasedChatHistory: Boolean(settings.stringBasedChatHistory),
+                          autoDetectWebCookieModels: Boolean(settings.autoDetectWebCookieModels),
+                        },
+                        { label: "Update environment & endpoints", successText: "Environment settings applied!" }
+                      )
+                    }
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-4">
@@ -1686,6 +1800,149 @@ export default function AdminPage() {
                       />
                     </div>
                   ))}
+                </div>
+                <div className="flex justify-end pt-1">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveGlobalSettings(
+                        {
+                          PRIMARY_MODELS: settings.PRIMARY_MODELS,
+                          FALLBACK_MODELS: settings.FALLBACK_MODELS,
+                        },
+                        { label: "Update model mappings", successText: "Model mappings applied!" }
+                      )
+                    }
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div className="space-y-4 pt-4 border-t border-white/10">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Free Tier</p>
+                  <p className="text-[11px] text-[#6d7288]">Messages per chat before the free limit blocks the user.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFreeLimitText("20");
+                    setSettings((s) => ({ ...s, freeTierMessageLimit: 20 }));
+                  }}
+                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                  title="Reset to the built-in default of 20"
+                >
+                  Reset to 20
+                </button>
+              </div>
+              <div>
+                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Message limit per chat</label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  value={freeLimitText}
+                  onChange={(e) => setFreeLimitText(e.target.value)}
+                  placeholder="20"
+                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                />
+                <p className="text-[9px] text-[#5e616e] mt-1">
+                  {(() => {
+                    const n = Number(freeLimitText);
+                    if (freeLimitText.trim().length === 0 || !Number.isFinite(n) || n < 1) return "Invalid or empty — will save as 20.";
+                    return `Free users get ${Math.floor(n)} messages per chat.`;
+                  })()}
+                </p>
+              </div>
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    // Commit the free-text limit before saving.
+                    const parsed = Number(freeLimitText);
+                    const limit =
+                      freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 1
+                        ? Math.floor(parsed)
+                        : 20;
+                    void saveGlobalSettings(
+                      { freeTierMessageLimit: limit },
+                      { label: `Update free tier message limit to ${limit}`, successText: "Free tier limit applied!" }
+                    );
+                  }}
+                  disabled={loading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply
+                </button>
+              </div>
+
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Welcome Subtitle</p>
+                    <p className="text-[11px] text-[#6d7288]">Optional text under "Start chatting with NOVA".</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, showWelcomeSubtitle: !s.showWelcomeSubtitle }))
+                    }
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap",
+                      settings.showWelcomeSubtitle
+                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
+                        : "bg-white/5 hover:bg-white/10 border-white/10 text-white"
+                    )}
+                    title={settings.showWelcomeSubtitle ? "Subtitle is visible on the welcome screen" : "Subtitle is hidden"}
+                  >
+                    {settings.showWelcomeSubtitle ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        Shown
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        Hidden
+                      </>
+                    )}
+                  </button>
+                </div>
+                <textarea
+                  value={settings.welcomeSubtitle ?? ""}
+                  onChange={(e) => setSettings((s) => ({ ...s, welcomeSubtitle: e.target.value }))}
+                  rows={2}
+                  maxLength={200}
+                  placeholder="e.g. Ask anything — no filters, no limits."
+                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-none"
+                />
+                <p className="text-[9px] text-[#5e616e] -mt-1.5">
+                  {(settings.welcomeSubtitle ?? "").length}/200 · Empty text hides the subtitle even when shown.
+                </p>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveGlobalSettings(
+                        {
+                          welcomeSubtitle: settings.welcomeSubtitle ?? "",
+                          showWelcomeSubtitle: Boolean(settings.showWelcomeSubtitle),
+                        },
+                        { label: "Update welcome subtitle", successText: "Welcome subtitle applied!" }
+                      )
+                    }
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply
+                  </button>
                 </div>
               </div>
             </div>
@@ -1741,6 +1998,22 @@ export default function AdminPage() {
                     );
                   })}
                 </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveGlobalSettings(
+                        { thinkEffort: settings.thinkEffort ?? {}, thinkEffortDefaults: settings.thinkEffortDefaults ?? {} },
+                        { label: "Update thinking effort settings", successText: "Thinking effort applied!" }
+                      )
+                    }
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply
+                  </button>
+                </div>
             </div>
 
             <div>
@@ -1753,16 +2026,16 @@ export default function AdminPage() {
                 className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[10px] text-[#6d7288]">Saving will update the current active configuration and record the previous state in history.</p>
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
+              <p className="text-[10px] text-[#6d7288]">Each section has its own Apply button and saves independently. The reason below labels the next history entry.</p>
               <button
                 type="button"
-                onClick={handleSaveGlobalSettings}
+                onClick={() => saveGlobalSettings({}, { label: "Updated global settings", successText: "Settings applied!" })}
                 disabled={loading}
                 className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
               >
                 <Save className="w-3.5 h-3.5" />
-                Apply Global Settings
+                Apply
               </button>
             </div>
           </div>

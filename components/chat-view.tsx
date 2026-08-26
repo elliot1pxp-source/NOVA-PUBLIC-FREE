@@ -243,11 +243,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [existingFiles, setExistingFiles] = useState<ChatFile[]>([]);
   const [freeTierStatus, setFreeTierStatus] = useState<{
     count: number;
+    limit?: number;
     remaining: number;
     blocked: boolean;
     blockedUntil?: string;
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
+  // Admin-configurable subtitle under "Start chatting with NOVA".
+  const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
+  const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
   // When regenerating an assistant message, track which one is being regenerated
   // so that when the new response arrives, we can create a branch with the old
@@ -724,6 +728,27 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
     void fetchStatus();
   }, [clientId, chatId, hasPaidAccess, messages.length]);
+
+  // Fetch the admin-configured welcome subtitle once per chat mount.
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const res = await fetch("/api/welcome", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (cancelled) return;
+        setWelcomeSubtitle(typeof data?.welcomeSubtitle === "string" ? data.welcomeSubtitle : "");
+        setShowWelcomeSubtitle(Boolean(data?.showWelcomeSubtitle) && typeof data?.welcomeSubtitle === "string" && data.welcomeSubtitle.trim().length > 0);
+      } catch {
+        // Welcome subtitle is cosmetic; ignore failures.
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const displayError = useMemo(() => {
     if (!error) return "";
@@ -1599,6 +1624,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
+
+          {/* Admin-configurable subtitle (hidden unless enabled + non-empty) */}
+          {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 && (
+            <p className="max-w-md text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4">
+              {welcomeSubtitle}
+            </p>
+          )}
 
           {/* Dynamic Island Model Switcher */}
           <div className="relative">
