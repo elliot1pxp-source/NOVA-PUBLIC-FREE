@@ -177,6 +177,7 @@ export async function PUT(req: Request) {
       SYSTEM_PROMPT,
       INITIAL_CHAT_PROMPT,
       applyInitialPromptToEveryMessage,
+      thinkEffort,
     } = body;
     
     const settings = await readSettings();
@@ -199,6 +200,7 @@ export async function PUT(req: Request) {
     if (SYSTEM_PROMPT !== undefined) settings.SYSTEM_PROMPT = SYSTEM_PROMPT;
     if (INITIAL_CHAT_PROMPT !== undefined) settings.INITIAL_CHAT_PROMPT = INITIAL_CHAT_PROMPT;
     if (applyInitialPromptToEveryMessage !== undefined) settings.applyInitialPromptToEveryMessage = Boolean(applyInitialPromptToEveryMessage);
+    if (thinkEffort !== undefined) settings.thinkEffort = thinkEffort;
 
     const label = typeof body.label === "string" && body.label.trim().length > 0
       ? body.label.trim()

@@ -106,6 +106,8 @@ type GlobalSettings = {
   INITIAL_CHAT_PROMPT?: string;
   /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
   applyInitialPromptToEveryMessage?: boolean;
+  /** Per-model default thinking effort when DeepThink is enabled. */
+  thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
 };
 
 async function readGlobalSettings(): Promise<GlobalSettings> {
@@ -191,24 +193,35 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n\n");
 
-    // Resolve reasoning effort: if DeepThink is on, use the model's configured
-    // thinkEffort (from settings); otherwise "none". High/xhigh are gated to paid users.
-    const effortMap: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh"> = {
-      none: "none",
-      minimal: "minimal",
-      low: "low",
-      medium: "medium",
-      high: "high",
-      xhigh: "xhigh",
-    };
-    const rawEffort = deepThink
-      ? (modelSettings?.thinkEffort ?? effortMap.low)
-      : "none";
-    const isRestrictedEffort = (rawEffort === "high" || rawEffort === "xhigh");
-    const resolvedReasoning = deepThink
-      ? (isRestrictedEffort && !hasPaidAccess ? "medium" : rawEffort)
-      : "none";
-    console.info(`[chat] reasoning: ${resolvedReasoning}`);
+    // Determine which API keys to use:
+    // 1. Global settings (admin-controlled) are the runtime baseline for
+    //    EVERYONE — endpoints, models, and keys.
+    // 2. A redeemed paid tier code overrides API keys only (its dedicated
+    //    tokens); it never replaces the endpoint/model configuration.
+    // 3. Environment variables are the final fallback for anything unset.
+    let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY", "BLOCKRUN_TOKEN", "OPENAI_API_KEY");
+    let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
+    let serperApiKey = getServerEnvValue("SERPER_API_KEY");
+    let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL", "BASE_URL", "BLOCKRUN_BASE_URL", "OPENAI_BASE_URL");
+    let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
+    let useFallbackAsPrimary = false;
+    let runtimePrimaryModels: Record<string, string> | undefined;
+    let runtimeFallbackModels: Record<string, string> | undefined;
+
+    const globalSettings = await readGlobalSettings();
+    // Admin-configurable per-model default thinking effort (runtime overridable).
+    const globalThinkEffort = globalSettings.thinkEffort;
+    if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
+    if (globalSettings.FALLBACK_API_KEY) fallbackApiKey = globalSettings.FALLBACK_API_KEY;
+    if (globalSettings.SERPER_API_KEY) serperApiKey = globalSettings.SERPER_API_KEY;
+    if (globalSettings.MAIN_BASED_URL) primaryBaseURL = globalSettings.MAIN_BASED_URL;
+    if (globalSettings.FALLBACK_BASED_URL) fallbackBaseURL = globalSettings.FALLBACK_BASED_URL;
+    useFallbackAsPrimary = Boolean(globalSettings.useFallbackAsPrimary);
+    runtimePrimaryModels = globalSettings.PRIMARY_MODELS;
+    runtimeFallbackModels = globalSettings.FALLBACK_MODELS;
+    const stringBasedChatHistory = Boolean(globalSettings.stringBasedChatHistory);
+    const autoDetectWebCookieModels = Boolean(globalSettings.autoDetectWebCookieModels);
+    const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
 
     if (!hasPaidAccess) {
       await enforceFreeTierLimit(normalizedClientId, normalizedChatId, lastUserMessageId(messages));
@@ -236,33 +249,25 @@ export async function POST(req: Request) {
       );
     }
 
-    // Determine which API keys to use:
-    // 1. Global settings (admin-controlled) are the runtime baseline for
-    //    EVERYONE — endpoints, models, and keys.
-    // 2. A redeemed paid tier code overrides API keys only (its dedicated
-    //    tokens); it never replaces the endpoint/model configuration.
-    // 3. Environment variables are the final fallback for anything unset.
-    let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY", "BLOCKRUN_TOKEN", "OPENAI_API_KEY");
-    let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
-    let serperApiKey = getServerEnvValue("SERPER_API_KEY");
-    let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL", "BASE_URL", "BLOCKRUN_BASE_URL", "OPENAI_BASE_URL");
-    let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
-    let useFallbackAsPrimary = false;
-    let runtimePrimaryModels: Record<string, string> | undefined;
-    let runtimeFallbackModels: Record<string, string> | undefined;
-
-    const globalSettings = await readGlobalSettings();
-    if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
-    if (globalSettings.FALLBACK_API_KEY) fallbackApiKey = globalSettings.FALLBACK_API_KEY;
-    if (globalSettings.SERPER_API_KEY) serperApiKey = globalSettings.SERPER_API_KEY;
-    if (globalSettings.MAIN_BASED_URL) primaryBaseURL = globalSettings.MAIN_BASED_URL;
-    if (globalSettings.FALLBACK_BASED_URL) fallbackBaseURL = globalSettings.FALLBACK_BASED_URL;
-    useFallbackAsPrimary = Boolean(globalSettings.useFallbackAsPrimary);
-    runtimePrimaryModels = globalSettings.PRIMARY_MODELS;
-    runtimeFallbackModels = globalSettings.FALLBACK_MODELS;
-    const stringBasedChatHistory = Boolean(globalSettings.stringBasedChatHistory);
-    const autoDetectWebCookieModels = Boolean(globalSettings.autoDetectWebCookieModels);
-    const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
+    // Resolve reasoning effort: if DeepThink is on, use the model's configured
+    // thinkEffort (from client settings, with global admin settings as fallback);
+    // otherwise "none". High/xhigh are gated to paid users.
+    const effortMap: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh"> = {
+      none: "none",
+      minimal: "minimal",
+      low: "low",
+      medium: "medium",
+      high: "high",
+      xhigh: "xhigh",
+    };
+    const rawEffort = deepThink
+      ? (modelSettings?.thinkEffort ?? globalThinkEffort?.[modelKey] ?? effortMap.low)
+      : "none";
+    const isRestrictedEffort = (rawEffort === "high" || rawEffort === "xhigh");
+    const resolvedReasoning = deepThink
+      ? (isRestrictedEffort && !hasPaidAccess ? "medium" : rawEffort)
+      : "none";
+    console.info(`[chat] reasoning: ${resolvedReasoning}`);
     // INITIAL_CHAT_PROMPT: runtime-overridable preamble appended to every
     // system prompt. Resolved live from KV → initial_prompt.txt → default.
     const INITIAL_CHAT_PROMPT = await getEffectiveInitialPrompt();

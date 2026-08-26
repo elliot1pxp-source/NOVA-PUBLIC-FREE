@@ -397,8 +397,14 @@ export function createProviderClients(
     options?.fallbackBaseURL || getServerEnvValue("FALLBACK_BASED_URL") || "https://api.openai.com/v1";
   const fallbackApiKey =
     options?.fallbackApiKey || getServerEnvValue("FALLBACK_API_KEY");
+  // A fallback is meaningful when it differs from the primary in EITHER its
+  // base URL OR its API key. The previous check (`fallbackBaseURL !==
+  // primaryBaseURL`) silently disabled fail-over whenever both endpoints
+  // shared a host (e.g. the same gateway reached with a different token),
+  // which is a valid and common setup.
   const hasFallback =
-    Boolean(fallbackBaseURL && fallbackApiKey) && fallbackBaseURL !== primaryBaseURL;
+    Boolean(fallbackBaseURL && fallbackApiKey) &&
+    (fallbackBaseURL !== primaryBaseURL || fallbackApiKey !== apiKey);
 
   const fallback = hasFallback
     ? createOpenAI({
