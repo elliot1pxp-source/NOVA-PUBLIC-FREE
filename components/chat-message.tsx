@@ -654,8 +654,9 @@ function ThoughtBlock({ data }: { data: any }) {
   return (
     <div
       className={cn(
-        "mb-2.5 sm:mb-3 rounded-xl transition-all duration-300 min-w-0 overflow-hidden",
-        isThinking ? "bg-[#141414] border border-[#2a2a2a] p-2.5 sm:p-3 shadow-sm" : "bg-transparent"
+        // No box, border, or corners in either state — same as the settled
+        // style while thinking.
+        "mb-2.5 sm:mb-3 min-w-0 overflow-hidden"
       )}
     >
       <button
