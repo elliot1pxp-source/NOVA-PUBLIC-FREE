@@ -1657,8 +1657,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                           ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
                           : "text-[#888c99] hover:text-white hover:bg-white/5"
                     )}
-                    disabled={isLocked}
-                    title={isLocked ? "Requires paid tier" : undefined}
+                    // Deliberately NOT disabled: the click itself must fire so
+                    // we can open the Paid Tier marketing dialog.
+                    title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
                   >
                     {tab.icon}
                     <span>{tab.label}</span>
@@ -1729,8 +1730,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                                 ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
                                 : "text-[#888c99] hover:text-white hover:bg-white/5"
                           )}
-                          disabled={isLocked}
-                          title={isLocked ? "Requires paid tier" : undefined}
+                          // Deliberately NOT disabled: the click itself must fire
+                          // so we can open the Paid Tier marketing dialog.
+                          title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
                         >
                           {tab.icon}
                           <span>{tab.label}</span>

@@ -23,10 +23,9 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SettingsDialog } from "@/components/settings-dialog";
-import { PaidTierDialog } from "@/components/paid-tier-dialog";
 import { ModelSettings, ChatFile, loadChatFiles, saveChatFiles, deleteChatFile, clearAllChatFiles } from "@/lib/storage";
 import { getSupportedAttachmentMimeType, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_ACCEPT } from "@/lib/attachments";
-import { getPaidTierData, getServerMode, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
+import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
 import { useDraggableResizable } from "@/lib/draggable-resizable";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { Maximize2 } from "lucide-react";
@@ -560,7 +559,6 @@ export function NovaSidebar({
   const [searchQuery, setSearchQuery] = useState("");
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [paidTierOpen, setPaidTierOpen] = useState(false);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
   const [uploadFilesOpen, setUploadFilesOpen] = useState(false);
 
@@ -570,13 +568,9 @@ export function NovaSidebar({
     sidebarHistoryOpenPersist = historyOpen;
   }, [historyOpen]);
 
-  // Open the paid tier dialog when any paid-gated feature is tapped elsewhere
-  // in the app (e.g. High/Extra High reasoning in the chat input).
-  useEffect(() => {
-    const openDialog = () => setPaidTierOpen(true);
-    window.addEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
-    return () => window.removeEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
-  }, []);
+  // NOTE: The Paid Tier dialog is owned solely by app/page.tsx. This sidebar
+  // must NOT mount its own copy or listen for PAID_TIER_DIALOG_EVENT — doing
+  // so stacks a second dialog and forces users to click Close twice.
 
   const groups = groupChats(chats);
   // Gate paid-tier detection behind a mount flag: the values are read from
@@ -907,7 +901,7 @@ export function NovaSidebar({
           {/* Footer (Paid Tier & Settings) */}
           <div className="p-3 flex-shrink-0 space-y-0.5">
             <button
-              onClick={() => setPaidTierOpen(true)}
+              onClick={openPaidTierDialog}
               className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
               aria-label="Paid Tier"
               title="Paid Tier"
@@ -933,12 +927,6 @@ export function NovaSidebar({
         chats={chats}
         isOpen={uploadFilesOpen}
         onClose={() => setUploadFilesOpen(false)}
-      />
-
-      {/* Paid Tier Dialog Modal */}
-      <PaidTierDialog
-        isOpen={paidTierOpen}
-        onClose={() => setPaidTierOpen(false)}
       />
 
       {/* Settings Dialog Modal */}
