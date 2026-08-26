@@ -31,7 +31,7 @@ Redeem your code once and you're set — it never bills you again. The timer sta
 ### What your code unlocks
 
 - **No message caps** — chat without ever counting messages
-- **Dedicated API keys** — your code's own keys, never shared with free users
+- **All models unlocked** — Expert / Coding
 - **Everything unlocked** — every NOVA feature, fully enabled
 
 ### What you'll never deal with
