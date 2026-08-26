@@ -29,6 +29,16 @@ export type GlobalSettings = {
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
   thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  /**
+   * Admin-configured built-in defaults per model key. These replace
+   * DEFAULT_THINKING_EFFORT for users who have never customized their own
+   * per-model effort in the settings dialog. Distinct from `thinkEffort`,
+   * which is a last-resort override applied when no client value exists.
+   */
+  thinkEffortDefaults?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+  >;
 };
 
 export type GlobalSettingsHistoryEntry = {
@@ -62,6 +72,7 @@ const DEFAULT_SETTINGS: GlobalSettings = {
     fileAnalysis: "low",
     coding: "medium",
   },
+  thinkEffortDefaults: {},
 };
 
 async function readSettings(): Promise<GlobalSettings> {
@@ -178,6 +189,7 @@ export async function PUT(req: Request) {
       INITIAL_CHAT_PROMPT,
       applyInitialPromptToEveryMessage,
       thinkEffort,
+      thinkEffortDefaults,
     } = body;
     
     const settings = await readSettings();
@@ -200,7 +212,30 @@ export async function PUT(req: Request) {
     if (SYSTEM_PROMPT !== undefined) settings.SYSTEM_PROMPT = SYSTEM_PROMPT;
     if (INITIAL_CHAT_PROMPT !== undefined) settings.INITIAL_CHAT_PROMPT = INITIAL_CHAT_PROMPT;
     if (applyInitialPromptToEveryMessage !== undefined) settings.applyInitialPromptToEveryMessage = Boolean(applyInitialPromptToEveryMessage);
-    if (thinkEffort !== undefined) settings.thinkEffort = thinkEffort;
+    if (thinkEffort !== undefined) {
+      // Free-text admin input: validate each value against the allowed efforts,
+      // drop invalid/empty entries instead of persisting them.
+      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+      type Effort = (typeof VALID_EFFORTS)[number];
+      const normalized: Record<string, Effort> = {};
+      for (const [key, value] of Object.entries(thinkEffort)) {
+        const v = String(value).trim().toLowerCase();
+        if ((VALID_EFFORTS as readonly string[]).includes(v)) normalized[key] = v as Effort;
+      }
+      settings.thinkEffort = normalized;
+    }
+    if (thinkEffortDefaults !== undefined) {
+      // Same validation as thinkEffort. Empty value = clear the entry so the
+      // model falls back to the code-level DEFAULT_THINKING_EFFORT.
+      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+      type Effort = (typeof VALID_EFFORTS)[number];
+      const normalizedDefaults: Record<string, Effort> = {};
+      for (const [key, value] of Object.entries(thinkEffortDefaults)) {
+        const v = String(value).trim().toLowerCase();
+        if ((VALID_EFFORTS as readonly string[]).includes(v)) normalizedDefaults[key] = v as Effort;
+      }
+      settings.thinkEffortDefaults = normalizedDefaults;
+    }
 
     const label = typeof body.label === "string" && body.label.trim().length > 0
       ? body.label.trim()

@@ -16,6 +16,7 @@ import {
 } from "@/lib/attachments";
 import {
   createProviderClients,
+  DEFAULT_THINKING_EFFORT,
   getFileAnalysisProviderPreference,
   getServerEnvValue,
   MODELS,
@@ -108,6 +109,14 @@ type GlobalSettings = {
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
   thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  /**
+   * Admin-configured built-in defaults per model key — replaces
+   * DEFAULT_THINKING_EFFORT for users who never customized their own setting.
+   */
+  thinkEffortDefaults?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+  >;
 };
 
 async function readGlobalSettings(): Promise<GlobalSettings> {
@@ -209,8 +218,13 @@ export async function POST(req: Request) {
     let runtimeFallbackModels: Record<string, string> | undefined;
 
     const globalSettings = await readGlobalSettings();
-    // Admin-configurable per-model default thinking effort (runtime overridable).
+    // Admin-configurable per-model thinking efforts (runtime overridable):
+    // - thinkEffortDefaults: the "built-in default" for users who never chose
+    //   their own level in settings.
+    // - thinkEffort: a hard fallback applied when no client value exists at all.
     const globalThinkEffort = globalSettings.thinkEffort;
+    const globalThinkEffortDefaults =
+      globalSettings.thinkEffortDefaults ?? DEFAULT_THINKING_EFFORT;
     if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
     if (globalSettings.FALLBACK_API_KEY) fallbackApiKey = globalSettings.FALLBACK_API_KEY;
     if (globalSettings.SERPER_API_KEY) serperApiKey = globalSettings.SERPER_API_KEY;
@@ -250,7 +264,9 @@ export async function POST(req: Request) {
     }
 
     // Resolve reasoning effort: if DeepThink is on, use the model's configured
-    // thinkEffort (from client settings, with global admin settings as fallback);
+    // thinkEffort. Precedence:
+    //   client setting > admin override (thinkEffort) > admin default
+    //   (thinkEffortDefaults, replaces the built-in DEFAULT_THINKING_EFFORT)
     // otherwise "none". High/xhigh are gated to paid users.
     const effortMap: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh"> = {
       none: "none",
@@ -261,7 +277,10 @@ export async function POST(req: Request) {
       xhigh: "xhigh",
     };
     const rawEffort = deepThink
-      ? (modelSettings?.thinkEffort ?? globalThinkEffort?.[modelKey] ?? effortMap.low)
+      ? (modelSettings?.thinkEffort ??
+        globalThinkEffort?.[modelKey] ??
+        globalThinkEffortDefaults[modelKey] ??
+        effortMap.low)
       : "none";
     const isRestrictedEffort = (rawEffort === "high" || rawEffort === "xhigh");
     const resolvedReasoning = deepThink

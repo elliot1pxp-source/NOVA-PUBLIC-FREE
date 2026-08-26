@@ -509,3 +509,41 @@ export function saveModelSettings(settings: ModelSettings) {
     // storage full / disabled — fail silently
   }
 }
+
+/**
+ * Align each stored per-model thinkEffort that still equals its factory
+ * default with the admin-configured default (fetched from /api/think-efforts).
+ *
+ * Users who explicitly picked a level in settings keep their choice; users who
+ * never touched it silently follow whatever the admin configured. Safe to call
+ * repeatedly — it's a no-op once everything is aligned.
+ */
+export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
+  if (!isBrowser()) return;
+  try {
+    const res = await fetch("/api/think-efforts", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { thinkEffortDefaults?: Record<string, string> };
+    const defaults = data.thinkEffortDefaults;
+    if (!defaults || typeof defaults !== "object") return;
+
+    const current = loadModelSettings();
+    const next = { ...current };
+    let changed = false;
+
+    (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
+      const adminDefault = defaults[key];
+      if (!adminDefault || next[key].thinkEffort === adminDefault) return;
+      // Only override when the user never customized this model's effort —
+      // i.e. it still equals its factory default.
+      if (next[key].thinkEffort === DEFAULT_MODEL_SETTINGS[key].thinkEffort) {
+        next[key] = { ...next[key], thinkEffort: adminDefault as ModelParams["thinkEffort"] };
+        changed = true;
+}
+    });
+
+    if (changed) saveModelSettings(next);
+  } catch {
+    // Network or storage failure — leave local settings untouched.
+  }
+}

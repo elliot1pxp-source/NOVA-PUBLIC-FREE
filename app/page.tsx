@@ -17,6 +17,7 @@ import {
   loadModelSettings,
   saveModelSettings,
   reclaimOrphanedBranchSnapshots,
+  syncThinkEffortsWithAdminDefaults,
 } from "@/lib/storage";
 import { refreshPaidTierStatus, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
 import { backupNow, clearBackup, flushBackup, restoreFromServer } from "@/lib/history-backup";
@@ -154,6 +155,10 @@ export default function Home() {
 
   useEffect(() => {
     void refreshPaidTierStatus();
+    // Pull admin-configured per-model default thinking efforts and apply them
+    // to any model whose effort still sits at the factory default. Runs once
+    // per mount; harmless if the fetch fails.
+    void syncThinkEffortsWithAdminDefaults();
   }, []);
 
   useEffect(() => {

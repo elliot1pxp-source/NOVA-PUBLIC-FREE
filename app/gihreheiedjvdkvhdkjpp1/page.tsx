@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2 } from "lucide-react";
+import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PRIMARY_MODELS, FALLBACK_MODELS, DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
 import {
@@ -87,7 +87,102 @@ type GlobalSettings = {
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
   thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  /**
+   * Admin-configured built-in defaults per model key. These replace
+   * DEFAULT_THINKING_EFFORT for users who never picked their own level in
+   * the app's settings dialog.
+   */
+  thinkEffortDefaults?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+  >;
 };
+
+// Valid thinking-effort tiers shared by the admin effort controls.
+const THINKING_EFFORTS: ReadonlyArray<string> = ["none", "minimal", "low", "medium", "high", "xhigh"];
+
+// Text input + dark-themed dropdown in one control. Native <select> renders
+// white-on-white option lists on this page, so the option list is custom.
+// Typing is free-form (normalized to lowercase); picking from the list snaps
+// to a valid tier. Click-outside closes the popup.
+function EffortCombo({
+  value,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  onChange: (v: string) => void;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative w-full">
+      <div className="relative">
+        <input
+          type="text"
+          value={value}
+          aria-label={ariaLabel}
+          onChange={(e) => {
+            onChange(e.target.value.trim().toLowerCase());
+            setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setOpen(false);
+          }}
+          className="w-full bg-white/[0.05] border border-white/10 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+        />
+        <button
+          type="button"
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          onClick={() => setOpen((o) => !o)}
+          className="absolute right-1 top-1 bottom-1 px-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          aria-label={`${ariaLabel ?? "effort"} options`}
+        >
+          <ChevronDown className={cn("w-4 h-4 text-[#8c8f9c] transition-transform", open && "rotate-180")} />
+        </button>
+      </div>
+      {open && (
+        <div
+          role="listbox"
+          className="absolute z-30 mt-1 w-full rounded-xl border border-white/10 bg-[#15161c] shadow-2xl shadow-black/50 py-1 max-h-56 overflow-y-auto"
+        >
+          {THINKING_EFFORTS.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              role="option"
+              aria-selected={opt === value}
+              onClick={() => {
+                onChange(opt);
+                setOpen(false);
+              }}
+              className={cn(
+                "w-full flex items-center justify-between px-3.5 py-2 text-left text-sm font-mono transition-colors",
+                opt === value ? "text-white bg-white/10" : "text-[#b6bac6] hover:bg-white/[0.07] hover:text-white"
+              )}
+            >
+              <span>{opt}</span>
+              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -671,6 +766,47 @@ export default function AdminPage() {
 
   const MODEL_KEYS = ["instant", "expert", "websearch", "fileAnalysis", "coding"] as const;
   type ModelKey = (typeof MODEL_KEYS)[number];
+
+  // --- Thinking effort (per model): one unified control per model. ---
+  // Display value = explicit admin override, else the effective built-in
+  // default (admin-configured, else factory). Empty input clears the override.
+  // "Set all as default" copies every model's current value into
+  // thinkEffortDefaults; Undo restores what was there before the click.
+  type EffortValue = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  const [allDefaultSnapshot, setAllDefaultSnapshot] = useState<Record<string, EffortValue> | null>(null);
+
+  const setThinkEffort = useCallback((key: string, raw: string) => {
+    setSettings((s) => {
+      if (raw === "") {
+        const merged = { ...(s.thinkEffort ?? {}) };
+        delete merged[key];
+        return { ...s, thinkEffort: merged };
+      }
+      return { ...s, thinkEffort: { ...(s.thinkEffort ?? {}), [key]: raw as EffortValue } };
+    });
+  }, []);
+
+  const handleSetAllAsDefault = () => {
+    setSettings((s) => {
+      setAllDefaultSnapshot({ ...(s.thinkEffortDefaults ?? {}) });
+      const next: Record<string, EffortValue> = {};
+      for (const key of MODEL_KEYS) {
+        next[key] = (
+          s.thinkEffort?.[key] ??
+          s.thinkEffortDefaults?.[key] ??
+          DEFAULT_THINKING_EFFORT[key]
+        ) as EffortValue;
+      }
+      return { ...s, thinkEffortDefaults: next };
+    });
+  };
+
+  const handleUndoAllDefault = () => {
+    if (!allDefaultSnapshot) return;
+    setSettings((s) => ({ ...s, thinkEffortDefaults: { ...allDefaultSnapshot } }));
+    setAllDefaultSnapshot(null);
+  };
+
 
   const effectivePrimaryModels = settings.useFallbackAsPrimary
     ? settings.FALLBACK_MODELS ?? FALLBACK_MODELS
@@ -1555,34 +1691,52 @@ export default function AdminPage() {
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Thinking Effort (per model)</p>
-                    <p className="text-[11px] text-[#6d7288]">Default reasoning depth when DeepThink is enabled. Admin-controlled runtime defaults.</p>
+                    <p className="text-[11px] text-[#6d7288]">Default reasoning depth when DeepThink is enabled. Blank = built-in default.</p>
                   </div>
+                  {allDefaultSnapshot ? (
+                    <button
+                      type="button"
+                      onClick={handleUndoAllDefault}
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Undo
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={handleSetAllAsDefault}
+                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                      title="Copy every model's current value into the built-in defaults users get before customizing settings"
+                    >
+                      Set all as default
+                    </button>
+                  )}
                 </div>
-                <div className="space-y-2">
-                  {MODEL_KEYS.map((key) => (
-                    <div key={key} className="grid gap-1">
-                      <label className="flex items-center gap-2">
-                        <span className="text-[10px] font-medium text-[#8c8f9c] min-w-[140px]">{key}</span>
-                        <select
-                          value={settings.thinkEffort?.[key] ?? DEFAULT_THINKING_EFFORT[key]}
-                          onChange={(e) => setSettings((s) => ({
-                            ...s,
-                            thinkEffort: {
-                              ...(s.thinkEffort ?? {}),
-                              [key]: e.target.value as "none" | "minimal" | "low" | "medium" | "high" | "xhigh",
-                            },
-                          }))}
-                          className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono focus:outline-none focus:border-white/20 transition-all cursor-pointer appearance-none"
-                        >
-                          {[
-                            "none", "minimal", "low", "medium", "high", "xhigh"
-                          ].map((val) => (
-                            <option key={val} value={val}>{val.charAt(0).toUpperCase() + val.slice(1)}</option>
-                          ))}
-                        </select>
-                      </label>
-                    </div>
-                  ))}
+                <div className="space-y-3">
+                  {MODEL_KEYS.map((key) => {
+                    const builtinDefault =
+                      (allDefaultSnapshot && allDefaultSnapshot[key]) ||
+                      settings.thinkEffortDefaults?.[key] ||
+                      DEFAULT_THINKING_EFFORT[key];
+                    const overrideValue = settings.thinkEffort?.[key];
+                    return (
+                      <div key={key} className="grid gap-1">
+                        <label className="flex items-center gap-2">
+                          <span className="text-[10px] font-medium text-[#8c8f9c] min-w-[140px]">{key}</span>
+                          <EffortCombo
+                            value={overrideValue ?? ""}
+                            ariaLabel={`Thinking effort for ${key}`}
+                            onChange={(v) => setThinkEffort(key, v)}
+                          />
+                        </label>
+                        <p className="text-[9px] text-[#5e616e] pl-[148px] -mt-0.5">
+                          default: <span className={cn("font-mono", overrideValue ? "text-[#6d7288]" : "text-[#8c8f9c]")}>{builtinDefault}</span>
+                          {overrideValue && <span> · override active</span>}
+                        </p>
+                      </div>
+                    );
+                  })}
                 </div>
             </div>
 
