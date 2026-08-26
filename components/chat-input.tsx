@@ -292,9 +292,18 @@ export function ChatInput({
                     freeTierStatus.blocked ? "text-rose-300" : "text-[#8c8f9c]"
                   )}
                 >
-                  {freeTierStatus.blocked
-                    ? `${freeTierStatus.limit ?? 20}/${freeTierStatus.limit ?? 20} — wait 3 hours`
-                    : `${freeTierStatus.count}/${freeTierStatus.limit ?? 20}`}
+                  {(() => {
+                    const lim = freeTierStatus.limit ?? 20;
+                    // Limit 0 = unlimited: show an infinity cap instead of numbers.
+                    if (lim === 0) {
+                      return freeTierStatus.blocked
+                        ? "∞/∞ — wait 3 hours"
+                        : `${freeTierStatus.count}/∞`;
+                    }
+                    return freeTierStatus.blocked
+                      ? `${lim}/${lim} — wait 3 hours`
+                      : `${freeTierStatus.count}/${lim}`;
+                  })()}
                 </span>
               )}
               {isLoading ? (

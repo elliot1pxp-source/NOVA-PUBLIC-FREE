@@ -16,6 +16,7 @@ export const FREE_TIER_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
 /**
  * Admin-configurable per-chat message limit for the free tier. Stored in
  * global settings; falls back to FREE_TIER_MESSAGE_LIMIT when unset/invalid.
+ * A stored value of 0 disables the cap entirely (unlimited free tier).
  */
 export async function getFreeTierMessageLimit(): Promise<number> {
   try {
@@ -25,7 +26,8 @@ export async function getFreeTierMessageLimit(): Promise<number> {
     );
     const raw = settings?.freeTierMessageLimit;
     const n = typeof raw === "number" ? raw : Number(raw);
-    return Number.isFinite(n) && n >= 1 ? Math.floor(n) : FREE_TIER_MESSAGE_LIMIT;
+    // 0 is a valid configuration meaning "unlimited".
+    return Number.isFinite(n) && n >= 0 ? Math.floor(n) : FREE_TIER_MESSAGE_LIMIT;
   } catch {
     return FREE_TIER_MESSAGE_LIMIT;
   }
@@ -63,6 +65,19 @@ export function formatBlockedUntil(blockedUntil?: string): string | null {
 export async function enforceFreeTierLimit(clientId: string, chatId: string, lastUserMessageId?: string) {
   const now = Date.now();
   const limit = await getFreeTierMessageLimit();
+  // A limit of 0 means unlimited: skip quota enforcement entirely and clear
+  // any leftover block so flipping the switch frees users immediately.
+  if (limit === 0) {
+    const usageRecord = await getFreeTierUsage(clientId, chatId);
+    if (usageRecord.blockedUntil) {
+      usageRecord.count = 0;
+      usageRecord.blockedUntil = undefined;
+      usageRecord.lastMessageId = undefined;
+      usageRecord.windowStart = new Date(now).toISOString();
+      await saveFreeTierUsage(clientId, chatId, usageRecord);
+    }
+    return;
+  }
   const usageRecord = await getFreeTierUsage(clientId, chatId);
   const currentWindowStart = new Date(usageRecord.windowStart).getTime();
   const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
@@ -108,6 +123,17 @@ export async function getFreeTierStatus(clientId: string, chatId: string) {
   const now = Date.now();
   const limit = await getFreeTierMessageLimit();
   const usageRecord = await getFreeTierUsage(clientId, chatId);
+  // Unlimited mode (limit 0): report usage without any cap semantics.
+  if (limit === 0) {
+    return {
+      count: usageRecord.count,
+      limit: 0,
+      remaining: -1,
+      unlimited: true,
+      blocked: false,
+      blockedUntil: undefined,
+    };
+  }
   const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
   const isBlocked = blockedUntil > now;
   const remaining = Math.max(limit - usageRecord.count, 0);

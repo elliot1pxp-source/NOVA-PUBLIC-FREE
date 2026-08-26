@@ -537,7 +537,7 @@ export default function AdminPage() {
           INITIAL_CHAT_PROMPT: settingsData.settings.INITIAL_CHAT_PROMPT ?? "",
           freeTierMessageLimit:
             typeof settingsData.settings.freeTierMessageLimit === "number" &&
-            settingsData.settings.freeTierMessageLimit >= 1
+            settingsData.settings.freeTierMessageLimit >= 0
               ? settingsData.settings.freeTierMessageLimit
               : 20,
           welcomeSubtitle: settingsData.settings.welcomeSubtitle ?? "",
@@ -1854,7 +1854,8 @@ export default function AdminPage() {
                 <p className="text-[9px] text-[#5e616e] mt-1">
                   {(() => {
                     const n = Number(freeLimitText);
-                    if (freeLimitText.trim().length === 0 || !Number.isFinite(n) || n < 1) return "Invalid or empty — will save as 20.";
+                    if (freeLimitText.trim().length === 0 || !Number.isFinite(n) || n < 0) return "Invalid or empty — will save as 20.";
+                    if (Math.floor(n) === 0) return "Free users are UNLIMITED — no message cap.";
                     return `Free users get ${Math.floor(n)} messages per chat.`;
                   })()}
                 </p>
@@ -1863,15 +1864,15 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    // Commit the free-text limit before saving.
+                    // Commit the free-text limit before saving. 0 = unlimited.
                     const parsed = Number(freeLimitText);
                     const limit =
-                      freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 1
+                      freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 0
                         ? Math.floor(parsed)
                         : 20;
                     void saveGlobalSettings(
                       { freeTierMessageLimit: limit },
-                      { label: `Update free tier message limit to ${limit}`, successText: "Free tier limit applied!" }
+                      { label: `Update free tier message limit to ${limit === 0 ? "unlimited" : limit}`, successText: "Free tier limit applied!" }
                     );
                   }}
                   disabled={loading}

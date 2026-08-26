@@ -256,11 +256,11 @@ export async function PUT(req: Request) {
       settings.thinkEffortDefaults = normalizedDefaults;
     }
     if (freeTierMessageLimit !== undefined) {
-      // Accept numeric strings from free-text admin input. Clamp to >= 1;
-      // invalid values fall back to the built-in default of 20.
+      // Accept numeric strings from free-text admin input. Clamp to >= 0
+      // (0 = unlimited free tier); invalid values fall back to 20.
       const n = Number(freeTierMessageLimit);
       settings.freeTierMessageLimit =
-        Number.isFinite(n) && n >= 1 ? Math.floor(n) : 20;
+        Number.isFinite(n) && n >= 0 ? Math.floor(n) : 20;
     }
     if (welcomeSubtitle !== undefined) {
       const text = String(welcomeSubtitle).trim();
