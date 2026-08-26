@@ -19,7 +19,7 @@ export async function GET() {
 
     const raw = settings?.thinkEffortDefaults ?? {};
     // Validate server-side too, so a hand-edited KV entry can't poison clients.
-    const VALID = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+    const VALID = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
     type Effort = (typeof VALID)[number];
     const out: Record<string, Effort> = {};
     for (const [key, value] of Object.entries(raw)) {

@@ -54,7 +54,7 @@ export const MODELS: Record<string, string> = {
 // Default native thinking effort per logical model. When DeepThink is on,
 // this is the effort the model uses unless the user overrides it per-model in
 // the settings dialog. Values follow the effort tiers the endpoints advertise.
-export type ThinkingEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ThinkingEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export const DEFAULT_THINKING_EFFORT: Record<string, ThinkingEffort> = {
   instant: "low",
   expert: "high",
@@ -254,6 +254,8 @@ function normalizeEffort(level: string): "low" | "medium" | "high" | null {
       return "medium";
     case "high":
     case "xhigh":
+    case "max":
+      // These endpoints only advertise low/medium/high; clamp the top tiers.
       return "high";
     default:
       return null;

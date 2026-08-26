@@ -86,7 +86,10 @@ type GlobalSettings = {
   /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
-  thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  thinkEffort?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+  >;
   /**
    * Admin-configured built-in defaults per model key. These replace
    * DEFAULT_THINKING_EFFORT for users who never picked their own level in
@@ -94,12 +97,12 @@ type GlobalSettings = {
    */
   thinkEffortDefaults?: Record<
     string,
-    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
 };
 
 // Valid thinking-effort tiers shared by the admin effort controls.
-const THINKING_EFFORTS: ReadonlyArray<string> = ["none", "minimal", "low", "medium", "high", "xhigh"];
+const THINKING_EFFORTS: ReadonlyArray<string> = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 // Text input + dark-themed dropdown in one control. Native <select> renders
 // white-on-white option lists on this page, so the option list is custom.
@@ -772,7 +775,7 @@ export default function AdminPage() {
   // default (admin-configured, else factory). Empty input clears the override.
   // "Set all as default" copies every model's current value into
   // thinkEffortDefaults; Undo restores what was there before the click.
-  type EffortValue = "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  type EffortValue = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   const [allDefaultSnapshot, setAllDefaultSnapshot] = useState<Record<string, EffortValue> | null>(null);
 
   const setThinkEffort = useCallback((key: string, raw: string) => {

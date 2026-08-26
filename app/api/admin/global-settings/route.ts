@@ -28,7 +28,10 @@ export type GlobalSettings = {
   /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
-  thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  thinkEffort?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+  >;
   /**
    * Admin-configured built-in defaults per model key. These replace
    * DEFAULT_THINKING_EFFORT for users who have never customized their own
@@ -37,7 +40,7 @@ export type GlobalSettings = {
    */
   thinkEffortDefaults?: Record<
     string,
-    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
 };
 
@@ -215,7 +218,7 @@ export async function PUT(req: Request) {
     if (thinkEffort !== undefined) {
       // Free-text admin input: validate each value against the allowed efforts,
       // drop invalid/empty entries instead of persisting them.
-      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
       type Effort = (typeof VALID_EFFORTS)[number];
       const normalized: Record<string, Effort> = {};
       for (const [key, value] of Object.entries(thinkEffort)) {
@@ -227,7 +230,7 @@ export async function PUT(req: Request) {
     if (thinkEffortDefaults !== undefined) {
       // Same validation as thinkEffort. Empty value = clear the entry so the
       // model falls back to the code-level DEFAULT_THINKING_EFFORT.
-      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+      const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
       type Effort = (typeof VALID_EFFORTS)[number];
       const normalizedDefaults: Record<string, Effort> = {};
       for (const [key, value] of Object.entries(thinkEffortDefaults)) {

@@ -108,14 +108,17 @@ type GlobalSettings = {
   /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
   applyInitialPromptToEveryMessage?: boolean;
   /** Per-model default thinking effort when DeepThink is enabled. */
-  thinkEffort?: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh">;
+  thinkEffort?: Record<
+    string,
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+  >;
   /**
    * Admin-configured built-in defaults per model key — replaces
    * DEFAULT_THINKING_EFFORT for users who never customized their own setting.
    */
   thinkEffortDefaults?: Record<
     string,
-    "none" | "minimal" | "low" | "medium" | "high" | "xhigh"
+    "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
 };
 
@@ -267,14 +270,18 @@ export async function POST(req: Request) {
     // thinkEffort. Precedence:
     //   client setting > admin override (thinkEffort) > admin default
     //   (thinkEffortDefaults, replaces the built-in DEFAULT_THINKING_EFFORT)
-    // otherwise "none". High/xhigh are gated to paid users.
-    const effortMap: Record<string, "none" | "minimal" | "low" | "medium" | "high" | "xhigh"> = {
+    // otherwise "none". High/xhigh/max are gated to paid users.
+    const effortMap: Record<
+      string,
+      "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
+    > = {
       none: "none",
       minimal: "minimal",
       low: "low",
       medium: "medium",
       high: "high",
       xhigh: "xhigh",
+      max: "max",
     };
     const rawEffort = deepThink
       ? (modelSettings?.thinkEffort ??
@@ -282,7 +289,8 @@ export async function POST(req: Request) {
         globalThinkEffortDefaults[modelKey] ??
         effortMap.low)
       : "none";
-    const isRestrictedEffort = (rawEffort === "high" || rawEffort === "xhigh");
+    const isRestrictedEffort =
+      rawEffort === "high" || rawEffort === "xhigh" || rawEffort === "max";
     const resolvedReasoning = deepThink
       ? (isRestrictedEffort && !hasPaidAccess ? "medium" : rawEffort)
       : "none";
