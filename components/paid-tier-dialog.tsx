@@ -15,48 +15,68 @@ type Props = {
 };
 
 // Marketing copy shown in the code-entry state (rendered as markdown).
-const PAID_TIER_MARKDOWN = `## **Unlock all the NOVA's features and unlimited chatting without limit!**
+const PAID_TIER_MARKDOWN = `## Unlock NOVA Paid Tier
 
-**How does the Paid Tier Works:**
+*Unlimited chatting · Unlock All Models · one-time payment*
 
-NOVA doesn't have a subscription service in the traditional sense.
+### How it works
 
-Instead we use **one-time codes**.
+NOVA has no recurring subscriptions. Access is granted through **one-time payment codes**, each created by admins with:
 
-**How does the Paid Tier (one-time codes) work:**
+- **Access duration** — how long the code stays active (e.g., 7 or 30 days)
+- **Max redemptions** — how many users can redeem it
 
-Admins create codes with:
+Redeem your code once and you're set — it never bills you again. The timer starts on first redemption and counts down continuously (it's shared by everyone who redeems that code). When it expires, you simply return to the free tier.
 
-- Duration in minutes (e.g., 30 days)
-- Max redemptions (how many users can use it)
+### What your code unlocks
 
-You redeem a code once — it's not a recurring subscription.
+- **No message caps** — chat without ever counting messages
+- **Dedicated API keys** — your code's own keys, never shared with free users
+- **Everything unlocked** — every NOVA feature, fully enabled
 
-- The timer starts on first redemption (shared across all users who use that code)
-- Once expired, you'll return to the limited free tier.
+### What you'll never deal with
 
-**What you get with a paid code:**
+- ~~Monthly recurring billing~~
+- ~~Credit card signup~~
+- ~~Auto-renewal~~
 
-- No more 20-message free tier limit
-- Uses the paid code's dedicated API keys (not shared with free users)
-- No per-chat message caps
+> #### Pricing
+>
+> **$15** — 7 days of access
+>
+> **$35** — 30 days of access
+>
+> One payment. Full access. Unlimited chatting.
 
-**There is no:**
-
-- Monthly recurring billing
-- Credit card signup
-- Auto-renewal
-
-**Pricing:**
-
-- **$15** — 7 days
-- **$35** — 30 days
-
-Unlock all features and unlimited chatting for either plan!
-
-Contact us at Telegram: [t.me/elliotpxp](https://t.me/elliotpxp)`;
+Questions? Reach us anytime on Telegram: **[t.me/elliotpxp](https://t.me/elliotpxp)**`;
 
 const paidTierMarkdownComponents = {
+  h2({ children }: any) {
+    return <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight leading-snug">{children}</h2>;
+  },
+  h3({ children }: any) {
+    return (
+      <h3 className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/90 mt-4 mb-1">
+        {children}
+      </h3>
+    );
+  },
+  h4({ children }: any) {
+    return <h4 className="text-[11px] font-bold uppercase tracking-[0.14em] text-amber-300">{children}</h4>;
+  },
+  em({ children }: any) {
+    return <em className="not-italic text-[11px] text-[#8c8f9c]">{children}</em>;
+  },
+  del({ children }: any) {
+    return <del className="text-[#5e616e] line-through decoration-[#5e616e]/70">{children}</del>;
+  },
+  blockquote({ children }: any) {
+    return (
+      <blockquote className="border-l-2 border-amber-400/50 bg-amber-500/[0.08] rounded-r-2xl px-4 py-3 my-3">
+        {children}
+      </blockquote>
+    );
+  },
   p({ children }: any) {
     return <p className="my-1.5 text-[13px] leading-relaxed text-[#ccc]">{children}</p>;
   },
@@ -69,7 +89,7 @@ const paidTierMarkdownComponents = {
   li({ children }: any) {
     return (
       <li className="flex items-start gap-2 text-[13px] leading-relaxed text-[#ccc]">
-        <span className="text-amber-400/80 leading-relaxed select-none">•</span>
+        <span className="text-amber-400/80 leading-relaxed select-none translate-y-px">•</span>
         <span>{children}</span>
       </li>
     );
@@ -80,7 +100,7 @@ const paidTierMarkdownComponents = {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-amber-400 hover:text-amber-300 underline font-medium"
+        className="text-amber-400 hover:text-amber-300 underline underline-offset-2 font-medium transition-colors"
       >
         {children}
       </a>
