@@ -19,6 +19,7 @@ import {
   DEFAULT_THINKING_EFFORT,
   getFileAnalysisProviderPreference,
   getServerEnvValue,
+  isPaidOnlyModel,
   MODELS,
   MODEL_MAX_RETRIES,
   runSubcallWithFallback,
@@ -185,6 +186,18 @@ export async function POST(req: Request) {
         : null;
 
     const hasPaidAccess = Boolean(paidCode);
+
+    // SERVER-SIDE paywall enforcement. The client UI hides paid-only models,
+    // but that is NOT a security boundary — a free user can call this endpoint
+    // directly (DevTools, curl) with model: "expert"/"coding" and get the paid
+    // model. Enforce it here: deny paid-only models unless the redemption
+    // record actually exists server-side (hasPaidAccess already verified that).
+    if (!hasPaidAccess && isPaidOnlyModel(modelKey)) {
+      return Response.json(
+        { error: "This model requires an active Paid Tier code." },
+        { status: 403 }
+      );
+    }
 
     // Reasoning is ONLY active when the user explicitly enables Deep Think
     // and picks a level. Deep Think off = explicit "none" (these endpoints

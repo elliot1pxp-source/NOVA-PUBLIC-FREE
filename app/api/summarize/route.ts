@@ -4,6 +4,7 @@ import { hasRedeemedCode, PaidCode } from "@/lib/paid-codes";
 import {
   createProviderClients,
   getServerEnvValue,
+  isPaidOnlyModel,
   MODELS,
   runSubcallWithFallback,
 } from "@/lib/llm-providers";
@@ -74,6 +75,18 @@ export async function POST(req: Request) {
     paidTierCode && paidTierClientId
       ? await readPaidCodeByRedeemedCode(paidTierCode, paidTierClientId)
       : null;
+
+  const hasPaidAccess = Boolean(paidCode);
+
+  // SERVER-SIDE paywall enforcement (mirrors the chat route): the client UI
+  // hides paid-only models but is not a security boundary. Deny paid-only
+  // models unless the server-verified redemption record exists.
+  if (!hasPaidAccess && isPaidOnlyModel(modelKey)) {
+    return Response.json(
+      { error: "This model requires an active Paid Tier code." },
+      { status: 403 }
+    );
+  }
 
   const globalSettings = await readGlobalSettings();
   if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
