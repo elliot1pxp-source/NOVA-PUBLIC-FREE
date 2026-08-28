@@ -497,6 +497,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const lastOutgoingRef = useRef<null | OutgoingRequest>(null);
   const retryAttemptRef = useRef(0);
   const streamTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Backdrop for the watchdog's retry cooldown timer. It is a SEPARATE timer
+  // from streamTimerRef and must also be cancellable, or a Stop/delete during
+  // the cooldown window would still re-send the message.
+  const cooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const firstTokenReceivedRef = useRef(false);
   const lastAssistantActivityKeyRef = useRef<string | null>(null);
   // Set when the user presses Stop. A manual stop means the last reply is
@@ -515,6 +519,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     if (streamTimerRef.current) {
       clearTimeout(streamTimerRef.current);
       streamTimerRef.current = null;
+    }
+    // Also cancel any pending retry cooldown — it is a separate timer and a
+    // Stop/delete must prevent the resend it would otherwise trigger.
+    if (cooldownTimerRef.current) {
+      clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
     }
   }, []);
 
@@ -611,7 +621,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         // Next attempts use 10s
         const nextTimeout = 10000;
         const retryFn = outgoing.retryFn;
-        setTimeout(() => {
+        cooldownTimerRef.current = setTimeout(() => {
+          cooldownTimerRef.current = null;
+          // Bail out if the user stopped or the chat was deleted while waiting.
+          // handleStop sets lastOutgoingRef to null and retryAttemptRef to 0,
+          // so either condition means this retry must not fire.
+          if (retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) return;
+          if (lastOutgoingRef.current === null) return;
           // Dismiss any error banner left over from the failed attempt before
           // re-sending, so transient failures never flash at the user.
           clearError();

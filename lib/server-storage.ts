@@ -100,3 +100,43 @@ export const STORAGE_KEYS = {
   GLOBAL_SETTINGS_HISTORY: "nova:global-settings-history",
   FREE_TIER_USAGE: "nova:free-tier-usage",
 } as const;
+
+/**
+ * In-process mutex that serializes async critical sections per key within a
+ * single server instance. This closes the read-modify-write races for the
+ * free-tier counter and paid-code redemption that occur when two requests for
+ * the same resource run concurrently (e.g. a user double-submits, or two
+ * parallel chat calls). The storage layer itself (KV / in-memory) has no
+ * compare-and-swap, so we chain promises per key.
+ *
+ * Note: this only synchronizes requests that share a process. True
+ * horizontally-scaled serverless deployments would additionally need a
+ * distributed lock; for the dev server and typical single-instance
+ * deployments this fully prevents the over-increment / over-redemption race.
+ */
+const lockReleases = new Map<string, Promise<void>>();
+
+export function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const prevRelease = lockReleases.get(key);
+  let release!: () => void;
+  const myRelease = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  // Subsequent callers queue behind this holder finishing.
+  lockReleases.set(key, myRelease);
+
+  const run = async (): Promise<T> => {
+    try {
+      if (prevRelease) await prevRelease;
+      return await fn();
+    } finally {
+      release();
+      // Prune the map when this holder is still the tail (no queued holder).
+      if (lockReleases.get(key) === myRelease) {
+        lockReleases.delete(key);
+      }
+    }
+  };
+
+  return run();
+}

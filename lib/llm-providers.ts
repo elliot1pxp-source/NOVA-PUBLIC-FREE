@@ -190,9 +190,18 @@ function teeSseEvents(
   });
 }
 
+// Per-client reasoning context. Stored on the ProviderClients instance (not
+// module globals) so concurrent requests can't leak one request's reasoning
+// level/delta into another. The fetch factories close over this object and
+// read it at request time.
+type ReasoningState = {
+  level?: string | undefined;
+  delta?: ((text: string) => void) | undefined;
+};
+
 function createCustomFetch(
   customHeaders: Record<string, string>,
-  onReasoningDelta?: (text: string) => void
+  reasoningState?: ReasoningState
 ) {
   return async (input: string | Request | URL, init?: RequestInit) => {
     const request = new Request(input, init);
@@ -215,31 +224,10 @@ function createCustomFetch(
     };
 
     const response = await fetch(request.url, requestInit as RequestInit);
-    if (!onReasoningDelta) return response;
-    return teeSseEvents(response, onReasoningDelta);
+    if (!reasoningState?.delta) return response;
+    return teeSseEvents(response, reasoningState.delta);
   };
 }
-
-/** Fetch wrapper that only taps reasoning deltas (no auth header changes). */
-function createReasoningTeeFetch(onReasoningDelta: (text: string) => void) {
-  return async (input: string | Request | URL, init?: RequestInit) => {
-    const request = new Request(input, init);
-    const response = await fetch(request.url, {
-      ...init,
-      body: request.body,
-      method: request.method,
-      signal: request.signal,
-      // request.body is always a ReadableStream; Node's fetch requires the
-      // duplex option when re-sending a streamed body.
-      duplex: "half",
-    } as NodeFetchRequestInit as RequestInit);
-    return teeSseEvents(response, onReasoningDelta);
-  };
-}
-
-// Module-level ref so the gateway-aware fetch can read the active reasoning level
-let activeReasoningLevel: string | undefined;
-let activeReasoningDelta: ((text: string) => void) | undefined;
 
 function isOpenRouterCompatibleBaseURL(baseURL: string): boolean {
   const u = baseURL.toLowerCase();
@@ -267,7 +255,8 @@ function normalizeEffort(level: string): "low" | "medium" | "high" | null {
  *  optionally tees SSE events for reasoning_content deltas. */
 function createOpenRouterAwareFetch(
   baseURL: string,
-  innerFetch: typeof fetch
+  innerFetch: typeof fetch,
+  reasoningState: ReasoningState
 ): typeof fetch {
   const isOpenRouter = isOpenRouterCompatibleBaseURL(baseURL);
 
@@ -279,7 +268,7 @@ function createOpenRouterAwareFetch(
         // Remove OpenAI-style reasoning_effort; inject OpenRouter-style reasoning object
         if (body.reasoning_effort !== undefined || body.reasoning !== undefined) {
           delete body.reasoning_effort;
-          const effort = normalizeEffort(activeReasoningLevel ?? "");
+          const effort = normalizeEffort(reasoningState.level ?? "");
           if (effort) {
             body.reasoning = { effort, exclude: false };
             // Ensure the gateway returns the thinking tokens in the stream.
@@ -304,8 +293,8 @@ function createOpenRouterAwareFetch(
       duplex: "half",
     } as NodeFetchRequestInit as RequestInit);
 
-    if (!activeReasoningDelta) return response;
-    return teeSseEvents(response, activeReasoningDelta);
+    if (!reasoningState.delta) return response;
+    return teeSseEvents(response, reasoningState.delta);
   };
 }
 
@@ -316,6 +305,9 @@ export type ProviderClients = {
   fallback: ReturnType<typeof createOpenAI>;
   /** True when a distinct fallback endpoint + key is configured. */
   hasFallback: boolean;
+  /** Per-client reasoning state (level + delta). Stored on the instance to
+   *  avoid cross-request leakage of module-level globals. */
+  reasoningState: ReasoningState;
 };
 
 // Node's fetch (undici) requires `duplex: "half"` when re-sending a streamed
@@ -343,7 +335,9 @@ export function createProviderClients(
   }
 ): ProviderClients {
   const onReasoningDelta = options?.onReasoningDelta;
-  activeReasoningDelta = onReasoningDelta;
+  // Per-client reasoning state — NOT a module global — so concurrent requests
+  // don't leak thinking effort / deltas across requests.
+  const reasoningState: ReasoningState = { delta: onReasoningDelta };
   const primaryBaseURL =
     options?.primaryBaseURL ||
     getServerEnvValue(
@@ -370,19 +364,22 @@ export function createProviderClients(
   if (customPrimaryHeaders) {
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
-      createCustomFetch(customPrimaryHeaders, onReasoningDelta)
+      createCustomFetch(customPrimaryHeaders, reasoningState),
+      reasoningState
     ) as typeof fetch;
   } else if (!apiKey) {
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
-      createCustomFetch({}, onReasoningDelta)
+      createCustomFetch({}, reasoningState),
+      reasoningState
     ) as typeof fetch;
   } else if (onReasoningDelta) {
     // Real key, no custom auth template, but reasoning tee requested — wrap
     // without touching the SDK's Authorization header.
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
-      fetch
+      fetch,
+      reasoningState
     ) as typeof fetch;
   }
 
@@ -413,12 +410,12 @@ export function createProviderClients(
         baseURL: fallbackBaseURL,
         apiKey: fallbackApiKey ?? "fallback",
         ...(onReasoningDelta
-          ? { fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch) as typeof fetch }
+          ? { fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch, reasoningState) as typeof fetch }
           : {}),
       })
     : primary;
 
-  return { primary, fallback, hasFallback };
+  return { primary, fallback, hasFallback, reasoningState };
 }
 
 export type StreamingModelOptions = {
@@ -592,9 +589,10 @@ export function streamTextWithFallback(
         if (onAttemptStart) onAttemptStart(attempt);
 
         try {
-          // Set active reasoning level so the gateway-aware fetch can inject
-          // OpenRouter-compatible reasoning: { effort } instead of reasoning_effort
-          activeReasoningLevel = reasoning;
+          // Set the per-client reasoning level so the gateway-aware fetch can
+          // inject OpenRouter-compatible reasoning: { effort } instead of
+          // reasoning_effort. Scoped to this client — not a module global.
+          clients.reasoningState.level = reasoning;
           const result = streamText({
             model: client.chat(resolvedModelId),
             system,
@@ -648,7 +646,14 @@ export function streamTextWithFallback(
               attempt++;
               continue;
             }
-            // Every attempt came back empty — nothing more we can do.
+            // Every attempt came back empty — surface an explicit error part
+            // (instead of silently closing an empty stream) so the client can
+            // show a message and let the user retry, rather than appearing to
+            // succeed with a blank answer.
+            controller.enqueue({
+              type: "error",
+              error: new Error("The model returned an empty response. Please try again."),
+            } as TextStreamPart<any>);
             controller.close();
             return;
           }
@@ -693,14 +698,15 @@ export function streamTextWithFallback(
  */
 export async function runSubcallWithFallback(
   clients: ProviderClients,
-  options: StreamWithFallbackOptions & { system?: string }
+  options: StreamWithFallbackOptions & { system?: string; maxAttempts?: number }
 ): Promise<string> {
   let lastError: unknown;
   const primaryModelMap = options.primaryModels ?? PRIMARY_MODELS;
   const fallbackModelMap = options.fallbackModels ?? FALLBACK_MODELS;
   const fallbackParity = options.startProvider === "fallback" ? 0 : 1;
 
-  for (let attempt = 0; attempt < MAX_FALLBACK_ATTEMPTS; attempt++) {
+  const maxAttempts = options.maxAttempts ?? MAX_FALLBACK_ATTEMPTS;
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const useFallback = clients.hasFallback && attempt % 2 === fallbackParity;
     const client = useFallback ? clients.fallback : clients.primary;
     const modelMap = useFallback ? fallbackModelMap : primaryModelMap;

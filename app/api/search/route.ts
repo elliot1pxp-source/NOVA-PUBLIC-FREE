@@ -39,18 +39,41 @@ function isPublicHttpUrl(url: string): boolean {
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
 
   const hostname = parsed.hostname.toLowerCase();
+
   // Block explicit and obfuscated localhost / loopback. Hostnames only.
   if (hostname === "localhost" || hostname.endsWith(".localhost")) return false;
   if (hostname === "0.0.0.0" || hostname === "[::]" || hostname === "[::1]") return false;
 
-  // Block IPv6 link-local / unique-local / loopback ranges.
-  if (hostname.startsWith("fe80:") || hostname.startsWith("fc") || hostname.startsWith("fd") || hostname.startsWith("::1")) return false;
+  // Reject any hostname containing characters that aren't valid for a
+  // registered domain name. This blocks IP-literal obfuscations the simple
+  // checks below might miss (decimal/hex/octal IPv4 like 2130706433,
+  // 0x7f000001; bracketed IPv6; etc.). A normal public hostname is only
+  // [a-z0-9-.] and may contain a trailing dot — anything else is rejected.
+  if (!/^[a-z0-9.-]+$/.test(hostname)) return false;
 
-  // Block IPv4 private / reserved ranges.
+  // Block IPv6 link-local / unique-local / loopback ranges. Bracketed IPv6
+  // hostnames keep their brackets (e.g. "[fe80::1]"), so check the raw and
+  // the de-bracketed form.
+  const ipv6Raw = hostname.replace(/^\[|\]$/g, "");
+  if (
+    ipv6Raw.startsWith("fe80:") ||
+    ipv6Raw.startsWith("fc") ||
+    ipv6Raw.startsWith("fd") ||
+    ipv6Raw === "::1" ||
+    ipv6Raw.startsWith("::")
+  ) {
+    return false;
+  }
+
+  // Block IPv4 private / reserved ranges. Accept dotted-decimal only; all
+  // other numeric forms (decimal/hex/octal) were already rejected above
+  // because they contain non-[a-z0-9.-] characters.
   const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
-    const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
-    if (a > 255 || b > 255) return false;
+    const octets = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
+    // Reject invalid octets (e.g. 999, leading-zero-hex) outright.
+    if (octets.some((o) => o > 255)) return false;
+    const [a, b] = octets;
     // 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16
     if (a === 10) return false;
     if (a === 127) return false;

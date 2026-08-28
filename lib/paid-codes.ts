@@ -39,8 +39,13 @@ export function getRedemptionCount(code: PaidCode): number {
 
 export function hasRedeemedCode(code: PaidCode, userId: string): boolean {
   const userIds = getRedeemedUserIds(code);
-  // Codes created before multi-user support had no per-user records.
-  return userIds.length > 0 ? userIds.includes(userId) : code.redeemed;
+  // Per-user records are authoritative. Codes created before multi-user
+  // support had `redeemed=true` but no per-user record; those are NO LONGER
+  // treated as redeemed by an arbitrary clientId (that allowed any clientId
+  // to reuse someone else's code). They are claimed via the verify route the
+  // first time a client re-verifies, binding them to a single user. See
+  // app/api/paid-tier/verify/route.ts.
+  return userIds.includes(userId);
 }
 
 export function isCodeExpired(code: PaidCode, now = new Date()): boolean {

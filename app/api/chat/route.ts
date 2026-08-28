@@ -28,7 +28,7 @@ import {
 } from "@/lib/llm-providers";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
-import { hasRedeemedCode, PaidCode } from "@/lib/paid-codes";
+import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit } from "@/lib/free-tier";
 
 
@@ -134,7 +134,13 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
 async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promise<PaidCode | null> {
   try {
     const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-    return codes.find((c) => c.code === code && hasRedeemedCode(c, clientId)) || null;
+    // Must be both redeemed by THIS client AND not expired — an expired code
+    // must not keep granting paid-only models or bypass free-tier limits.
+    return (
+      codes.find(
+        (c) => c.code === code && hasRedeemedCode(c, clientId) && !isCodeExpired(c)
+      ) || null
+    );
   } catch {
     return null;
   }
@@ -494,6 +500,14 @@ export async function POST(req: Request) {
                   maxRetries: SUBCALL_MAX_RETRIES,
                   // File extraction is a utility sub-call — never reason.
                   reasoning: NO_REASONING,
+                  // Hard deadline: a single slow/free provider call must not hang
+                  // the entire chat response forever (it blocks the stream until
+                  // the main model can begin). Abort after 45s and limit to 2
+                  // endpoint attempts per file so a batch of N files can't stall
+                  // indefinitely — the per-file error handler then skips the file
+                  // gracefully and the main answer still streams.
+                  abortSignal: AbortSignal.timeout(45_000),
+                  maxAttempts: 2,
                   primaryModels: runtimePrimaryModels,
                   fallbackModels: runtimeFallbackModels,
                 });
