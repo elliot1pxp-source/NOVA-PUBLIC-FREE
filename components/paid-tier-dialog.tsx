@@ -42,9 +42,9 @@ Redeem your code once and you're set — it never bills you again. The timer sta
 
 > #### Pricing
 >
-> **$15** — 7 days of access
+> **$5** — 7 days of access
 >
-> **$35** — 30 days of access
+> **$15** — 30 days of access
 >
 > One payment. Full access. Unlimited chatting.
 
