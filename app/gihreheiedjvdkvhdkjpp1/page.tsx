@@ -234,6 +234,7 @@ export default function AdminPage() {
     FALLBACK_ENDPOINT: "",
   });
   const [loading, setLoading] = useState(false);
+  const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [refreshingCodes, setRefreshingCodes] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [changeReason, setChangeReason] = useState<string>("");
@@ -677,15 +678,16 @@ export default function AdminPage() {
   const saveGlobalSettings = async (
     patch: Partial<GlobalSettings> & Record<string, unknown>,
     opts?: { label?: string; successText?: string }
-  ) => {
+  ): Promise<boolean> => {
     const candidate = { ...settings, ...patch };
     const validationError = validateSettingsFor(candidate, patch as Record<string, unknown>);
     if (validationError) {
       setMessage({ type: "error", text: validationError });
       setTimeout(() => setMessage(null), 3000);
-      return;
+      return false;
     }
 
+    let ok = false;
     setLoading(true);
     try {
       const res = await fetch("/api/admin/global-settings", {
@@ -701,6 +703,7 @@ export default function AdminPage() {
       });
       const data = await res.json();
       if (data.success) {
+        ok = true;
         setMessage({ type: "success", text: opts?.successText ?? "Settings updated successfully!" });
         setChangeReason("");
         // Keep local state in sync with exactly what was persisted; leave
@@ -724,6 +727,7 @@ export default function AdminPage() {
       setLoading(false);
       setTimeout(() => setMessage(null), 3000);
     }
+    return ok;
   };
 
   const handleSetCurrentCodeTokens = () => {
@@ -1974,28 +1978,40 @@ export default function AdminPage() {
                   type="button"
                   role="switch"
                   aria-checked={Boolean(settings.maintenanceMode)}
-                  disabled={loading}
-                  onClick={() =>
-                    void saveGlobalSettings(
-                      {
-                        maintenanceMode: !settings.maintenanceMode,
-                        maintenanceMessage: settings.maintenanceMessage ?? "",
-                      },
-                      {
-                        label: `Maintenance mode ${!settings.maintenanceMode ? "ON" : "OFF"}`,
-                        successText: `Maintenance ${!settings.maintenanceMode ? "enabled" : "disabled"}!`,
-                      }
-                    )
-                  }
+                  disabled={maintenanceSaving}
+                  onClick={async () => {
+                    const next = !settings.maintenanceMode;
+                    // Optimistic flip so the switch feels instant...
+                    setSettings((s) => ({ ...s, maintenanceMode: next }));
+                    setMaintenanceSaving(true);
+                    try {
+                      const ok = await saveGlobalSettings(
+                        {
+                          maintenanceMode: next,
+                          maintenanceMessage: settings.maintenanceMessage ?? "",
+                        },
+                        {
+                          label: `Maintenance mode ${next ? "ON" : "OFF"}`,
+                          successText: `Maintenance ${next ? "enabled" : "disabled"}!`,
+                        }
+                      );
+                      // ...and revert if the save didn't make it through.
+                      if (!ok) setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                    } catch {
+                      setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                    } finally {
+                      setMaintenanceSaving(false);
+                    }
+                  }}
                   className={cn(
-                    "relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
+                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
                     settings.maintenanceMode ? "bg-emerald-500/80" : "bg-white/10"
                   )}
                   title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
                 >
                   <span
                     className={cn(
-                      "absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform",
+                      "inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform",
                       settings.maintenanceMode ? "translate-x-[22px]" : "translate-x-0.5"
                     )}
                   />
