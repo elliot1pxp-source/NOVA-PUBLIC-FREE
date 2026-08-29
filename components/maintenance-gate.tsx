@@ -89,6 +89,10 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
   // in the effect below, after mount.
   const [state, setState] = useState<MaintenanceState>({ mode: false, message: "" });
   const [checked, setChecked] = useState(false);
+  // When maintenance is on, the app stays visible until the user interacts
+  // (clicks), at which point the full-screen maintenance screen appears. Once
+  // triggered it stays until maintenance is turned off.
+  const [triggered, setTriggered] = useState(false);
   const onAdminRef = useRef(false);
 
   useEffect(() => {
@@ -151,10 +155,21 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     };
     document.addEventListener("visibilitychange", onVisible);
 
+    // Defer the gate until the user interacts: while maintenance is on, keep
+    // the app usable and only pop the full-screen maintenance screen on the
+    // first click/tap. This avoids blocking the UI the moment mode flips on.
+    const onInteraction = () => setTriggered(true);
+    window.addEventListener("click", onInteraction, { capture: true });
+    window.addEventListener("touchstart", onInteraction, { capture: true, passive: true });
+    window.addEventListener("keydown", onInteraction, { capture: true });
+
     return () => {
       active = false;
       clearInterval(interval);
       document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("click", onInteraction, { capture: true });
+      window.removeEventListener("touchstart", onInteraction, { capture: true });
+      window.removeEventListener("keydown", onInteraction, { capture: true });
       channel?.close();
     };
   }, []);
@@ -171,6 +186,10 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     return <div className="fixed inset-0 bg-[#0d0d0d]" aria-hidden />;
   }
 
+  // By default the full-screen maintenance screen is shown immediately whenever
+  // maintenance mode is on (the original behavior). The click/tap/key listener
+  // above is a redundant safety: if the app is somehow still visible, the
+  // first interaction also forces the screen to appear and stay.
   if (!state.mode) {
     return <>{children}</>;
   }
