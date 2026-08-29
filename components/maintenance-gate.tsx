@@ -34,13 +34,19 @@ async function fetchMaintenanceState(skipCache = false): Promise<MaintenanceStat
  * is not the admin page), renders a full-screen maintenance screen instead of
  * the app.
  *
- * PERMANENT-UNTIL-DEACTIVATED behavior:
- *  - The decision is mirrored in localStorage, so a page refresh shows the
- *    banner instantly and never disappears just because the server read is slow
- *    or KV blipped. It only clears once the server CONFIRMS mode=false.
- *  - STICKY on error: a failed fetch keeps the last known (mirrored) state.
- *  - INSTANT: an admin toggle broadcasts on MAINTENANCE_CHANNEL, triggering an
- *    immediate re-fetch instead of waiting for the poll.
+ * DECISION SOURCE (localStorage PRIMARY, KV FALLBACK):
+ *  - localStorage is the PRIMARY, authoritative decision for this browser. It
+ *    is written directly by the admin toggle, so a flaky/unconfigured KV
+ *    backend can never revert the toggle. A page refresh shows the banner
+ *    instantly from the local mirror.
+ *  - The server (KV) poll is a FALLBACK used only when this browser has NO
+ *    local decision yet (e.g. a fresh public tab before the admin has toggled
+ *    anything on this device). The first successful poll mirrors the KV value
+ *    into localStorage, making local primary going forward.
+ *  - Because local is primary, an admin toggle OFF clears localStorage so the
+ *    KV fallback (which reports the real mode=false) resumes as the source.
+ *  - INSTANT: an admin toggle broadcasts on the maintenance channel, triggering
+ *    an immediate re-read of the local mirror instead of waiting for the poll.
  */
 export default function MaintenanceGate({ children }: { children: ReactNode }) {
   // Initial state MUST be identical on server and client to avoid a hydration
@@ -72,55 +78,52 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
       writeLocalMaintenance(s);
     };
 
-    // Reveal the mirrored ON state immediately on mount (before any network
-    // round-trip) so a refresh shows the banner without it disappearing. This
-    // localStorage mirror is the AUTHORITATIVE source for this browser: it is
-    // written directly by the admin toggle, so a flaky/unconfigured backend
-    // can never revert an ON state. Only a stored mode=false lets the server
-    // poll take over as the source of truth.
+    // Apply the local mirror (PRIMARY) immediately on mount, before any network
+    // round-trip. This localStorage mirror is the authoritative decision for
+    // this browser — it is written directly by the admin toggle, so a
+    // flaky/unconfigured KV backend can never revert it. If the admin recorded
+    // a decision here (ON or OFF), it wins and the server poll is only a
+    // fallback for browsers that have no local decision yet.
     const local = readLocalMaintenance();
-    if (local && local.mode) apply(local);
+    if (local) apply(local);
 
-    const load = async (skipCache = false) => {
-      // If the admin already recorded a decision in localStorage, trust it and
-      // DON'T let the server poll (which may read a reverted backend default)
-      // overwrite an ON state. The poll may only turn the banner OFF.
+    const load = async (skipCache = false, forceServer = false) => {
+      // LOCAL IS PRIMARY: if this browser already has a decision, trust it and
+      // do not let the KV poll (which may read a reverted backend default)
+      // overwrite it. The poll is only a fallback when local is empty. The one
+      // exception is an explicit admin broadcast below, which forces a server
+      // re-read so a toggle performed in another tab propagates to this one.
       const localNow = readLocalMaintenance();
+      if (localNow && !forceServer) {
+        apply(localNow);
+        return;
+      }
       try {
         const s = await fetchMaintenanceState(skipCache);
         if (!active) return;
-        if (localNow && localNow.mode) {
-          // Keep the authoritative local ON state; just confirm the check ran.
-          setChecked(true);
-          return;
-        }
+        // FALLBACK (or forced re-read): mirror the KV value into localStorage so
+        // local becomes primary for the rest of this browser's life.
         apply(s);
       } catch {
         if (!active) return;
-        // Keep the mirrored state (don't blank the banner on a transient error).
-        const local2 = readLocalMaintenance();
-        if (local2 && local2.mode) {
-          apply(local2);
-        } else if (localNow && localNow.mode) {
-          setChecked(true);
-        } else if (local2) {
-          apply(local2);
-        } else {
-          setChecked(true);
-        }
+        // No local decision AND KV failed: don't guess — just confirm the
+        // (empty) check so the brief blank screen resolves to the app.
+        setChecked(true);
       }
     };
 
-    // Fresh read on mount so a refresh shows the correct (non-stale) state.
+    // Fresh read on mount so a refresh shows the correct (non-stale) state. When
+    // local is empty this becomes the KV fallback that seeds localStorage.
     load(true);
 
     let channel: BroadcastChannel | null = null;
     try {
       channel = new BroadcastChannel("nova-maintenance");
       channel.onmessage = (e) => {
-        // Admin toggle: re-fetch fresh (bypass cache) so the banner flips
-        // instantly and the mirror is never wrongly cleared by a stale value.
-        if (e.data === "changed") load(true);
+        // Admin toggle in another tab: force a server re-read (bypass the local
+        // primary shortcut) so the new KV value propagates here, then mirrors
+        // into localStorage as primary.
+        if (e.data === "changed") load(true, true);
       };
     } catch {
       channel = null;
