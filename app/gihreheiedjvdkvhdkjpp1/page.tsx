@@ -1683,7 +1683,7 @@ export default function AdminPage() {
                       value={currentEnvironmentInputs.ADMIN_KEY}
                       onChange={(e) => handleAdminKeyChange(e.target.value)}
                       className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
-                      placeholder="Admin key (local display only)"
+                      placeholder="Admin key"
                     />
                   </div>
                   <div>

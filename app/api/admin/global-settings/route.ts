@@ -161,24 +161,16 @@ export async function GET(req: Request) {
   }
 
   const settings = await readSettings();
-  // SECURITY: never return the real secret bytes to the client. The admin UI
-  // only needs to know WHETHER each value is set (to show "active" vs empty),
-  // not the secret itself. Mask any non-empty value as a placeholder; truly
-  // unset values stay empty so the UI can tell them apart. This closes the
-  // "manipulate the UI to reach the model's keys" exposure path — a reader of
-  // the admin browser session / DevTools network tab can no longer harvest the
-  // live API keys or admin key from this response.
-  const mask = (v: string | undefined): string => {
-    const val = v ?? "";
-    return val.length > 0 ? "••••••" : "";
-  };
+  // The admin UI displays the real secret values so the operator can see and
+  // copy them. This endpoint is already gated by isAdminAuthorized, so only an
+  // authenticated admin receives them. Return the actual env bytes verbatim.
   const env = {
-    ADMIN_KEY: mask(process.env.ADMIN_KEY),
-    MAIN_BASED_URL_KEY: mask(process.env.MAIN_BASED_URL_KEY ?? process.env.BLOCKRUN_TOKEN ?? process.env.OPENAI_API_KEY),
-    FALLBACK_API_KEY: mask(process.env.FALLBACK_API_KEY),
-    SERPER_API_KEY: mask(process.env.SERPER_API_KEY),
-    MAIN_BASED_URL: mask(process.env.MAIN_BASED_URL ?? process.env.BASE_URL ?? process.env.BLOCKRUN_BASE_URL ?? process.env.OPENAI_BASE_URL),
-    FALLBACK_BASED_URL: mask(process.env.FALLBACK_BASED_URL),
+    ADMIN_KEY: process.env.ADMIN_KEY ?? "",
+    MAIN_BASED_URL_KEY: process.env.MAIN_BASED_URL_KEY ?? process.env.BLOCKRUN_TOKEN ?? process.env.OPENAI_API_KEY ?? "",
+    FALLBACK_API_KEY: process.env.FALLBACK_API_KEY ?? "",
+    SERPER_API_KEY: process.env.SERPER_API_KEY ?? "",
+    MAIN_BASED_URL: process.env.MAIN_BASED_URL ?? process.env.BASE_URL ?? process.env.BLOCKRUN_BASE_URL ?? process.env.OPENAI_BASE_URL ?? "",
+    FALLBACK_BASED_URL: process.env.FALLBACK_BASED_URL ?? "",
   };
 
   // The prompt that will actually be used at runtime. The admin-editable
