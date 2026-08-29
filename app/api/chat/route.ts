@@ -148,35 +148,6 @@ async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promi
 
 export async function POST(req: Request) {
   try {
-    // Server-side maintenance gate (defense-in-depth; the client UI also
-    // gates). Block chat processing while maintenance mode is enabled so the
-    // site is truly read-only during upkeep. The admin page is exempt because
-    // it manages the toggle. Fail open: if the maintenance state can't be
-    // read, we must not block legitimate chats.
-    try {
-      const gateSettings = await readData<{
-        maintenanceMode?: boolean;
-        maintenanceMessage?: string;
-      }>(STORAGE_KEYS.GLOBAL_SETTINGS, {}, { bypassCache: true });
-      if (gateSettings.maintenanceMode) {
-        const maintenanceMessage =
-          typeof gateSettings.maintenanceMessage === "string" &&
-          gateSettings.maintenanceMessage.trim().length > 0
-            ? gateSettings.maintenanceMessage
-            : "Website under fixes. Will be back soon.";
-        return Response.json(
-          {
-            error: maintenanceMessage,
-            maintenance: true,
-            maintenanceMessage,
-          },
-          { status: 503, headers: { "Retry-After": "30" } }
-        );
-      }
-    } catch {
-      // Unable to read maintenance state — proceed rather than block chats.
-    }
-
     const {
       messages,
       model: modelKey = "instant",
