@@ -108,15 +108,24 @@ function isKvQuotaError(err: unknown): boolean {
   return /max requests limit exceeded|ERR max requests|quota|429/i.test(msg);
 }
 
-export async function readData<T = any>(key: string, defaultValue: T): Promise<T> {
+export async function readData<T = any>(
+  key: string,
+  defaultValue: T,
+  opts?: { bypassCache?: boolean }
+): Promise<T> {
   // 1) In-process cache (cheap, collapses repeated reads within the TTL).
-  const cached = readCache.get(key);
-  if (cached && cached.expires > Date.now()) {
-    if (cached.value === CACHE_MISS) return defaultValue;
-    try {
-      return JSON.parse(cached.value) as T;
-    } catch {
-      // corrupt entry — fall through to a fresh read
+  //    `bypassCache` forces a fresh read (still refreshes the cache) — used by
+  //    the public maintenance endpoint right after an admin toggle so a stale
+  //    cached value can't briefly blank the banner.
+  if (!opts?.bypassCache) {
+    const cached = readCache.get(key);
+    if (cached && cached.expires > Date.now()) {
+      if (cached.value === CACHE_MISS) return defaultValue;
+      try {
+        return JSON.parse(cached.value) as T;
+      } catch {
+        // corrupt entry — fall through to a fresh read
+      }
     }
   }
 

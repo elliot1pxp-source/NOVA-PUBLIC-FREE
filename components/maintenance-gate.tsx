@@ -54,8 +54,11 @@ function writeLocal(s: MaintenanceState) {
   }
 }
 
-async function fetchMaintenanceState(): Promise<MaintenanceState> {
-  const res = await fetch("/api/admin/global-settings/public-maintenance", {
+async function fetchMaintenanceState(skipCache = false): Promise<MaintenanceState> {
+  const url = skipCache
+    ? "/api/admin/global-settings/public-maintenance?bypass=1"
+    : "/api/admin/global-settings/public-maintenance";
+  const res = await fetch(url, {
     cache: "no-store",
   });
   if (!res.ok) throw new Error(`maintenance status ${res.status}`);
@@ -112,9 +115,9 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     const local = readLocal();
     if (local && local.mode) apply(local);
 
-    const load = async () => {
+    const load = async (skipCache = false) => {
       try {
-        const s = await fetchMaintenanceState();
+        const s = await fetchMaintenanceState(skipCache);
         if (!active) return;
         apply(s);
       } catch {
@@ -126,21 +129,25 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
       }
     };
 
-    load();
+    // Fresh read on mount so a refresh shows the correct (non-stale) state and
+    // keeps the localStorage mirror accurate.
+    load(true);
 
     let channel: BroadcastChannel | null = null;
     try {
       channel = new BroadcastChannel(MAINTENANCE_CHANNEL);
       channel.onmessage = (e) => {
-        if (e.data === "changed") load();
+        // Admin toggle: re-fetch fresh (bypass cache) so the banner flips
+        // instantly and the mirror is never wrongly cleared by a stale value.
+        if (e.data === "changed") load(true);
       };
     } catch {
       channel = null;
     }
 
-    const interval = setInterval(load, 2000);
+    const interval = setInterval(() => load(false), 2000);
     const onVisible = () => {
-      if (document.visibilityState === "visible") load();
+      if (document.visibilityState === "visible") load(false);
     };
     document.addEventListener("visibilitychange", onVisible);
 

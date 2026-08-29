@@ -26,8 +26,18 @@ type CachedMaintenance = { mode: boolean; message: string; at: number };
 let cached: CachedMaintenance = { mode: false, message: "", at: 0 };
 
 export async function GET(req: Request) {
+  // An explicit cache-bust (the broadcast / fresh-read path) makes a just-toggled
+  // flag reflect immediately instead of serving a stale cached value that would
+  // briefly blank the public banner.
+  let bypass = false;
+  try {
+    bypass = new URL(req.url).searchParams.get("bypass") === "1";
+  } catch {
+    bypass = false;
+  }
+
   const now = Date.now();
-  if (now - cached.at < CACHE_TTL_MS) {
+  if (!bypass && now - cached.at < CACHE_TTL_MS) {
     return NextResponse.json(
       { maintenanceMode: cached.mode, maintenanceMessage: cached.message },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
@@ -38,7 +48,7 @@ export async function GET(req: Request) {
     const settings = await readData<{
       maintenanceMode?: boolean;
       maintenanceMessage?: string;
-    }>(STORAGE_KEYS.GLOBAL_SETTINGS, {});
+    }>(STORAGE_KEYS.GLOBAL_SETTINGS, {}, { bypassCache: bypass });
     cached = {
       mode: Boolean(settings.maintenanceMode),
       message: typeof settings.maintenanceMessage === "string" ? settings.maintenanceMessage : "",

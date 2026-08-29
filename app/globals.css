@@ -34,9 +34,13 @@
 
 .app-shell input,
 .app-shell textarea,
+.app-shell select,
 .app-shell [contenteditable="true"] {
-  -webkit-user-select: none;
-  user-select: none;
+  -webkit-user-select: text;
+  user-select: text;
+  /* Inputs are interactive; allow typing and caret placement. */
+  -webkit-user-modify: read-write;
+  user-modify: read-write;
 }
 
 @layer utilities {

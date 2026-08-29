@@ -1974,9 +1974,21 @@ export default function AdminPage() {
                   type="button"
                   role="switch"
                   aria-checked={Boolean(settings.maintenanceMode)}
-                  onClick={() => setSettings((s) => ({ ...s, maintenanceMode: !s.maintenanceMode }))}
+                  disabled={loading}
+                  onClick={() =>
+                    void saveGlobalSettings(
+                      {
+                        maintenanceMode: !settings.maintenanceMode,
+                        maintenanceMessage: settings.maintenanceMessage ?? "",
+                      },
+                      {
+                        label: `Maintenance mode ${!settings.maintenanceMode ? "ON" : "OFF"}`,
+                        successText: `Maintenance ${!settings.maintenanceMode ? "enabled" : "disabled"}!`,
+                      }
+                    )
+                  }
                   className={cn(
-                    "relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer",
+                    "relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50",
                     settings.maintenanceMode ? "bg-emerald-500/80" : "bg-white/10"
                   )}
                   title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
