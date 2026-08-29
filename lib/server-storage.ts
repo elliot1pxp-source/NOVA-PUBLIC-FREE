@@ -92,13 +92,27 @@ function hasRedisConfig(): boolean {
  * Returns a normalized store interface ({ get, set }) for whichever persistent
  * backend is configured, preferring TCP Redis (REDIS_URL) over legacy REST KV.
  * Order matters: Railway Redis is primary when REDIS_URL is present.
+ *
+ * IMPORTANT: @vercel/kv (REST) auto JSON-(de)serializes, but ioredis (TCP)
+ * does NOT — it stores whatever you pass via String(). So for the ioredis
+ * branch we JSON.stringify on write and JSON.parse on read here, keeping the
+ * rest of the storage layer (which assumes JS objects) backend-agnostic.
  */
 async function getStore(): Promise<{ get: (k: string) => Promise<any>; set: (k: string, v: any) => Promise<void> }> {
   if (getRedisConfig()) {
     const r = await getRedis();
     return {
-      get: (k: string) => r.get(k),
-      set: (k: string, v: any) => r.set(k, v),
+      get: async (k: string) => {
+        const raw = await r.get(k);
+        if (raw === null || raw === undefined) return raw;
+        try {
+          return JSON.parse(raw);
+        } catch {
+          // Stored value wasn't valid JSON — return as-is (defensive).
+          return raw;
+        }
+      },
+      set: (k: string, v: any) => r.set(k, JSON.stringify(v)),
     };
   }
   if (getKvConfig()) {
