@@ -142,13 +142,16 @@ export async function readData<T = any>(
       return data as T;
     } catch (err) {
       // Hard limits (e.g. Upstash monthly quota) are non-recoverable for the
-      // process — degrade to in-memory. Transient errors also fall back so a
-      // single blip doesn't 500 every request.
+      // process — degrade to in-memory so we stop 500-ing. A transient error
+      // must NOT degrade: a single blip would permanently orphan this instance
+      // from KV, making every later read fall back to empty in-memory state and
+      // surface stale defaults to users (e.g. admin edits that "revert" on a
+      // page refresh). Just fall through to memory for this one read and let
+      // KV recover on subsequent requests.
       if (isKvQuotaError(err)) {
         markStorageDegraded(err instanceof Error ? err.message : String(err));
       } else {
         console.error(`KV read error for ${key}:`, err);
-        markStorageDegraded(`transient KV error: ${err instanceof Error ? err.message : String(err)}`);
       }
       // fall through to in-memory store
     }
@@ -181,11 +184,16 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
       await kvClient.set(key, data);
       return;
     } catch (err) {
+      // Quota/hard-limit errors are non-recoverable for the process — degrade
+      // to in-memory. A transient error must NOT degrade: a single write blip
+      // must not permanently disable persistence for this instance (otherwise
+      // admin edits never reach KV and revert to defaults on the next refresh).
+      // Fall through to memory for this one write and let the next attempt hit
+      // KV again.
       if (isKvQuotaError(err)) {
         markStorageDegraded(err instanceof Error ? err.message : String(err));
       } else {
         console.error(`KV write error for ${key}:`, err);
-        markStorageDegraded(`transient KV error: ${err instanceof Error ? err.message : String(err)}`);
       }
       // fall through to in-memory store
     }
