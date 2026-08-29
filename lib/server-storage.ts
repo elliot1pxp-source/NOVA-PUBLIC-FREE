@@ -218,6 +218,25 @@ export async function readData<T = any>(
         cacheSet(key, CACHE_MISS);
         return defaultValue;
       }
+      // Self-heal legacy corruption: before the ioredis JSON fix, objects were
+      // written via String(obj) and stored as the literal "[object Object]".
+      // Such a value is a primitive string, not the expected object — treat it
+      // as missing so callers (e.g. settings.maintenanceMode = ...) don't throw
+      // and the next write replaces it with real JSON.
+      if (typeof data === "string") {
+        try {
+          const reparsed = JSON.parse(data);
+          if (reparsed !== null && typeof reparsed === "object") {
+            const serialized = JSON.stringify(reparsed);
+            cacheSet(key, serialized);
+            return reparsed as T;
+          }
+        } catch {
+          /* not valid JSON — fall through to treat as missing */
+        }
+        cacheSet(key, CACHE_MISS);
+        return defaultValue;
+      }
       const serialized = JSON.stringify(data);
       cacheSet(key, serialized);
       return data as T;
