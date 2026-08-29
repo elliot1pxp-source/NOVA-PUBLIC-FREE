@@ -93,9 +93,18 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     // enough to feel responsive, long enough to avoid hammering the endpoint.
     const interval = setInterval(load, 2000);
 
+    // On deployment (serverless) background tabs throttle setInterval heavily;
+    // re-check as soon as the tab becomes visible again so the banner appears
+    // promptly when the user returns.
+    const onVisible = () => {
+      if (document.visibilityState === "visible") load();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+
     return () => {
       active = false;
       clearInterval(interval);
+      document.removeEventListener("visibilitychange", onVisible);
       channel?.close();
     };
   }, []);
