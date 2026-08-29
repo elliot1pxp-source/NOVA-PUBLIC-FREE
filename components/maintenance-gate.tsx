@@ -2,57 +2,17 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Wrench, Clock } from "lucide-react";
+import {
+  readLocalMaintenance,
+  writeLocalMaintenance,
+  type MaintenanceState,
+} from "@/lib/maintenance-client";
 
 // Path of the (obfuscated) admin page. Maintenance mode must NEVER block the
 // admin page, otherwise there would be no way to turn it off.
 const ADMIN_PATH = "/gihreheiedjvdkvhdkjpp1";
 
 const DEFAULT_MAINTENANCE_MESSAGE = "Website under fixes. Will be back soon.";
-
-// Same-origin broadcast so an admin toggle reaches already-open public tabs
-// instantly (no waiting for the poll).
-const MAINTENANCE_CHANNEL = "nova-maintenance";
-
-// Browser-side mirror of the maintenance decision. This is what makes the
-// banner PERSIST across page refreshes: on a hard reload there is no in-flight
-// server confirmation yet, but the last-known ON state is read synchronously
-// from localStorage so the banner shows immediately and never blanks out just
-// because the fetch is slow or KV had a transient hiccup. It is only cleared
-// once the server CONFIRMS maintenanceMode:false.
-const LS_KEY = "nova_maintenance_v1";
-
-type MaintenanceState = {
-  mode: boolean;
-  message: string;
-};
-
-function readLocal(): MaintenanceState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(LS_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<MaintenanceState>;
-    return {
-      mode: Boolean(parsed.mode),
-      message: typeof parsed.message === "string" ? parsed.message : "",
-    };
-  } catch {
-    return null;
-  }
-}
-
-function writeLocal(s: MaintenanceState) {
-  if (typeof window === "undefined") return;
-  try {
-    if (s.mode) {
-      window.localStorage.setItem(LS_KEY, JSON.stringify(s));
-    } else {
-      window.localStorage.removeItem(LS_KEY);
-    }
-  } catch {
-    /* storage unavailable — ignore, server is source of truth */
-  }
-}
 
 async function fetchMaintenanceState(skipCache = false): Promise<MaintenanceState> {
   const url = skipCache
@@ -109,37 +69,54 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     const apply = (s: MaintenanceState) => {
       setState(s);
       setChecked(true);
-      writeLocal(s);
+      writeLocalMaintenance(s);
     };
 
     // Reveal the mirrored ON state immediately on mount (before any network
-    // round-trip) so a refresh shows the banner without it disappearing — even
-    // if the server read is slow or KV blips. A transient fetch failure keeps
-    // this mirrored state; only a confirmed mode=false clears it.
-    const local = readLocal();
+    // round-trip) so a refresh shows the banner without it disappearing. This
+    // localStorage mirror is the AUTHORITATIVE source for this browser: it is
+    // written directly by the admin toggle, so a flaky/unconfigured backend
+    // can never revert an ON state. Only a stored mode=false lets the server
+    // poll take over as the source of truth.
+    const local = readLocalMaintenance();
     if (local && local.mode) apply(local);
 
     const load = async (skipCache = false) => {
+      // If the admin already recorded a decision in localStorage, trust it and
+      // DON'T let the server poll (which may read a reverted backend default)
+      // overwrite an ON state. The poll may only turn the banner OFF.
+      const localNow = readLocalMaintenance();
       try {
         const s = await fetchMaintenanceState(skipCache);
         if (!active) return;
+        if (localNow && localNow.mode) {
+          // Keep the authoritative local ON state; just confirm the check ran.
+          setChecked(true);
+          return;
+        }
         apply(s);
       } catch {
         if (!active) return;
         // Keep the mirrored state (don't blank the banner on a transient error).
-        const local2 = readLocal();
-        if (local2) apply(local2);
-        else setChecked(true);
+        const local2 = readLocalMaintenance();
+        if (local2 && local2.mode) {
+          apply(local2);
+        } else if (localNow && localNow.mode) {
+          setChecked(true);
+        } else if (local2) {
+          apply(local2);
+        } else {
+          setChecked(true);
+        }
       }
     };
 
-    // Fresh read on mount so a refresh shows the correct (non-stale) state and
-    // keeps the localStorage mirror accurate.
+    // Fresh read on mount so a refresh shows the correct (non-stale) state.
     load(true);
 
     let channel: BroadcastChannel | null = null;
     try {
-      channel = new BroadcastChannel(MAINTENANCE_CHANNEL);
+      channel = new BroadcastChannel("nova-maintenance");
       channel.onmessage = (e) => {
         // Admin toggle: re-fetch fresh (bypass cache) so the banner flips
         // instantly and the mirror is never wrongly cleared by a stale value.

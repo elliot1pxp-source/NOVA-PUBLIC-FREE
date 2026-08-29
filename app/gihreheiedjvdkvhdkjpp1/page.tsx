@@ -12,6 +12,11 @@ import {
   getAdminKey,
   setAdminKey,
 } from "@/lib/paid-tier";
+import {
+  writeLocalMaintenance,
+  clearLocalMaintenance,
+  broadcastMaintenanceChange,
+} from "@/lib/maintenance-client";
 
 // Renders text with `find` occurrences wrapped in a <mark>, used as a backdrop
 // layer behind a transparent <textarea> to highlight matches. The active match
@@ -712,11 +717,14 @@ export default function AdminPage() {
         // Notify any open public tabs instantly when the maintenance flag or
         // message changes, so the gate flips without waiting for its poll.
         if ("maintenanceMode" in patch || "maintenanceMessage" in patch) {
-          try {
-            new BroadcastChannel("nova-maintenance").postMessage("changed");
-          } catch {
-            /* BroadcastChannel unavailable — poll fallback still covers it */
+          // Keep the authoritative local mirror in sync too, so a backend that
+          // reverts the saved value can't undo the toggle for this browser.
+          if (Boolean(patch.maintenanceMode)) {
+            writeLocalMaintenance({ mode: true, message: String(patch.maintenanceMessage ?? "") });
+          } else {
+            clearLocalMaintenance();
           }
+          broadcastMaintenanceChange();
         }
       } else {
         setMessage({ type: "error", text: data.error || "Failed to update settings" });
@@ -1985,6 +1993,19 @@ export default function AdminPage() {
                     setSettings((s) => ({ ...s, maintenanceMode: next }));
                     setMaintenanceSaving(true);
                     try {
+                      // Persist directly to this browser's localStorage so the
+                      // toggle survives refreshes even if the backend store
+                      // (KV/Upstash) is unavailable or reverts. This is the
+                      // authoritative client-side mirror that the public gate
+                      // trusts; the server PUT below keeps the backend in sync
+                      // when it works, but is no longer the only thing that
+                      // decides whether the banner shows.
+                      if (next) {
+                        writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                      } else {
+                        clearLocalMaintenance();
+                      }
+                      broadcastMaintenanceChange();
                       const ok = await saveGlobalSettings(
                         {
                           maintenanceMode: next,
@@ -1995,10 +2016,19 @@ export default function AdminPage() {
                           successText: `Maintenance ${next ? "enabled" : "disabled"}!`,
                         }
                       );
-                      // ...and revert if the save didn't make it through.
-                      if (!ok) setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                      // Revert the optimistic flip (and the local mirror) if the
+                      // save didn't make it through.
+                      if (!ok) {
+                        setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                        if (next) clearLocalMaintenance();
+                        else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                        broadcastMaintenanceChange();
+                      }
                     } catch {
                       setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                      if (next) clearLocalMaintenance();
+                      else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                      broadcastMaintenanceChange();
                     } finally {
                       setMaintenanceSaving(false);
                     }
@@ -2034,15 +2064,23 @@ export default function AdminPage() {
               <div className="flex justify-end mt-3">
                 <button
                   type="button"
-                  onClick={() =>
+                  onClick={() => {
+                    // Keep the authoritative local mirror in sync on every
+                    // Apply (e.g. when only the message changed).
+                    if (Boolean(settings.maintenanceMode)) {
+                      writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                    } else {
+                      clearLocalMaintenance();
+                    }
+                    broadcastMaintenanceChange();
                     saveGlobalSettings(
                       {
                         maintenanceMode: Boolean(settings.maintenanceMode),
                         maintenanceMessage: settings.maintenanceMessage ?? "",
                       },
                       { label: "Update maintenance mode", successText: "Maintenance mode updated!" }
-                    )
-                  }
+                    );
+                  }}
                   disabled={loading}
                   className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
                 >
