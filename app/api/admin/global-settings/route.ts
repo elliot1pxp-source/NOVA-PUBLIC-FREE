@@ -48,6 +48,10 @@ export type GlobalSettings = {
   welcomeSubtitle?: string;
   /** Toggle controlling whether the welcome subtitle is displayed at all. */
   showWelcomeSubtitle?: boolean;
+  /** When true, the public site shows a maintenance page instead of the app. The admin page is always exempt so it can be toggled off. */
+  maintenanceMode?: boolean;
+  /** Custom message shown on the maintenance page when maintenanceMode is on. Falls back to a default when empty. */
+  maintenanceMessage?: string;
 };
 
 export type GlobalSettingsHistoryEntry = {
@@ -85,6 +89,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   freeTierMessageLimit: 20,
   welcomeSubtitle: "",
   showWelcomeSubtitle: false,
+  maintenanceMode: false,
+  maintenanceMessage: "",
 };
 
 async function readSettings(): Promise<GlobalSettings> {
@@ -216,6 +222,8 @@ export async function PUT(req: Request) {
       freeTierMessageLimit,
       welcomeSubtitle,
       showWelcomeSubtitle,
+      maintenanceMode,
+      maintenanceMessage,
     } = body;
     
     const settings = await readSettings();
@@ -280,6 +288,13 @@ export async function PUT(req: Request) {
     }
     if (showWelcomeSubtitle !== undefined) {
       settings.showWelcomeSubtitle = Boolean(showWelcomeSubtitle);
+    }
+    if (maintenanceMode !== undefined) {
+      settings.maintenanceMode = Boolean(maintenanceMode);
+    }
+    if (maintenanceMessage !== undefined) {
+      // Free-text, admin-controlled. No secret exposure; stored verbatim.
+      settings.maintenanceMessage = String(maintenanceMessage ?? "");
     }
 
     const label = typeof body.label === "string" && body.label.trim().length > 0

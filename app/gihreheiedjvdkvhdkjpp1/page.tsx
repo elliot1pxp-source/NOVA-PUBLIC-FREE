@@ -105,6 +105,10 @@ type GlobalSettings = {
   welcomeSubtitle?: string;
   /** Toggle controlling whether the welcome subtitle is displayed. */
   showWelcomeSubtitle?: boolean;
+  /** When true, the public site shows a maintenance page instead of the app. */
+  maintenanceMode?: boolean;
+  /** Custom message shown on the maintenance page when maintenanceMode is on. */
+  maintenanceMessage?: string;
 };
 
 // Valid thinking-effort tiers shared by the admin effort controls.
@@ -542,6 +546,8 @@ export default function AdminPage() {
               : 20,
           welcomeSubtitle: settingsData.settings.welcomeSubtitle ?? "",
           showWelcomeSubtitle: Boolean(settingsData.settings.showWelcomeSubtitle),
+          maintenanceMode: Boolean(settingsData.settings.maintenanceMode),
+          maintenanceMessage: settingsData.settings.maintenanceMessage ?? "",
         };
         setSettings(loadedSettings);
         setFreeLimitText(String(loadedSettings.freeTierMessageLimit ?? 20));
@@ -1945,6 +1951,67 @@ export default function AdminPage() {
                     Apply
                   </button>
                 </div>
+              </div>
+            </div>
+
+            {/* Maintenance mode */}
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
+              <div className="flex items-center justify-between gap-3 mb-4">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Maintenance Mode</p>
+                  <p className="text-[11px] text-[#6d7288]">Show a "site under fixes" page to all visitors. The admin page stays accessible so you can turn it off.</p>
+                </div>
+                <button
+                  type="button"
+                  role="switch"
+                  aria-checked={Boolean(settings.maintenanceMode)}
+                  onClick={() => setSettings((s) => ({ ...s, maintenanceMode: !s.maintenanceMode }))}
+                  className={cn(
+                    "relative h-6 w-11 shrink-0 rounded-full transition-colors cursor-pointer",
+                    settings.maintenanceMode ? "bg-emerald-500/80" : "bg-white/10"
+                  )}
+                  title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
+                >
+                  <span
+                    className={cn(
+                      "absolute top-0.5 h-5 w-5 rounded-full bg-white transition-transform",
+                      settings.maintenanceMode ? "translate-x-[22px]" : "translate-x-0.5"
+                    )}
+                  />
+                </button>
+              </div>
+              <div className="space-y-2">
+                <label className="block text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Custom message</label>
+                <textarea
+                  value={settings.maintenanceMessage ?? ""}
+                  onChange={(e) => setSettings((s) => ({ ...s, maintenanceMessage: e.target.value }))}
+                  rows={2}
+                  maxLength={280}
+                  placeholder="Website under fixes. Will be back soon."
+                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-none"
+                />
+                <p className="text-[9px] text-[#5e616e] -mt-1.5">
+                  {(settings.maintenanceMessage ?? "").length}/280 · Empty = default "Website under fixes. Will be back soon."
+                </p>
+              </div>
+              <div className="flex justify-end mt-3">
+                <button
+                  type="button"
+                  onClick={() =>
+                    saveGlobalSettings(
+                      {
+                        maintenanceMode: Boolean(settings.maintenanceMode),
+                        maintenanceMessage: settings.maintenanceMessage ?? "",
+                      },
+                      { label: "Update maintenance mode", successText: "Maintenance mode updated!" }
+                    )
+                  }
+                  disabled={loading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply
+                </button>
               </div>
             </div>
 

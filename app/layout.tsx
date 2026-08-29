@@ -2,6 +2,7 @@ import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
+import MaintenanceGate from '@/components/maintenance-gate'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -27,7 +28,9 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark bg-[#0d0d0d]">
       <body className={`${inter.className} antialiased`}>
-        {children}
+        <MaintenanceGate>
+          {children}
+        </MaintenanceGate>
         {process.env.NODE_ENV === 'production' && <Analytics />}
       </body>
     </html>
