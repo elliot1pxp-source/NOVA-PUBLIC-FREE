@@ -1,13 +1,36 @@
 /**
  * Server-side storage abstraction.
- * Uses @vercel/kv (Redis) in production (Vercel), falls back to in-memory store in development.
- * For Vercel: You must set up a KV store in your Vercel dashboard:
- *   https://vercel.com/docs/storage/vercel-kv
- * That will automatically add KV_URL, KV_REST_API_URL, KV_REST_API_TOKEN env vars.
+ *
+ * PRIMARY STORE: a TCP Redis instance, configured via REDIS_URL (e.g. Railway's
+ * managed Redis: `redis://default:<pw>@<host>.railway.app:<port>`). This is the
+ * recommended production backend — it is a real, persistent Redis so admin
+ * edits (API keys, models, free-tier limit, maintenance) survive across
+ * requests and never "revert after a few seconds" the way an unconfigured or
+ * quota-exhausted KV store did.
+ *
+ * SECONDARY: @vercel/kv / Upstash REST (KV_REST_API_URL+TOKEN or
+ * UPSTASH_REDIS_REST_URL+TOKEN) is still supported for legacy Vercel KV setups.
+ *
+ * FALLBACK: an in-memory store (per serverless instance) is used in local dev
+ * and when no Redis is configured, or when a store is unreachable (degraded
+ * mode). It does NOT persist across instances.
  */
 
+// --- TCP Redis (ioredis) client, lazily created from REDIS_URL ---
+let redisClient: any = null;
+
+// Legacy REST KV client (Upstash / Vercel KV), lazily created.
 let kv: any = null;
 
+function getRedisConfig() {
+  // Primary: Railway / any standard TCP Redis connection string.
+  if (process.env.REDIS_URL) {
+    return { type: "tcp" as const, url: process.env.REDIS_URL };
+  }
+  return null;
+}
+
+// --- Upstash / Vercel KV (REST) config, kept for backwards compatibility ---
 function getKvConfig() {
   if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
     return { url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN };
@@ -23,12 +46,32 @@ function getKvConfig() {
   return null;
 }
 
+async function getRedis(): Promise<any> {
+  if (redisClient) return redisClient;
+  const config = getRedisConfig();
+  if (!config) throw new Error("Redis is not configured (REDIS_URL missing)");
+  const { Redis } = await import("ioredis");
+  // lazyConnect: don't open a socket until the first command, so a bad URL
+  // fails on use (not at module load). maxRetriesPerRequest keeps a single
+  // blip from hanging the request; the storage layer degrades to memory if it
+  // truly can't reach Redis.
+  redisClient = new Redis(config.url, {
+    lazyConnect: true,
+    maxRetriesPerRequest: 2,
+    enableOfflineQueue: true,
+  });
+  redisClient.on("error", (err: Error) => {
+    console.error("[storage] redis connection error:", err.message);
+  });
+  return redisClient;
+}
+
 async function getKv() {
   if (kv) return kv;
 
   const config = getKvConfig();
   if (!config) {
-    throw new Error("Redis is not configured");
+    throw new Error("Redis (REST) is not configured");
   }
 
   const { createClient } = await import("@vercel/kv");
@@ -40,8 +83,32 @@ function isVercelProduction(): boolean {
   return process.env.VERCEL === "1" || process.env.VERCEL_ENV === "production";
 }
 
-function hasKvConfig(): boolean {
-  return getKvConfig() !== null;
+// True when any persistent store (TCP Redis or REST KV) is configured.
+function hasRedisConfig(): boolean {
+  return getRedisConfig() !== null || getKvConfig() !== null;
+}
+
+/**
+ * Returns a normalized store interface ({ get, set }) for whichever persistent
+ * backend is configured, preferring TCP Redis (REDIS_URL) over legacy REST KV.
+ * Order matters: Railway Redis is primary when REDIS_URL is present.
+ */
+async function getStore(): Promise<{ get: (k: string) => Promise<any>; set: (k: string, v: any) => Promise<void> }> {
+  if (getRedisConfig()) {
+    const r = await getRedis();
+    return {
+      get: (k: string) => r.get(k),
+      set: (k: string, v: any) => r.set(k, v),
+    };
+  }
+  if (getKvConfig()) {
+    const k = await getKv();
+    return {
+      get: (key: string) => k.get(key),
+      set: (key: string, v: any) => k.set(key, v),
+    };
+  }
+  throw new Error("No persistent store configured");
 }
 
 // Fallback for local development: in-memory store (since file system doesn't work on Vercel)
@@ -129,10 +196,10 @@ export async function readData<T = any>(
     }
   }
 
-  if (hasKvConfig() && !storageDegraded) {
+  if (hasRedisConfig() && !storageDegraded) {
     try {
-      const kvClient = await getKv();
-      const data = await kvClient.get(key);
+      const store = await getStore();
+      const data = await store.get(key);
       if (data === null || data === undefined) {
         cacheSet(key, CACHE_MISS);
         return defaultValue;
@@ -144,23 +211,23 @@ export async function readData<T = any>(
       // Hard limits (e.g. Upstash monthly quota) are non-recoverable for the
       // process — degrade to in-memory so we stop 500-ing. A transient error
       // must NOT degrade: a single blip would permanently orphan this instance
-      // from KV, making every later read fall back to empty in-memory state and
-      // surface stale defaults to users (e.g. admin edits that "revert" on a
-      // page refresh). Just fall through to memory for this one read and let
-      // KV recover on subsequent requests.
+      // from the store, making every later read fall back to empty in-memory
+      // state and surface stale defaults to users (e.g. admin edits that
+      // "revert" on a page refresh). Just fall through to memory for this one
+      // read and let the store recover on subsequent requests.
       if (isKvQuotaError(err)) {
         markStorageDegraded(err instanceof Error ? err.message : String(err));
       } else {
-        console.error(`KV read error for ${key}:`, err);
+        console.error(`Storage read error for ${key}:`, err);
       }
       // fall through to in-memory store
     }
   }
 
-  if (isVercelProduction() && hasKvConfig()) {
-    // KV configured but degraded in production: serve from memory store only.
+  if (isVercelProduction() && hasRedisConfig()) {
+    // Store configured but degraded in production: serve from memory store only.
   } else if (isVercelProduction()) {
-    throw new Error("Redis is not configured. Set KV_REST_API_URL/KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN for persistent storage.");
+    throw new Error("Redis is not configured. Set REDIS_URL (Railway) or KV_REST_API_URL/KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN for persistent storage.");
   }
 
   // In-memory fallback / degraded mode.
@@ -178,28 +245,28 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
   // the same request) sees the new value.
   cacheSet(key, serialized);
 
-  if (hasKvConfig() && !storageDegraded) {
+  if (hasRedisConfig() && !storageDegraded) {
     try {
-      const kvClient = await getKv();
-      await kvClient.set(key, data);
+      const store = await getStore();
+      await store.set(key, data);
       return;
     } catch (err) {
       // Quota/hard-limit errors are non-recoverable for the process — degrade
       // to in-memory. A transient error must NOT degrade: a single write blip
       // must not permanently disable persistence for this instance (otherwise
-      // admin edits never reach KV and revert to defaults on the next refresh).
-      // Fall through to memory for this one write and let the next attempt hit
-      // KV again.
+      // admin edits never reach Redis and revert to defaults on the next
+      // refresh). Fall through to memory for this one write and let the next
+      // attempt hit the store again.
       if (isKvQuotaError(err)) {
         markStorageDegraded(err instanceof Error ? err.message : String(err));
       } else {
-        console.error(`KV write error for ${key}:`, err);
+        console.error(`Storage write error for ${key}:`, err);
       }
       // fall through to in-memory store
     }
   }
 
-  if (isVercelProduction() && hasKvConfig()) {
+  if (isVercelProduction() && hasRedisConfig()) {
     // degraded: persist to memory only
   } else if (isVercelProduction()) {
     throw new Error("Redis is not configured. Set KV_REST_API_URL/KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN for persistent storage.");
