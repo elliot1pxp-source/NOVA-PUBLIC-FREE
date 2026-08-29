@@ -706,6 +706,15 @@ export default function AdminPage() {
         // Keep local state in sync with exactly what was persisted; leave
         // unsaved edits in other sections alone.
         setSettings((s) => ({ ...s, ...patch }));
+        // Notify any open public tabs instantly when the maintenance flag or
+        // message changes, so the gate flips without waiting for its poll.
+        if ("maintenanceMode" in patch || "maintenanceMessage" in patch) {
+          try {
+            new BroadcastChannel("nova-maintenance").postMessage("changed");
+          } catch {
+            /* BroadcastChannel unavailable — poll fallback still covers it */
+          }
+        }
       } else {
         setMessage({ type: "error", text: data.error || "Failed to update settings" });
       }
