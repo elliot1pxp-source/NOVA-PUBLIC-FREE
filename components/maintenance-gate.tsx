@@ -10,14 +10,49 @@ const ADMIN_PATH = "/gihreheiedjvdkvhdkjpp1";
 const DEFAULT_MAINTENANCE_MESSAGE = "Website under fixes. Will be back soon.";
 
 // Same-origin broadcast so an admin toggle reaches already-open public tabs
-// instantly (no waiting for the poll). Used as a fallback-safe enhancement;
-// the interval poll below covers first paint and any BroadcastChannel gap.
+// instantly (no waiting for the poll).
 const MAINTENANCE_CHANNEL = "nova-maintenance";
+
+// Browser-side mirror of the maintenance decision. This is what makes the
+// banner PERSIST across page refreshes: on a hard reload there is no in-flight
+// server confirmation yet, but the last-known ON state is read synchronously
+// from localStorage so the banner shows immediately and never blanks out just
+// because the fetch is slow or KV had a transient hiccup. It is only cleared
+// once the server CONFIRMS maintenanceMode:false.
+const LS_KEY = "nova_maintenance_v1";
 
 type MaintenanceState = {
   mode: boolean;
   message: string;
 };
+
+function readLocal(): MaintenanceState | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = window.localStorage.getItem(LS_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MaintenanceState>;
+    return {
+      mode: Boolean(parsed.mode),
+      message: typeof parsed.message === "string" ? parsed.message : "",
+    };
+  } catch {
+    return null;
+  }
+}
+
+function writeLocal(s: MaintenanceState) {
+  if (typeof window === "undefined") return;
+  try {
+    if (s.mode) {
+      window.localStorage.setItem(LS_KEY, JSON.stringify(s));
+    } else {
+      window.localStorage.removeItem(LS_KEY);
+    }
+  } catch {
+    /* storage unavailable — ignore, server is source of truth */
+  }
+}
 
 async function fetchMaintenanceState(): Promise<MaintenanceState> {
   const res = await fetch("/api/admin/global-settings/public-maintenance", {
@@ -36,21 +71,22 @@ async function fetchMaintenanceState(): Promise<MaintenanceState> {
  * is not the admin page), renders a full-screen maintenance screen instead of
  * the app.
  *
- * Reliability notes:
- *  - STICKY: once a successful read reports mode=true, we only turn it back OFF
- *    on a *confirmed* successful read of mode=false. A failed/empty fetch keeps
- *    the previous state, so a transient blip can never briefly un-hide the app.
+ * PERMANENT-UNTIL-DEACTIVATED behavior:
+ *  - The decision is mirrored in localStorage, so a page refresh shows the
+ *    banner instantly and never disappears just because the server read is slow
+ *    or KV blipped. It only clears once the server CONFIRMS mode=false.
+ *  - STICKY on error: a failed fetch keeps the last known (mirrored) state.
  *  - INSTANT: an admin toggle broadcasts on MAINTENANCE_CHANNEL, triggering an
- *    immediate re-fetch instead of waiting for the next poll tick.
- *  - NO FLASH: before the first confirmed read we render a blank screen (not
- *    the app), so users never see the real UI for a split second.
+ *    immediate re-fetch instead of waiting for the poll.
  */
 export default function MaintenanceGate({ children }: { children: ReactNode }) {
+  // Initial state MUST be identical on server and client to avoid a hydration
+  // mismatch (the previous version seeded from localStorage in useState, which
+  // diverged from the server-rendered HTML). The localStorage mirror is applied
+  // in the effect below, after mount.
   const [state, setState] = useState<MaintenanceState>({ mode: false, message: "" });
   const [checked, setChecked] = useState(false);
   const onAdminRef = useRef(false);
-  const stateRef = useRef(state);
-  stateRef.current = state;
 
   useEffect(() => {
     if (typeof window === "undefined") return;
@@ -62,18 +98,31 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     }
 
     let active = true;
+
+    const apply = (s: MaintenanceState) => {
+      setState(s);
+      setChecked(true);
+      writeLocal(s);
+    };
+
+    // Reveal the mirrored ON state immediately on mount (before any network
+    // round-trip) so a refresh shows the banner without it disappearing — even
+    // if the server read is slow or KV blips. A transient fetch failure keeps
+    // this mirrored state; only a confirmed mode=false clears it.
+    const local = readLocal();
+    if (local && local.mode) apply(local);
+
     const load = async () => {
       try {
         const s = await fetchMaintenanceState();
         if (!active) return;
-        // Apply the confirmed state. Previous (sticky) behavior of hiding on
-        // error is avoided because failures are caught and leave state intact.
-        setState(s);
-        setChecked(true);
+        apply(s);
       } catch {
-        // Keep whatever we last knew — do NOT flip maintenance off on error.
         if (!active) return;
-        setChecked(true);
+        // Keep the mirrored state (don't blank the banner on a transient error).
+        const local2 = readLocal();
+        if (local2) apply(local2);
+        else setChecked(true);
       }
     };
 
@@ -89,13 +138,7 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
       channel = null;
     }
 
-    // Fallback poll (covers first paint + any BroadcastChannel gap). Short
-    // enough to feel responsive, long enough to avoid hammering the endpoint.
     const interval = setInterval(load, 2000);
-
-    // On deployment (serverless) background tabs throttle setInterval heavily;
-    // re-check as soon as the tab becomes visible again so the banner appears
-    // promptly when the user returns.
     const onVisible = () => {
       if (document.visibilityState === "visible") load();
     };
@@ -114,13 +157,13 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
-  // Before the first confirmed read, show a blank screen (not the app) so the
-  // real UI never flashes for a split second before maintenance kicks in.
+  // Before the first confirmed/mirrored read, show a blank screen (not the
+  // app) so the real UI never flashes for a split second before maintenance
+  // kicks in (or before we confirm it's off).
   if (!checked) {
     return <div className="fixed inset-0 bg-[#0d0d0d]" aria-hidden />;
   }
 
-  // Maintenance off: show the app.
   if (!state.mode) {
     return <>{children}</>;
   }
