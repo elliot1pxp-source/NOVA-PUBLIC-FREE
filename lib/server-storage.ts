@@ -48,28 +48,111 @@ function hasKvConfig(): boolean {
 // In production with proper KV setup, this won't be used
 const memoryStore: Record<string, string> = {};
 
-export async function readData<T = any>(key: string, defaultValue: T): Promise<T> {
-  if (hasKvConfig()) {
-    const kvClient = await getKv();
+/**
+ * In-process read cache. Collapses the many repeated GETs a single chat
+ * request triggers (global settings, paid codes, free-tier usage are each
+ * read several times per message). This is the single biggest lever against
+ * Upstash's monthly request quota — reads that would hit KV instead hit RAM.
+ *
+ * Short TTL by design: settings/codes/usage change rarely mid-request, and a
+ * 5s window is plenty to absorb bursts without serving stale data for long.
+ */
+const READ_CACHE_TTL_MS = 5_000;
+const READ_CACHE_MAX = 200;
+type CacheEntry = { value: string; expires: number };
+const readCache = new Map<string, CacheEntry>();
+const CACHE_MISS = "__miss__";
 
+function cacheSet(key: string, value: string) {
+  if (readCache.size >= READ_CACHE_MAX) {
+    // Evict the oldest entry (insertion order) to bound memory.
+    const first = readCache.keys().next().value as string | undefined;
+    if (first !== undefined) readCache.delete(first);
+  }
+  readCache.set(key, { value, expires: Date.now() + READ_CACHE_TTL_MS });
+}
+
+/**
+ * Once KV is unreachable (quota exceeded, hard limit, or repeated transient
+ * failure) we flip to in-memory-only mode for the lifetime of the process.
+ * This prevents every subsequent request from 500-ing with "Invalid request"
+ * just because the monthly quota is spent — writes still succeed locally, and
+ * the app keeps working (data resets on cold start, which is acceptable
+ * degradation versus a hard outage).
+ */
+let storageDegraded = false;
+let storageDegradedReason: string | null = null;
+
+function markStorageDegraded(reason: string) {
+  if (!storageDegraded) {
+    storageDegraded = true;
+    storageDegradedReason = reason;
+    console.error(
+      `[storage] KV unavailable — degrading to in-memory for this process. Reason: ${reason}`
+    );
+  }
+}
+
+export function isStorageDegraded(): boolean {
+  return storageDegraded;
+}
+
+export function getStorageDegradedReason(): string | null {
+  return storageDegradedReason;
+}
+
+/** Detects Upstash hard-limit / quota-exceeded responses. */
+function isKvQuotaError(err: unknown): boolean {
+  if (!err) return false;
+  const msg = err instanceof Error ? err.message : String(err);
+  return /max requests limit exceeded|ERR max requests|quota|429/i.test(msg);
+}
+
+export async function readData<T = any>(key: string, defaultValue: T): Promise<T> {
+  // 1) In-process cache (cheap, collapses repeated reads within the TTL).
+  const cached = readCache.get(key);
+  if (cached && cached.expires > Date.now()) {
+    if (cached.value === CACHE_MISS) return defaultValue;
     try {
-      const data = await kvClient.get(key);
-      if (data === null || data === undefined) return defaultValue;
-      return data as T;
-    } catch (err) {
-      console.error(`KV read error for ${key}:`, err);
-      throw new Error(`Unable to read persistent data for "${key}"`);
+      return JSON.parse(cached.value) as T;
+    } catch {
+      // corrupt entry — fall through to a fresh read
     }
   }
-  
-  if (isVercelProduction()) {
+
+  if (hasKvConfig() && !storageDegraded) {
+    try {
+      const kvClient = await getKv();
+      const data = await kvClient.get(key);
+      if (data === null || data === undefined) {
+        cacheSet(key, CACHE_MISS);
+        return defaultValue;
+      }
+      const serialized = JSON.stringify(data);
+      cacheSet(key, serialized);
+      return data as T;
+    } catch (err) {
+      // Hard limits (e.g. Upstash monthly quota) are non-recoverable for the
+      // process — degrade to in-memory. Transient errors also fall back so a
+      // single blip doesn't 500 every request.
+      if (isKvQuotaError(err)) {
+        markStorageDegraded(err instanceof Error ? err.message : String(err));
+      } else {
+        console.error(`KV read error for ${key}:`, err);
+        markStorageDegraded(`transient KV error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      // fall through to in-memory store
+    }
+  }
+
+  if (isVercelProduction() && hasKvConfig()) {
+    // KV configured but degraded in production: serve from memory store only.
+  } else if (isVercelProduction()) {
     throw new Error("Redis is not configured. Set KV_REST_API_URL/KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN for persistent storage.");
   }
-  
-  // Fallback: in-memory store (works in dev, but on Vercel data resets between cold starts)
-  if (memoryStore[key] === undefined) {
-    return defaultValue;
-  }
+
+  // In-memory fallback / degraded mode.
+  if (memoryStore[key] === undefined) return defaultValue;
   try {
     return JSON.parse(memoryStore[key]) as T;
   } catch {
@@ -78,19 +161,35 @@ export async function readData<T = any>(key: string, defaultValue: T): Promise<T
 }
 
 export async function writeData<T = any>(key: string, data: T): Promise<void> {
-  if (hasKvConfig()) {
-    const kvClient = await getKv();
+  const serialized = JSON.stringify(data);
+  // Keep the read cache coherent so a read immediately after a write (even in
+  // the same request) sees the new value.
+  cacheSet(key, serialized);
 
-    await kvClient.set(key, data);
-    return;
+  if (hasKvConfig() && !storageDegraded) {
+    try {
+      const kvClient = await getKv();
+      await kvClient.set(key, data);
+      return;
+    } catch (err) {
+      if (isKvQuotaError(err)) {
+        markStorageDegraded(err instanceof Error ? err.message : String(err));
+      } else {
+        console.error(`KV write error for ${key}:`, err);
+        markStorageDegraded(`transient KV error: ${err instanceof Error ? err.message : String(err)}`);
+      }
+      // fall through to in-memory store
+    }
   }
-  
-  if (isVercelProduction()) {
+
+  if (isVercelProduction() && hasKvConfig()) {
+    // degraded: persist to memory only
+  } else if (isVercelProduction()) {
     throw new Error("Redis is not configured. Set KV_REST_API_URL/KV_REST_API_TOKEN or UPSTASH_REDIS_REST_URL/UPSTASH_REDIS_REST_TOKEN for persistent storage.");
   }
-  
+
   // Fallback: in-memory store
-  memoryStore[key] = JSON.stringify(data);
+  memoryStore[key] = serialized;
 }
 
 // Storage keys
