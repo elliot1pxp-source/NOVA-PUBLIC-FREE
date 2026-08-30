@@ -22,7 +22,26 @@ let redisClient: any = null;
 // Legacy REST KV client (Upstash / Vercel KV), lazily created.
 let kv: any = null;
 
+/**
+ * True when running on Cloudflare Workers (OpenNext deploy). Workers run on
+ * V8 isolates with no TCP socket support, so a TCP Redis client (ioredis)
+ * can NEVER connect — every `await store.get(...)` would hang until the
+ * Worker stall-detector kills the request. Detect this and skip the TCP store.
+ */
+function isCloudflareWorkers(): boolean {
+  try {
+    const ua = (globalThis as any).navigator?.userAgent;
+    return typeof ua === "string" && ua.includes("Cloudflare");
+  } catch {
+    return false;
+  }
+}
+
 function getRedisConfig() {
+  // TCP Redis is unavailable on Cloudflare Workers (no TCP sockets) — see
+  // isCloudflareWorkers(). Skipping it makes readData/writeData fall through to
+  // the in-memory store instantly instead of hanging forever on a dead connect.
+  if (isCloudflareWorkers()) return null;
   // Primary: Railway / any standard TCP Redis connection string.
   if (process.env.REDIS_URL) {
     return { type: "tcp" as const, url: process.env.REDIS_URL };
@@ -57,6 +76,8 @@ async function getRedis(): Promise<any> {
   // truly can't reach Redis.
   redisClient = new Redis(config.url, {
     lazyConnect: true,
+    // Fail fast if a TCP connect stalls instead of hanging the whole request.
+    connectTimeout: 3000,
     maxRetriesPerRequest: 2,
     enableOfflineQueue: true,
   });
@@ -128,6 +149,31 @@ async function getStore(): Promise<{ get: (k: string) => Promise<any>; set: (k: 
 // Fallback for local development: in-memory store (since file system doesn't work on Vercel)
 // In production with proper KV setup, this won't be used
 const memoryStore: Record<string, string> = {};
+
+/**
+ * Hard ceiling on any single storage I/O op. Guarantees no `await` in the
+ * storage layer can hang a request indefinitely — if the backend (TCP Redis or
+ * a slow REST KV) stalls, we reject and fall through to the in-memory store.
+ */
+const STORAGE_TIMEOUT_MS = 3000;
+
+async function withStorageTimeout<T>(
+  promise: Promise<T>,
+  label: string
+): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`Storage ${label} timed out after ${STORAGE_TIMEOUT_MS}ms`)),
+      STORAGE_TIMEOUT_MS
+    );
+  });
+  try {
+    return await Promise.race([promise, timeout]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
 
 /**
  * In-process read cache. Collapses the many repeated GETs a single chat
@@ -213,7 +259,7 @@ export async function readData<T = any>(
   if (hasRedisConfig() && !storageDegraded) {
     try {
       const store = await getStore();
-      const data = await store.get(key);
+      const data = await withStorageTimeout(store.get(key), `get ${key}`);
       if (data === null || data === undefined) {
         cacheSet(key, CACHE_MISS);
         return defaultValue;
@@ -281,7 +327,7 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
   if (hasRedisConfig() && !storageDegraded) {
     try {
       const store = await getStore();
-      await store.set(key, data);
+      await withStorageTimeout(store.set(key, data), `set ${key}`);
       return;
     } catch (err) {
       // Quota/hard-limit errors are non-recoverable for the process — degrade
