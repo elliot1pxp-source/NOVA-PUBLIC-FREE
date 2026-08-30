@@ -18,6 +18,26 @@ const INITIAL_PROMPT_FILE_CANDIDATES = [
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../initial_prompt.txt"),
 ];
 
+const SYSTEM_PROMPT_FILE_CANDIDATES = [
+  path.join(process.cwd(), "systemprompt.txt"),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../systemprompt.txt"),
+  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../systemprompt.txt"),
+];
+
+/** Reads the bundled systemprompt.txt from disk. Returns "" when missing. */
+export function readSystemPromptFile(): string {
+  for (const filePath of SYSTEM_PROMPT_FILE_CANDIDATES) {
+    try {
+      if (fs.existsSync(filePath)) {
+        return fs.readFileSync(filePath, "utf-8").trim();
+      }
+    } catch {
+      // try next candidate
+    }
+  }
+  return "";
+}
+
 /** Reads the bundled initial_prompt.txt from disk. Returns "" when missing. */
 export function readInitialPromptFile(): string {
   for (const filePath of INITIAL_PROMPT_FILE_CANDIDATES) {
@@ -35,9 +55,10 @@ export function readInitialPromptFile(): string {
 /**
  * Returns the active system prompt for the chat runtime.
  *
- * The SYSTEM_PROMPT value stored in global settings (admin-editable) is the
- * sole source of truth. There is no bundled-file fallback: when the setting is
- * empty, an empty prompt is returned and the model relies on its own defaults.
+ * Priority:
+ *   1. The SYSTEM_PROMPT value stored in global settings (admin-editable) — when non-empty.
+ *   2. The bundled systemprompt.txt file on disk (so local edits deploy without an admin override).
+ *   3. An empty string (model relies on its own defaults only if neither is present).
  */
 export async function getEffectiveSystemPrompt(): Promise<string> {
   try {
@@ -45,11 +66,15 @@ export async function getEffectiveSystemPrompt(): Promise<string> {
       STORAGE_KEYS.GLOBAL_SETTINGS,
       {}
     );
-    return settings.SYSTEM_PROMPT?.trim() ?? "";
+    const configured = settings.SYSTEM_PROMPT?.trim();
+    if (configured) {
+      return configured;
+    }
   } catch {
-    // If the store is unavailable, return an empty prompt.
-    return "";
+    // If the store is unavailable, fall through to the file default.
   }
+  const filePrompt = readSystemPromptFile();
+  return filePrompt || "";
 }
 
 /**

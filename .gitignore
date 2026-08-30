@@ -31,3 +31,4 @@ next-env.d.ts
 agent.txt
 systemprompt.txt
 initial_prompt.txt
+.memory-repo-architecture.md

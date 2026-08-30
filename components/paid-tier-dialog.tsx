@@ -389,7 +389,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
               </div>
               <h3 className="text-lg font-bold text-emerald-400 mb-1">YOU ARE A PAID USER!</h3>
               <p className="text-xs text-[#8c8f9c] mb-3">
-                You have access to Paid Tier. Enjoy your unlimited chatting experience!
+                You have access to Paid Tier. Enjoy!
               </p>
               
               {/* Timer */}
