@@ -15,6 +15,7 @@ export async function GET() {
     const settings = await readData<{
       welcomeSubtitle?: string;
       showWelcomeSubtitle?: boolean;
+      showThinkingContext?: boolean;
     }>(STORAGE_KEYS.GLOBAL_SETTINGS, {});
 
     return NextResponse.json(
@@ -22,6 +23,7 @@ export async function GET() {
         welcomeSubtitle:
           typeof settings?.welcomeSubtitle === "string" ? settings.welcomeSubtitle : "",
         showWelcomeSubtitle: Boolean(settings?.showWelcomeSubtitle),
+        showThinkingContext: Boolean(settings?.showThinkingContext),
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );

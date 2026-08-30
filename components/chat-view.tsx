@@ -252,6 +252,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   // Admin-configurable subtitle under "Start chatting with NOVA".
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
+  // Admin-configurable: whether the reasoning/thinking context block is shown.
+  const [showThinkingContext, setShowThinkingContext] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
   // When regenerating an assistant message, track which one is being regenerated
   // so that when the new response arrives, we can create a branch with the old
@@ -756,6 +758,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         if (cancelled) return;
         setWelcomeSubtitle(typeof data?.welcomeSubtitle === "string" ? data.welcomeSubtitle : "");
         setShowWelcomeSubtitle(Boolean(data?.showWelcomeSubtitle) && typeof data?.welcomeSubtitle === "string" && data.welcomeSubtitle.trim().length > 0);
+        setShowThinkingContext(Boolean(data?.showThinkingContext));
       } catch {
         // Welcome subtitle is cosmetic; ignore failures.
       }
@@ -1797,6 +1800,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                       isStreaming={isCurrentStreamingAssistant}
                       interrupted={isLastAssistant ? interruptedKind : undefined}
                       disableActions={isLoading}
+                      showThinkingContext={showThinkingContext}
                       animateIn={!noAnimateIdsRef.has(message.id)}
                     />
                   </div>

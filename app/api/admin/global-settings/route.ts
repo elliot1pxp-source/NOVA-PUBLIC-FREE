@@ -52,6 +52,8 @@ export type GlobalSettings = {
   maintenanceMode?: boolean;
   /** Custom message shown on the maintenance page when maintenanceMode is on. Falls back to a default when empty. */
   maintenanceMessage?: string;
+  /** When true, the reasoning/thinking context is shown under the "Thinking…" label. When false, only the "Thinking… Ns" timer is shown. */
+  showThinkingContext?: boolean;
 };
 
 export type GlobalSettingsHistoryEntry = {
@@ -91,6 +93,7 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   showWelcomeSubtitle: false,
   maintenanceMode: false,
   maintenanceMessage: "",
+  showThinkingContext: false,
 };
 
 async function readSettings(): Promise<GlobalSettings> {
@@ -215,6 +218,7 @@ export async function PUT(req: Request) {
       welcomeSubtitle,
       showWelcomeSubtitle,
       maintenanceMode,
+      showThinkingContext,
       maintenanceMessage,
     } = body;
     
@@ -287,6 +291,9 @@ export async function PUT(req: Request) {
     if (maintenanceMessage !== undefined) {
       // Free-text, admin-controlled. No secret exposure; stored verbatim.
       settings.maintenanceMessage = String(maintenanceMessage ?? "");
+    }
+    if (showThinkingContext !== undefined) {
+      settings.showThinkingContext = Boolean(showThinkingContext);
     }
 
     const label = typeof body.label === "string" && body.label.trim().length > 0

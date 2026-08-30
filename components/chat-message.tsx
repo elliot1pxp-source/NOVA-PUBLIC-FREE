@@ -52,6 +52,8 @@ type Props = {
   branchInfo?: { current: number; total: number };
   /** navigate between edit/regenerate versions */
   onBranchNav?: (direction: "prev" | "next") => void;
+  /** when true, the reasoning/thinking context is shown under the timer; when false only "Thinking… Ns" is rendered */
+  showThinkingContext?: boolean;
 };
 
 function messageText(message: UIMessage) {
@@ -638,57 +640,65 @@ function StreamingTail({ text, isStreaming }: { text: string; isStreaming: boole
   );
 }
 
-function ThoughtBlock({ data }: { data: any }) {
+function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: boolean }) {
   const status = data?.status;
   const seconds = data?.seconds;
   const isThinking = status === "thinking";
   const [open, setOpen] = useState(isThinking);
   const thoughtText = data?.text ?? "";
 
+  // While thinking, show a live elapsed timer counting up each second.
+  const [elapsed, setElapsed] = useState(0);
+  const startRef = useRef<number | null>(null);
+
   useEffect(() => {
     if (isThinking) {
       setOpen(true);
+      if (startRef.current === null) {
+        startRef.current = Date.now();
+        setElapsed(0);
+      }
+      const id = setInterval(() => {
+        if (startRef.current !== null) {
+          setElapsed(Math.floor((Date.now() - startRef.current) / 1000));
+        }
+      }, 1000);
+      return () => clearInterval(id);
+    } else {
+      startRef.current = null;
     }
   }, [isThinking]);
+
+  // Only the label + timer is shown by default — the reasoning context itself
+  // is only rendered when the admin enables showThinkingContext.
+  const displaySeconds = isThinking ? elapsed : seconds ?? 1;
 
   return (
     <div
       className={cn(
-        // No box, border, or corners in either state — same as the settled
-        // style while thinking.
         "mb-2.5 sm:mb-3 min-w-0 overflow-hidden"
       )}
     >
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#888] hover:text-[#bbb] transition-colors w-full text-left select-none group"
-      >
+      <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#888] select-none">
         <Brain
           className={cn(
             "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
             isThinking
               ? "text-white animate-pulse scale-110"
-              : "text-[#888] group-hover:text-[#bbb]"
+              : "text-[#888]"
           )}
         />
-        <span className="font-medium text-[#aaa] group-hover:text-[#ddd]">
+        <span className="font-medium text-[#aaa]">
           {isThinking
-            ? "Thinking…"
+            ? `Thinking… ${displaySeconds}s`
             : status === "error"
               ? "Thinking (unavailable)"
-              : `Thought for ${seconds ?? 1} second${seconds === 1 ? "" : "s"}`}
+              : `Thought for ${displaySeconds} second${displaySeconds === 1 ? "" : "s"}`}
         </span>
-        <ChevronDown
-          className={cn(
-            "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 text-[#666] group-hover:text-[#aaa]",
-            open && "rotate-180"
-          )}
-        />
-      </button>
+      </div>
 
-      {/* Thought content with Markdown */}
-      {open && (
+      {/* Reasoning context — only rendered when the admin toggle is on. */}
+      {showContext && (
         <div className="mt-2 sm:mt-2.5 border-l-2 border-white/30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs text-[#999] leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
           {thoughtText ? (
             <div className="relative prose prose-invert prose-xs max-w-none text-[#999]">
@@ -699,7 +709,6 @@ function ThoughtBlock({ data }: { data: any }) {
             </div>
           ) : isThinking ? (
             <div className="flex items-center gap-2 text-[#777] italic py-1">
-              <span className="w-1.5 h-1.5 bg-white rounded-full animate-ping" />
               <span>Analyzing & thinking step-by-step…</span>
             </div>
           ) : null}
@@ -1044,6 +1053,7 @@ function ChatMessageInner({
   animateIn = true,
   branchInfo,
   onBranchNav,
+  showThinkingContext = false,
 }: Props) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -1166,7 +1176,7 @@ function ChatMessageInner({
           </div>
         )}
         {!isUser && thoughtParts.map((p, i) => (
-          <ThoughtBlock key={`t-${i}`} data={(p as any).data} />
+          <ThoughtBlock key={`t-${i}`} data={(p as any).data} showContext={showThinkingContext} />
         ))}
 
         {isUser && isEditing ? (
@@ -1332,6 +1342,7 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
     prev.interrupted === next.interrupted &&
     prev.disableActions === next.disableActions &&
     prev.animateIn === next.animateIn &&
+    prev.showThinkingContext === next.showThinkingContext &&
     branchInfoEqual
   );
 });

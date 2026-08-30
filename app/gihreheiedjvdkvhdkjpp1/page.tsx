@@ -114,6 +114,8 @@ type GlobalSettings = {
   maintenanceMode?: boolean;
   /** Custom message shown on the maintenance page when maintenanceMode is on. */
   maintenanceMessage?: string;
+  /** When true, the reasoning/thinking context is shown under the "Thinking…" label. */
+  showThinkingContext?: boolean;
 };
 
 // Valid thinking-effort tiers shared by the admin effort controls.
@@ -221,6 +223,9 @@ export default function AdminPage() {
     freeTierMessageLimit: 20,
     welcomeSubtitle: "",
     showWelcomeSubtitle: false,
+    maintenanceMode: false,
+    maintenanceMessage: "",
+    showThinkingContext: false,
   });
   const [envValues, setEnvValues] = useState({
     ADMIN_KEY: "",
@@ -551,6 +556,7 @@ export default function AdminPage() {
               ? settingsData.settings.freeTierMessageLimit
               : 20,
           welcomeSubtitle: settingsData.settings.welcomeSubtitle ?? "",
+          showThinkingContext: Boolean(settingsData.settings.showThinkingContext),
           showWelcomeSubtitle: Boolean(settingsData.settings.showWelcomeSubtitle),
           maintenanceMode: Boolean(settingsData.settings.maintenanceMode),
           maintenanceMessage: settingsData.settings.maintenanceMessage ?? "",
@@ -1963,6 +1969,59 @@ export default function AdminPage() {
                           showWelcomeSubtitle: Boolean(settings.showWelcomeSubtitle),
                         },
                         { label: "Update welcome subtitle", successText: "Welcome subtitle applied!" }
+                      )
+                    }
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply
+                  </button>
+                </div>
+              </div>
+
+              {/* Thinking context */}
+              <div className="space-y-3 pt-2">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Thinking Context</p>
+                    <p className="text-[11px] text-[#6d7288]">Show the model's reasoning text under the "Thinking…" timer. Off shows only the timer.</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(settings.showThinkingContext)}
+                    onClick={() =>
+                      setSettings((s) => ({ ...s, showThinkingContext: !s.showThinkingContext }))
+                    }
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap",
+                      settings.showThinkingContext
+                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
+                        : "bg-white/5 hover:bg-white/10 border-white/10 text-white"
+                    )}
+                    title={settings.showThinkingContext ? "Reasoning context is visible while thinking" : "Only the thinking timer is shown"}
+                  >
+                    {settings.showThinkingContext ? (
+                      <>
+                        <Eye className="w-3.5 h-3.5" />
+                        Shown
+                      </>
+                    ) : (
+                      <>
+                        <EyeOff className="w-3.5 h-3.5" />
+                        Hidden
+                      </>
+                    )}
+                  </button>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      saveGlobalSettings(
+                        { showThinkingContext: Boolean(settings.showThinkingContext) },
+                        { label: "Update thinking context visibility", successText: "Thinking context setting applied!" }
                       )
                     }
                     disabled={loading}
