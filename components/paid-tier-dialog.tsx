@@ -302,7 +302,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 )}
               >
                 <Globe className="w-3.5 h-3.5" />
-                GLOBAL
+                FREE
               </button>
               <button
                 type="button"
