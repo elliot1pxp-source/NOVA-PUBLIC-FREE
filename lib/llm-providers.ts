@@ -28,7 +28,7 @@ export const PRIMARY_MODELS: Record<string, string> = {
   expert: "nvidia/nemotron-3-ultra-550b-a55b:free",
   websearch: "nvidia/nemotron-3-super-120b-a12b:free",
   fileAnalysis: "nvidia/nemotron-3-super-120b-a12b:free",
-  coding: "tencent/hy3:free"
+  coding: "nvidia/nemotron-3-super-120b-a12b:free"
 };
 
 export const FALLBACK_MODELS: Record<string, string> = {
@@ -36,7 +36,7 @@ export const FALLBACK_MODELS: Record<string, string> = {
   expert: "nvidia/nemotron-3-ultra-550b-a55b:free",
   websearch: "nvidia/nemotron-3-super-120b-a12b:free",
   fileAnalysis: "nvidia/nemotron-3-super-120b-a12b:free",
-  coding: "tencent/hy3:free"
+  coding: "nvidia/nemotron-3-super-120b-a12b:free"
 };
 
 // Model role keys used by call sites. The fallback functions resolve each key

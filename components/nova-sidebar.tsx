@@ -89,6 +89,7 @@ function ChatItem({
   onTogglePin,
   onRename,
   onDelete,
+  isMobile = false,
 }: {
   chat: Chat;
   isActive: boolean;
@@ -98,6 +99,7 @@ function ChatItem({
   onTogglePin: () => void;
   onRename: () => void;
   onDelete: () => void;
+  isMobile?: boolean;
 }) {
   return (
     <div className="relative group px-1 my-0.5">
@@ -142,7 +144,9 @@ function ChatItem({
           }}
           className={cn(
             "p-1 rounded-lg flex-shrink-0 transition-all duration-200 hover:bg-white/10 hover:text-white",
-            menuOpen ? "opacity-100 bg-white/10 text-white" : "opacity-0 group-hover:opacity-70"
+            isMobile
+              ? "opacity-100"
+              : menuOpen ? "opacity-100 bg-white/10 text-white" : "opacity-0 group-hover:opacity-70"
           )}
           aria-label="Chat options"
         >
@@ -561,6 +565,7 @@ export function NovaSidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
   const [uploadFilesOpen, setUploadFilesOpen] = useState(false);
+  const isMobile = useIsMobile();
 
   // Keep the module-level flag in sync so the open state survives remounts
   // caused by navigation between chat URLs.
@@ -654,6 +659,7 @@ export function NovaSidebar({
         key={chat.id}
         chat={chat}
         isActive={chat.id === activeChatId}
+        isMobile={isMobile}
         onClick={() => {
           onSelectChat(chat.id);
           // On mobile screens, auto-close sidebar on chat select
