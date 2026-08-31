@@ -179,7 +179,7 @@ export function ChatInput({
                 type="button"
                 disabled={model === "expert"}
                 onClick={onToggleDeepThink}
-                title={model === "expert" ? "DeepThink is required for Expert mode" : "Toggle DeepThink"}
+                title={model === "expert" ? "Think is required for Expert mode" : "Toggle DeepThink"}
                 className={cn(
                   "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-300 border select-none",
                   model === "expert"
@@ -344,11 +344,6 @@ export function ChatInput({
       <p className="text-[9px] sm:text-[11px] text-center text-[#6e717c] font-medium tracking-wide">
         NOVA can make mistakes. Consider checking important information.
       </p>
-      {isEmpty && (
-        <p className="text-[9px] sm:text-[11px] text-center text-[#6e717c] font-medium tracking-wide">
-          By chatting with NOVA, you agree that you use this service entirely at your own risk and we are not responsible for anything the AI says or how you use it.
-        </p>
-      )}
     </div>
   );
 }

@@ -55,14 +55,11 @@ function getKvConfig() {
     return { url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN };
   }
 
-  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
-    return {
-      url: process.env.UPSTASH_REDIS_REST_URL,
-      token: process.env.UPSTASH_REDIS_REST_TOKEN,
-    };
-  }
-
-  return null;
+  // Hardcoded Upstash REST config
+  return {
+    url: "https://unique-troll-202008.upstash.io",
+    token: "gQAAAAAAAxUYAAIgcDFiMzE0NmI0MDhlZGQ0ZWRmOGRjYWZjZDEyZjdhNDc5Nw",
+  };
 }
 
 async function getRedis(): Promise<any> {

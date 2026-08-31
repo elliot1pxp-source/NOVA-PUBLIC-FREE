@@ -1715,6 +1715,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isEmpty={isEmpty}
             />
           </div>
+
+          {/* Bottom Disclaimer */}
+          <div className="absolute bottom-6 sm:bottom-10 left-0 right-0 px-4">
+            <div className="max-w-md mx-auto px-4 py-2 sm:py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
+              <p className="text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c]">
+                By chatting with NOVA, you agree that you use this service entirely at your own risk. We are not responsible for anything the AI says or how you use it.
+              </p>
+            </div>
+          </div>
         </div>
       ) : (
         <>
