@@ -95,7 +95,7 @@ export async function POST(req: Request) {
     const stream = streamTextWithFallback(clients, {
       modelId: MODELS[modelKey] ?? MODELS.instant,
       system: "You are a test harness. Reply with a single short sentence.",
-      messages: [{ role: "user", parts: [{ type: "text", text: "Say 'ok'." }] } as any],
+      messages: [{ role: "user", content: [{ type: "text", text: "Say 'ok'." }] }],
       reasoning: (effort as any),
       primaryModels: runtimePrimaryModels,
       fallbackModels: runtimeFallbackModels,
