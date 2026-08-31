@@ -38,7 +38,7 @@ export const maxDuration = 300;
 // progress parts are sent, so bound their internal retries to avoid very long
 // server hangs.
 const SUBCALL_MAX_RETRIES = 3;
-const APPLY_INITIAL_PROMPT_TO_EVERY_MESSAGE = true;
+const APPLY_INITIAL_PROMPT_TO_EVERY_MESSAGE = false;
 // The models on these endpoints reason BY DEFAULT even when no reasoning
 // parameter is sent, so "none" must be sent explicitly to disable it. Used
 // for web-search query generation, file analysis, and chat when Deep Think

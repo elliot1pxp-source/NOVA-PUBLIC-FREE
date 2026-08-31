@@ -228,6 +228,29 @@ export function getStorageDegradedReason(): string | null {
   return storageDegradedReason;
 }
 
+/**
+ * Describes which backend the storage layer will actually use. Surfaced by the
+ * admin storage-status endpoint so the UI can warn loudly (instead of silently
+ * falling back to empty in-memory state) when no persistent store is active.
+ */
+export function getStorageMode(): {
+  mode: "redis-tcp" | "redis-rest" | "memory";
+  configured: boolean;
+  degraded: boolean;
+} {
+  let mode: "redis-tcp" | "redis-rest" | "memory" = "memory";
+  if (getRedisConfig()) {
+    mode = "redis-tcp";
+  } else if (getKvConfig()) {
+    mode = "redis-rest";
+  }
+  return {
+    mode,
+    configured: mode !== "memory",
+    degraded: storageDegraded,
+  };
+}
+
 /** Detects Upstash hard-limit / quota-exceeded responses. */
 function isKvQuotaError(err: unknown): boolean {
   if (!err) return false;

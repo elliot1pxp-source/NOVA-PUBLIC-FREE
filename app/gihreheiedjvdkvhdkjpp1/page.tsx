@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff } from "lucide-react";
+import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PRIMARY_MODELS, FALLBACK_MODELS, DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
 import {
@@ -204,6 +204,85 @@ function EffortCombo({
   );
 }
 
+// A dark-themed, custom dropdown matching the page's aesthetic. Native <select>
+// renders white-on-white option lists on this dark theme, so we render our own
+// popup. Click-outside and Escape close it; the selected value gets a check.
+function SelectDropdown({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  options: readonly string[];
+  onChange: (v: string) => void;
+  ariaLabel?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className="relative w-full">
+      <button
+        type="button"
+        role="listbox"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label={ariaLabel}
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center justify-between w-full bg-white/[0.05] border border-white/10 rounded-xl pl-3.5 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
+      >
+        <span className={value ? "text-white" : "text-[#5e616e]"}>{value}</span>
+        <ChevronDown className={cn("w-4 h-4 text-[#8c8f9c] transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div
+          role="listbox"
+          className="absolute z-30 mt-1 w-full rounded-xl border border-white/10 bg-[#15161c] shadow-2xl shadow-black/50 py-1 max-h-56 overflow-y-auto"
+        >
+          {options.map((opt) => (
+            <button
+              key={opt}
+              type="button"
+              role="option"
+              aria-selected={opt === value}
+              onClick={() => {
+                onChange(opt);
+                setOpen(false);
+              }}
+              className={cn(
+                "w-full flex items-center justify-between px-3.5 py-2 text-left text-sm transition-colors",
+                opt === value
+                  ? "text-white bg-white/10"
+                  : "text-[#b6bac6] hover:bg-white/[0.07] hover:text-white"
+              )}
+            >
+              <span>{opt}</span>
+              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0" />}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function AdminPage() {
   const [authenticated, setAuthenticated] = useState(false);
   const [loginKey, setLoginKey] = useState("");
@@ -235,6 +314,27 @@ export default function AdminPage() {
     MAIN_BASED_URL: "",
     FALLBACK_BASED_URL: "",
   });
+
+  // --- Test connection (model + effort) ---
+  const TEST_MODELS = ["instant", "expert", "coding", "websearch", "fileAnalysis"];
+  const [testModel, setTestModel] = useState<string>("instant");
+  const [testEffort, setTestEffort] = useState<string>("none");
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    model?: string;
+    effort?: string;
+    latencyMs?: number;
+    replyLength?: number;
+    replyPreview?: string;
+    error?: string;
+  } | null>(null);
+  const [testLoading, setTestLoading] = useState(false);
+
+  // --- Global reset (confirm + 10s cancelable countdown) ---
+  const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [resetCountdown, setResetCountdown] = useState(10);
+  const resetTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentEnvironmentInputs, setCurrentEnvironmentInputs] = useState({
     ADMIN_KEY: "",
     SERPER_API_KEY: "",
@@ -261,6 +361,16 @@ export default function AdminPage() {
   const [goToLineValue, setGoToLineValue] = useState("");
   const [showLineNumbers, setShowLineNumbers] = useState(true);
   const [wrapLines, setWrapLines] = useState(true);
+  // Loud storage-status indicator: warns when admin edits aren't actually
+  // persisting (no configured/persistent store, or degraded backend).
+  const [storageStatus, setStorageStatus] = useState<{
+    mode: "redis-tcp" | "redis-rest" | "memory";
+    configured: boolean;
+    writable: boolean;
+    degraded: boolean;
+    persisting: boolean;
+    probeError: string | null;
+  } | null>(null);
   const expandedTextareaRef = useRef<HTMLTextAreaElement>(null);
   const backdropRef = useRef<HTMLDivElement>(null);
   const lineNumbersRef = useRef<HTMLDivElement>(null);
@@ -603,6 +713,25 @@ export default function AdminPage() {
     void loadData();
   }, [authenticated, loadData]);
 
+  // Probes the storage backend so a non-persisting config (the silent failure
+  // that previously looked like "empty settings") is shown as a red banner.
+  const loadStorageStatus = useCallback(async () => {
+    try {
+      const res = await fetch("/api/admin/storage-status", {
+        cache: "no-store",
+        headers: adminHeaders(),
+      });
+      if (res.ok) setStorageStatus(await res.json());
+    } catch {
+      // non-fatal; banner simply stays hidden
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authenticated) return;
+    void loadStorageStatus();
+  }, [authenticated, loadStorageStatus]);
+
   const handleLogin = async () => {
     setLoginError("");
     try {
@@ -844,6 +973,136 @@ export default function AdminPage() {
       ...currentInputs,
       ADMIN_KEY: value,
     }));
+  };
+
+  // --- Test connection handler ---
+  const handleRunTest = async () => {
+    setTestLoading(true);
+    setTestResult(null);
+    try {
+      const res = await fetch("/api/admin/test", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", ...adminHeaders() },
+        body: JSON.stringify({ model: testModel, effort: testEffort }),
+      });
+      const data = await res.json();
+      setTestResult({
+        ok: Boolean(data.ok),
+        model: data.model,
+        effort: data.effort,
+        latencyMs: data.latencyMs,
+        replyLength: data.replyLength,
+        replyPreview: data.replyPreview,
+        error: data.error,
+      });
+    } catch (err) {
+      setTestResult({ ok: false, error: err instanceof Error ? err.message : String(err) });
+    } finally {
+      setTestLoading(false);
+    }
+  };
+
+  // --- Global reset: confirm modal -> 10s cancelable countdown -> wipe ---
+  const startResetCountdown = () => {
+    setResetCountdown(10);
+    setResetConfirmOpen(true);
+    resetTimerRef.current = setInterval(() => {
+      setResetCountdown((c) => {
+        if (c <= 1) {
+          if (resetTimerRef.current) clearInterval(resetTimerRef.current);
+          resetTimerRef.current = null;
+          void executeGlobalReset();
+          return 0;
+        }
+        return c - 1;
+      });
+    }, 1000);
+  };
+
+  const cancelResetCountdown = () => {
+    if (resetTimerRef.current) clearInterval(resetTimerRef.current);
+    if (resetTimeoutRef.current) clearTimeout(resetTimeoutRef.current);
+    resetTimerRef.current = null;
+    resetTimeoutRef.current = null;
+    setResetConfirmOpen(false);
+  };
+
+  const executeGlobalReset = async () => {
+    setResetConfirmOpen(false);
+    setLoading(true);
+    try {
+      // Send explicit empty values so the server clears each persisted field.
+      const res = await fetch("/api/admin/global-settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", ...adminHeaders() },
+        body: JSON.stringify({
+          MAIN_BASED_URL_KEY: "",
+          FALLBACK_API_KEY: "",
+          SERPER_API_KEY: "",
+          MAIN_BASED_URL: "",
+          FALLBACK_BASED_URL: "",
+          useFallbackAsPrimary: false,
+          PRIMARY_MODELS: PRIMARY_MODELS,
+          FALLBACK_MODELS: FALLBACK_MODELS,
+          stringBasedChatHistory: false,
+          autoDetectWebCookieModels: false,
+          SYSTEM_PROMPT: "",
+          INITIAL_CHAT_PROMPT: "",
+          applyInitialPromptToEveryMessage: true,
+          thinkEffort: {},
+          thinkEffortDefaults: {},
+          freeTierMessageLimit: 20,
+          welcomeSubtitle: "",
+          showWelcomeSubtitle: false,
+          maintenanceMode: false,
+          maintenanceMessage: "",
+          showThinkingContext: false,
+          label: "Global reset to factory defaults",
+        }),
+      });
+      const data = await res.json();
+      if (data.success) {
+        setMessage({ type: "success", text: "All settings reset to factory defaults." });
+        // Re-sync local state to factory defaults.
+        setSettings((s) => ({
+          ...s,
+          MAIN_BASED_URL_KEY: "",
+          FALLBACK_API_KEY: "",
+          SERPER_API_KEY: "",
+          MAIN_BASED_URL: "",
+          FALLBACK_BASED_URL: "",
+          useFallbackAsPrimary: false,
+          PRIMARY_MODELS: PRIMARY_MODELS,
+          FALLBACK_MODELS: FALLBACK_MODELS,
+          stringBasedChatHistory: false,
+          autoDetectWebCookieModels: false,
+          SYSTEM_PROMPT: "",
+          INITIAL_CHAT_PROMPT: "",
+          applyInitialPromptToEveryMessage: true,
+          thinkEffort: {
+            instant: DEFAULT_THINKING_EFFORT.instant,
+            expert: DEFAULT_THINKING_EFFORT.expert,
+            websearch: DEFAULT_THINKING_EFFORT.websearch,
+            fileAnalysis: DEFAULT_THINKING_EFFORT.fileAnalysis,
+            coding: DEFAULT_THINKING_EFFORT.coding,
+          },
+          thinkEffortDefaults: {},
+          freeTierMessageLimit: 20,
+          welcomeSubtitle: "",
+          showWelcomeSubtitle: false,
+          maintenanceMode: false,
+          maintenanceMessage: "",
+          showThinkingContext: false,
+        }));
+      } else {
+        setMessage({ type: "error", text: data.error || "Failed to reset settings" });
+      }
+    } catch (err) {
+      setMessage({ type: "error", text: `Failed to reset: ${err instanceof Error ? err.message : String(err)}` });
+    } finally {
+      setLoading(false);
+      setTimeout(() => setMessage(null), 3000);
+    }
   };
 
   const MODEL_KEYS = ["instant", "expert", "websearch", "fileAnalysis", "coding"] as const;
@@ -1438,6 +1697,27 @@ export default function AdminPage() {
           <div className="flex items-center gap-2">
             {message.type === "success" ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
             {message.text}
+          </div>
+        </div>
+      )}
+
+      {/* Storage status banner — loud warning when data is NOT persisting. */}
+      {storageStatus && !storageStatus.persisting && (
+        <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-rose-500/15 border-b border-rose-500/30">
+          <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-rose-300">
+            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+            <div>
+              <span className="font-semibold text-rose-200">⚠ Storage is not persisting.</span>{" "}
+              {storageStatus.mode === "memory"
+                ? "No persistent store is configured (missing REDIS_URL / UPSTASH_REDIS_REST_URL). Admin edits, paid codes, and history are kept in memory only and will be lost on restart or across instances."
+                : storageStatus.degraded
+                ? "The configured store is unreachable/degraded, so writes are falling back to in-memory only. Check connectivity and credentials."
+                : storageStatus.probeError
+                ? `Storage roundtrip failed: ${storageStatus.probeError}`
+                : "The storage roundtrip did not return the written value."}
+              {" "}
+              <span className="text-rose-400/80">Set the correct database env var in your host's environment settings.</span>
+            </div>
           </div>
         </div>
       )}
@@ -2217,6 +2497,140 @@ export default function AdminPage() {
                   </button>
                 </div>
             </div>
+
+            {/* Test Connection (model + thinking effort) */}
+            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Test Connection</p>
+                  <p className="text-[11px] text-[#6d7288]">Ping the configured endpoint with a chosen model + thinking effort to verify wiring.</p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-end gap-3">
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-medium text-[#8c8f9c]">Model</label>
+                  <SelectDropdown
+                    value={testModel}
+                    options={TEST_MODELS}
+                    ariaLabel="Model to test"
+                    onChange={setTestModel}
+                  />
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-[10px] font-medium text-[#8c8f9c]">Thinking effort</label>
+                  <SelectDropdown
+                    value={testEffort}
+                    options={["none", "minimal", "low", "medium", "high", "xhigh"]}
+                    ariaLabel="Thinking effort to test"
+                    onChange={setTestEffort}
+                  />
+                </div>
+                <button
+                  type="button"
+                  onClick={handleRunTest}
+                  disabled={testLoading || loading}
+                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                >
+                  {testLoading ? (
+                    <>
+                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      Testing…
+                    </>
+                  ) : (
+                    <>
+                      <Zap className="w-3.5 h-3.5" />
+                      Run Test
+                    </>
+                  )}
+                </button>
+              </div>
+
+              {testResult && (
+                <div
+                  className={cn(
+                    "rounded-xl border p-3.5 text-xs",
+                    testResult.ok
+                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
+                      : "border-red-500/30 bg-red-500/10 text-red-200"
+                  )}
+                >
+                  <div className="flex items-center gap-2 font-semibold">
+                    {testResult.ok ? (
+                      <CheckCircle className="w-4 h-4 text-emerald-400" />
+                    ) : (
+                      <AlertTriangle className="w-4 h-4 text-red-400" />
+                    )}
+                    {testResult.ok ? "Success" : "Failed"}
+                    <span className="ml-auto font-normal text-[#9aa0ad]">
+                      {testResult.model} · effort {testResult.effort}
+                      {typeof testResult.latencyMs === "number" && ` · ${testResult.latencyMs}ms`}
+                    </span>
+                  </div>
+                  {testResult.ok ? (
+                    <p className="mt-1.5 text-[#bdf0d3]">
+                      Reply length: {testResult.replyLength} chars
+                      {testResult.replyPreview ? (
+                        <span className="block text-[#8fbfa3] mt-1 truncate">“{testResult.replyPreview}”</span>
+                      ) : null}
+                    </p>
+                  ) : (
+                    <p className="mt-1.5 text-red-200/90 break-words">{testResult.error}</p>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Global Reset */}
+            <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-5 flex flex-wrap items-center justify-between gap-4">
+              <div>
+                <p className="text-[10px] uppercase tracking-[0.18em] text-red-300/80">Global Reset</p>
+                <p className="text-[11px] text-[#6d7288] mt-0.5">Wipe every setting back to factory defaults. Requires confirmation and a 10s cancelable countdown.</p>
+              </div>
+              <button
+                type="button"
+                onClick={startResetCountdown}
+                disabled={loading}
+                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset all settings
+              </button>
+            </div>
+
+            {/* Confirm + countdown modal */}
+            {resetConfirmOpen && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
+                <div className="w-full max-w-sm rounded-2xl border border-red-500/30 bg-[#15161c] p-6 space-y-4 shadow-2xl shadow-black/50">
+                  <div className="flex items-center gap-2 text-red-300">
+                    <AlertTriangle className="w-5 h-5" />
+                    <h3 className="text-sm font-semibold">Reset all settings?</h3>
+                  </div>
+                  <p className="text-[11px] text-[#8c8f9c] leading-relaxed">
+                    This will erase every global setting (endpoints, keys, models, prompts, free-tier limit, toggles) and restore factory defaults. This cannot be undone.
+                  </p>
+                  <div className="flex items-center justify-center gap-2 text-[11px] text-[#9aa0ad]">
+                    <Clock className="w-4 h-4" />
+                    Resetting in <span className="font-mono text-red-300 text-sm">{resetCountdown}s</span>
+                  </div>
+                  <div className="flex gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={cancelResetCountdown}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={executeGlobalReset}
+                      className="flex-1 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-500/90 text-white text-xs font-semibold transition-all active:scale-95"
+                    >
+                      Reset now
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
 
             <div>
               <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Change reason</label>
