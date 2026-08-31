@@ -381,6 +381,7 @@ export const STORAGE_KEYS = {
   GLOBAL_SETTINGS: "nova:global-settings",
   GLOBAL_SETTINGS_HISTORY: "nova:global-settings-history",
   FREE_TIER_USAGE: "nova:free-tier-usage",
+  SETTINGS_VERSION: "nova:settings-version",
 } as const;
 
 /**

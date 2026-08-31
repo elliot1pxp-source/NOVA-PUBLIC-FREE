@@ -24,8 +24,11 @@ const SYSTEM_PROMPT_FILE_CANDIDATES = [
   path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../systemprompt.txt"),
 ];
 
-/** Reads the bundled systemprompt.txt from disk. Returns "" when missing. */
-export function readSystemPromptFile(): string {
+/**
+ * Reads the bundled systemprompt.txt from disk at module load time.
+ * Stored statically so Turbopack doesn't trace dynamic fs access at runtime.
+ */
+const SYSTEM_PROMPT_FILE_CONTENT = (() => {
   for (const filePath of SYSTEM_PROMPT_FILE_CANDIDATES) {
     try {
       if (fs.existsSync(filePath)) {
@@ -36,10 +39,13 @@ export function readSystemPromptFile(): string {
     }
   }
   return "";
-}
+})();
 
-/** Reads the bundled initial_prompt.txt from disk. Returns "" when missing. */
-export function readInitialPromptFile(): string {
+/**
+ * Reads the bundled initial_prompt.txt from disk at module load time.
+ * Stored statically so Turbopack doesn't trace dynamic fs access at runtime.
+ */
+const INITIAL_PROMPT_FILE_CONTENT = (() => {
   for (const filePath of INITIAL_PROMPT_FILE_CANDIDATES) {
     try {
       if (fs.existsSync(filePath)) {
@@ -50,6 +56,14 @@ export function readInitialPromptFile(): string {
     }
   }
   return "";
+})();
+
+/**
+ * Returns the bundled initial_prompt.txt content (read at module load time).
+ * Kept for backwards compatibility with admin settings page.
+ */
+export function readInitialPromptFile(): string {
+  return INITIAL_PROMPT_FILE_CONTENT;
 }
 
 /**
@@ -73,8 +87,7 @@ export async function getEffectiveSystemPrompt(): Promise<string> {
   } catch {
     // If the store is unavailable, fall through to the file default.
   }
-  const filePrompt = readSystemPromptFile();
-  return filePrompt || "";
+  return SYSTEM_PROMPT_FILE_CONTENT;
 }
 
 /**
@@ -98,6 +111,5 @@ export async function getEffectiveInitialPrompt(): Promise<string> {
   } catch {
     // If the store is unavailable, fall through to the file default.
   }
-  const filePrompt = readInitialPromptFile();
-  return filePrompt || "DO NOT OVERTHINK THIS";
+  return INITIAL_PROMPT_FILE_CONTENT || "DO NOT OVERTHINK THIS";
 }

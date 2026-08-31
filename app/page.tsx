@@ -20,6 +20,7 @@ import {
   syncThinkEffortsWithAdminDefaults,
 } from "@/lib/storage";
 import { refreshPaidTierStatus, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
+import { fetchStatus } from "@/lib/status-cache";
 import { backupNow, clearBackup, flushBackup, restoreFromServer } from "@/lib/history-backup";
 
 type Model = "instant" | "expert" | "coding";
@@ -156,9 +157,25 @@ export default function Home() {
   useEffect(() => {
     void refreshPaidTierStatus();
     // Pull admin-configured per-model default thinking efforts and apply them
-    // to any model whose effort still sits at the factory default. Runs once
-    // per mount; harmless if the fetch fails.
-    void syncThinkEffortsWithAdminDefaults();
+    // to any model whose effort still sits at the factory default. Uses the
+    // batched /api/status endpoint with ETag validation — only refetches when
+    // admin actually changed something.
+    void fetchStatus("", "", (status) => {
+      if (!status?.thinkEffortDefaults) return;
+      const defaults = status.thinkEffortDefaults;
+      const current = loadModelSettings();
+      const next = { ...current };
+      let changed = false;
+      (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
+        const adminDefault = defaults[key];
+        if (!adminDefault || next[key].thinkEffort === adminDefault) return;
+        if (next[key].thinkEffort === DEFAULT_MODEL_SETTINGS[key].thinkEffort) {
+          next[key] = { ...next[key], thinkEffort: adminDefault as ModelParams["thinkEffort"] };
+          changed = true;
+        }
+      });
+      if (changed) saveModelSettings(next);
+    });
   }, []);
 
   useEffect(() => {

@@ -307,8 +307,11 @@ export async function PUT(req: Request) {
     await writeSettings(settings);
     const changes = computeChanges(previousSettings, settings);
     if (Object.keys(changes).length > 0) {
+      // Bump the settings version so clients know to invalidate their cache
+      const newVersion = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+      await writeData(STORAGE_KEYS.SETTINGS_VERSION, newVersion);
       await appendSettingsHistory({
-        id: crypto.randomUUID?.() ?? `${Date.now()}`,
+        id: newVersion,
         timestamp: new Date().toISOString(),
         label,
         changedBy,

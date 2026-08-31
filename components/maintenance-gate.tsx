@@ -129,12 +129,6 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
       channel = null;
     }
 
-    const interval = setInterval(() => load(false), 2000);
-    const onVisible = () => {
-      if (document.visibilityState === "visible") load(false);
-    };
-    document.addEventListener("visibilitychange", onVisible);
-
     // Defer the gate until the user interacts: while maintenance is on, keep
     // the app usable and only pop the full-screen maintenance screen on the
     // first click/tap. This avoids blocking the UI the moment mode flips on.
@@ -145,8 +139,6 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
 
     return () => {
       active = false;
-      clearInterval(interval);
-      document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("click", onInteraction, { capture: true });
       window.removeEventListener("touchstart", onInteraction, { capture: true });
       window.removeEventListener("keydown", onInteraction, { capture: true });

@@ -13,6 +13,7 @@ import { cn } from "@/lib/utils";
 import { loadMessages, saveMessages, ModelParams, ChatFile, loadChatFiles } from "@/lib/storage";
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
+import { fetchStatus } from "@/lib/status-cache";
 
 import { backupNow, flushBackup, restoreFromServer } from "@/lib/history-backup";
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
@@ -728,7 +729,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       return;
     }
 
-    const fetchStatus = async () => {
+    const loadFreeTier = async () => {
       try {
         const response = await fetch(
           `/api/free-tier?clientId=${encodeURIComponent(clientId)}&chatId=${encodeURIComponent(chatId)}`
@@ -744,21 +745,21 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     };
 
-    void fetchStatus();
+    void loadFreeTier();
   }, [clientId, chatId, hasPaidAccess, messages.length]);
 
-  // Fetch the admin-configured welcome subtitle once per chat mount.
+  // Fetch welcome settings and thinking context toggle — uses ETag-style
+  // /api/status endpoint: sends cached version, gets 304 if unchanged.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
       try {
-        const res = await fetch("/api/welcome", { cache: "no-store" });
-        if (!res.ok) return;
-        const data = await res.json();
-        if (cancelled) return;
-        setWelcomeSubtitle(typeof data?.welcomeSubtitle === "string" ? data.welcomeSubtitle : "");
-        setShowWelcomeSubtitle(Boolean(data?.showWelcomeSubtitle) && typeof data?.welcomeSubtitle === "string" && data.welcomeSubtitle.trim().length > 0);
-        setShowThinkingContext(Boolean(data?.showThinkingContext));
+        const status = await fetchStatus(clientId, chatId);
+        if (cancelled || !status) return;
+        const welcome = status.welcome;
+        setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
+        setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
+        setShowThinkingContext(Boolean(welcome.showThinkingContext));
       } catch {
         // Welcome subtitle is cosmetic; ignore failures.
       }
@@ -767,7 +768,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [clientId, chatId]);
 
   const displayError = useMemo(() => {
     if (!error) return "";
