@@ -673,32 +673,54 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
   // is only rendered when the admin enables showThinkingContext.
   const displaySeconds = isThinking ? elapsed : seconds ?? 1;
 
+  const headerContent = (
+    <>
+      <Brain
+        className={cn(
+          "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
+          isThinking
+            ? "text-white animate-pulse scale-110"
+            : "text-[#888]"
+        )}
+      />
+      <span className="font-medium text-[#aaa] group-hover:text-[#ddd]">
+        {isThinking
+          ? `Thinking… ${displaySeconds}s`
+          : status === "error"
+            ? "Thinking (unavailable)"
+            : `Thought for ${displaySeconds} second${displaySeconds === 1 ? "" : "s"}`}
+      </span>
+    </>
+  );
+
   return (
     <div
       className={cn(
         "mb-2.5 sm:mb-3 min-w-0 overflow-hidden"
       )}
     >
-      <div className="flex items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs text-[#888] select-none">
-        <Brain
-          className={cn(
-            "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
-            isThinking
-              ? "text-white animate-pulse scale-110"
-              : "text-[#888]"
-          )}
-        />
-        <span className="font-medium text-[#aaa]">
-          {isThinking
-            ? `Thinking… ${displaySeconds}s`
-            : status === "error"
-              ? "Thinking (unavailable)"
-              : `Thought for ${displaySeconds} second${displaySeconds === 1 ? "" : "s"}`}
-        </span>
-      </div>
+      {showContext ? (
+        <button
+          type="button"
+          onClick={() => setOpen((o) => !o)}
+          className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] hover:text-[#bbb] transition-colors select-none group w-full text-left"
+        >
+          {headerContent}
+          <ChevronDown
+            className={cn(
+              "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 text-[#666]",
+              open && "rotate-180"
+            )}
+          />
+        </button>
+      ) : (
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] select-none">
+          {headerContent}
+        </div>
+      )}
 
-      {/* Reasoning context — only rendered when the admin toggle is on. */}
-      {showContext && (
+      {/* Reasoning context — expandable/collapsible, only rendered when the admin toggle is on AND user opens it. */}
+      {open && showContext && (
         <div className="mt-2 sm:mt-2.5 border-l-2 border-white/30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs text-[#999] leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
           {thoughtText ? (
             <div className="relative prose prose-invert prose-xs max-w-none text-[#999]">
