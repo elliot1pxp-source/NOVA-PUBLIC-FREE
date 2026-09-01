@@ -452,7 +452,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     if (status !== "ready" || !stoppedMidGenerationRef.current || settledStoppedRef.current) return;
     settledStoppedRef.current = true;
     let changed = false;
+    let hasAssistantAfterUser = false;
     const next = messages.map((m) => {
+      if (m.role === "assistant") hasAssistantAfterUser = true;
       if (m.role !== "assistant") return m;
       const parts = (m.parts as any[]).map((part) => {
         if (part.type === "data-thought" && part.data?.status === "thinking") {
@@ -477,6 +479,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
       return changed ? { ...m, parts } : m;
     });
+    // If user stopped before any assistant message existed, create an empty
+    // one so the "You stopped the response" hint can render.
+    if (!hasAssistantAfterUser && messages.length > 0 && messages[messages.length - 1]?.role === "user") {
+      const emptyStoppedMsg = {
+        id: `stopped-empty-${Date.now()}`,
+        role: "assistant" as const,
+        parts: [{ type: "data-stopped" as const }],
+      } as any;
+      noAnimateIdsRef.add(emptyStoppedMsg.id);
+      next.push(emptyStoppedMsg);
+      changed = true;
+    }
     if (changed) setMessages(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, messages, setMessages]);
@@ -1365,11 +1379,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
       setBranchGroups((g) => ({
         ...g,
-        [groupId]: {
-          branches: [...baseGroup.branches, { messages: [editedMessage], childBranchIds: [] }],
-          activeIndex: baseGroup.branches.length,
-          parentMessageId: baseGroup.parentMessageId,
-        },
+        [groupId]: baseGroup,
       }));
 
       setMessages([...messages.slice(0, idx), editedMessage]);
@@ -1645,10 +1655,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
 
-          {/* Admin-configurable subtitle (hidden unless enabled + non-empty) */}
-          {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 && (
-            <p className="max-w-md text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4">
+          {/* Admin-configurable subtitle with invisible placeholder for layout stability */}
+          {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
+            <p className="max-w-md text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-150 fill-mode-both">
               {welcomeSubtitle}
+            </p>
+          ) : (
+            <p className="max-w-md text-center text-xs sm:text-sm text-transparent px-2 -mt-2 sm:-mt-4 pointer-events-none select-none">
+              &nbsp;
             </p>
           )}
 

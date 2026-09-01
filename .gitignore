@@ -28,6 +28,7 @@ yarn-error.log*
 next-env.d.ts
 
 # other files
+.nova-data/
 agent.txt
 systemprompt.txt
 initial_prompt.txt

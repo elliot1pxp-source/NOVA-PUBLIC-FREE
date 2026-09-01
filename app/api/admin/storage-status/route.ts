@@ -34,13 +34,13 @@ export async function GET(req: Request) {
   }
 
   return Response.json({
-    mode: mode.mode, // "redis-tcp" | "redis-rest" | "memory"
+    mode: mode.mode, // "redis-tcp" | "redis-rest" | "memory" | "local"
     configured: mode.configured,
     writable,
     degraded,
     probeError,
-    // When writable is false but the host is "production", data will NOT
-    // persist — the client should surface a red warning.
-    persisting: writable && !degraded,
+    // Local mode persists to disk (file-based), so it IS persisting.
+    // Only "memory" mode (no store configured, no local=true) is non-persisting.
+    persisting: mode.mode === "local" || (writable && !degraded),
   });
 }

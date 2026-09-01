@@ -193,7 +193,7 @@ export function SettingsDialog({
               <div className="flex items-center justify-between">
                 <div>
                   <span className={sz("text-[10px]", "sm:text-xs") + " font-semibold text-white"}>Temperature</span>
-                  <p className={sz("text-[9px]", "sm:text-[11px]") + " text-[#8c8f9c]"}>Controls randomness and creative variability</p>
+                  <p className={sz("text-[9px]", "sm:text-[11px]") + " text-[#8c8f9c]"}>Controls randomness and creative variability. Lower = Good for Complex tasks, more focused. Higher = More creative, varied, and unpredictable responses.</p>
                 </div>
                 <span className={sz("text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg", "sm:text-xs sm:px-3") + " bg-white/10 text-white border border-white/10"}>
                   {currentParams.temperature.toFixed(2)}

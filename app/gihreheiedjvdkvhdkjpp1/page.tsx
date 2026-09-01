@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff, Zap } from "lucide-react";
+import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff, Zap, Database } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PRIMARY_MODELS, FALLBACK_MODELS, DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
 import {
@@ -1701,25 +1701,40 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Storage status banner — loud warning when data is NOT persisting. */}
-      {storageStatus && !storageStatus.persisting && (
-        <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-rose-500/15 border-b border-rose-500/30">
-          <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-rose-300">
-            <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-            <div>
-              <span className="font-semibold text-rose-200">⚠ Storage is not persisting.</span>{" "}
-              {storageStatus.mode === "memory"
-                ? "No persistent store is configured (missing REDIS_URL / UPSTASH_REDIS_REST_URL). Admin edits, paid codes, and history are kept in memory only and will be lost on restart or across instances."
-                : storageStatus.degraded
-                ? "The configured store is unreachable/degraded, so writes are falling back to in-memory only. Check connectivity and credentials."
-                : storageStatus.probeError
-                ? `Storage roundtrip failed: ${storageStatus.probeError}`
-                : "The storage roundtrip did not return the written value."}
-              {" "}
-              <span className="text-rose-400/80">Set the correct database env var in your host's environment settings.</span>
+      {/* Storage status banner — info for local mode, loud warning when data is NOT persisting. */}
+      {storageStatus && (
+        <>
+          {storageStatus.mode === "local" && (
+            <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-blue-500/15 border-b border-blue-500/30">
+              <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-blue-300">
+                <Database className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-blue-200">LOCAL MODE</span>{" "}
+                  Running with local file-based storage. Data persists to .nova-data/ and survives server restarts.
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
+          )}
+          {!storageStatus.persisting && storageStatus.mode !== "local" && (
+            <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-rose-500/15 border-b border-rose-500/30">
+              <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-rose-300">
+                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
+                <div>
+                  <span className="font-semibold text-rose-200">⚠ Storage is not persisting.</span>{" "}
+                  {storageStatus.mode === "memory"
+                    ? "No persistent store is configured (missing REDIS_URL / UPSTASH_REDIS_REST_URL). Admin edits, paid codes, and history are kept in memory only and will be lost on restart or across instances."
+                    : storageStatus.degraded
+                    ? "The configured store is unreachable/degraded, so writes are falling back to in-memory only. Check connectivity and credentials."
+                    : storageStatus.probeError
+                    ? `Storage roundtrip failed: ${storageStatus.probeError}`
+                    : "The storage roundtrip did not return the written value."}
+                  {" "}
+                  <span className="text-rose-400/80">Set the correct database env var in your host's environment settings.</span>
+                </div>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       <div className="max-w-6xl mx-auto px-4 py-6 space-y-8">

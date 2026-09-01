@@ -11,10 +11,115 @@
  * SECONDARY: @vercel/kv / Upstash REST (KV_REST_API_URL+TOKEN or
  * UPSTASH_REDIS_REST_URL+TOKEN) is still supported for legacy Vercel KV setups.
  *
+ * LOCAL MODE: when `local=true` is set in the environment, NO external database
+ * is used. Data persists to a local JSON file so it survives server restarts.
+ * Perfect for home projects, local development, or when you don't want to
+ * depend on any cloud service.
+ *
  * FALLBACK: an in-memory store (per serverless instance) is used in local dev
  * and when no Redis is configured, or when a store is unreachable (degraded
  * mode). It does NOT persist across instances.
  */
+
+import { promises as fs } from "fs";
+import path from "path";
+import os from "os";
+
+// --- LOCAL MODE ---
+// When `local=true` is set, skip ALL external databases (Redis, Upstash, etc.)
+// and use file-backed in-memory storage. This is a home-project mode.
+const isLocalMode = process.env.local === "true" || process.env.LOCAL === "true";
+
+// File-based persistence for local mode — data survives server restarts
+// Store in user's home directory to avoid being cleared by build tools
+const LOCAL_DATA_DIR = path.join(os.homedir(), ".nova-data");
+const LOCAL_DATA_FILE = path.join(LOCAL_DATA_DIR, "local-storage.json");
+
+// Debounced write timer so rapid mutations coalesce into one fs write
+let localWriteTimer: ReturnType<typeof setTimeout> | null = null;
+let localWritePending = false;
+
+async function ensureLocalDataDir(): Promise<void> {
+  try {
+    await fs.mkdir(LOCAL_DATA_DIR, { recursive: true });
+  } catch {
+    // Directory already exists or cannot be created — fall back to pure memory
+  }
+}
+
+async function loadLocalData(): Promise<Record<string, string>> {
+  try {
+    await ensureLocalDataDir();
+    const raw = await fs.readFile(LOCAL_DATA_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object") {
+      return parsed as Record<string, string>;
+    }
+  } catch {
+    // File missing or corrupt — start fresh (first run or corrupted file)
+  }
+  return {};
+}
+
+async function flushLocalData(data: Record<string, string>): Promise<void> {
+  try {
+    await ensureLocalDataDir();
+    // Write atomically: write to temp file, then rename to avoid partial reads
+    const tmpFile = `${LOCAL_DATA_FILE}.tmp`;
+    await fs.writeFile(tmpFile, JSON.stringify(data), "utf-8");
+    await fs.rename(tmpFile, LOCAL_DATA_FILE);
+  } catch {
+    // File system error (read-only, disk full, etc.) — keep running with memory only
+  }
+}
+
+function scheduleLocalFlush(): void {
+  if (localWriteTimer) {
+    clearTimeout(localWriteTimer);
+  }
+  localWritePending = true;
+  localWriteTimer = setTimeout(() => {
+    localWriteTimer = null;
+    if (localWritePending) {
+      localWritePending = false;
+      void flushLocalData(memoryStore);
+    }
+  }, 200);
+}
+
+// Local mode: flush pending writes on graceful shutdown so a SIGTERM/SIGINT
+// or PM2 stop doesn't lose the last mutations sitting in the debounce timer.
+function registerGracefulShutdown(): void {
+  if (!isLocalMode) return;
+  let shutdownInProgress = false;
+  const onSignal = (signal: string) => {
+    if (shutdownInProgress) return;
+    shutdownInProgress = true;
+    console.log(`[storage] received ${signal} — flushing local data to disk...`);
+    if (localWriteTimer) {
+      clearTimeout(localWriteTimer);
+      localWriteTimer = null;
+    }
+    if (localWritePending) {
+      localWritePending = false;
+      void flushLocalData(memoryStore).then(() => {
+        console.log("[storage] local data flushed successfully.");
+      });
+    }
+  };
+  try { process.on("SIGTERM", () => onSignal("SIGTERM")); } catch {}
+  try { process.on("SIGINT", () => onSignal("SIGINT")); } catch {}
+}
+registerGracefulShutdown();
+
+// Local mode: load data from disk on startup
+let localDataLoaded = false;
+async function ensureLocalDataLoaded(): Promise<void> {
+  if (localDataLoaded || !isLocalMode) return;
+  localDataLoaded = true;
+  const data = await loadLocalData();
+  Object.assign(memoryStore, data);
+}
 
 // --- TCP Redis (ioredis) client, lazily created from REDIS_URL ---
 let redisClient: any = null;
@@ -38,6 +143,8 @@ function isCloudflareWorkers(): boolean {
 }
 
 function getRedisConfig() {
+  // Local mode: skip ALL external databases
+  if (isLocalMode) return null;
   // TCP Redis is unavailable on Cloudflare Workers (no TCP sockets) — see
   // isCloudflareWorkers(). Skipping it makes readData/writeData fall through to
   // the in-memory store instantly instead of hanging forever on a dead connect.
@@ -49,17 +156,24 @@ function getRedisConfig() {
   return null;
 }
 
-// --- Upstash / Vercel KV (REST) config, kept for backwards compatibility ---
+// --- Upstash / Vercel KV (REST) config ---
+// IMPORTANT: No hardcoded fallback. Set KV_REST_API_URL + KV_REST_API_TOKEN
+// (or UPSTASH_REDIS_REST_URL + UPSTASH_REDIS_REST_TOKEN) in your .env file,
+// or use REDIS_URL for TCP Redis. Without env vars, the app falls through
+// to in-memory storage (or local file mode if local=true).
 function getKvConfig() {
+  // Local mode: skip ALL external databases
+  if (isLocalMode) return null;
+
   if (process.env.KV_REST_API_URL && process.env.KV_REST_API_TOKEN) {
     return { url: process.env.KV_REST_API_URL, token: process.env.KV_REST_API_TOKEN };
   }
 
-  // Hardcoded Upstash REST config
-  return {
-    url: "https://unique-troll-202008.upstash.io",
-    token: "gQAAAAAAAxUYAAIgcDFiMzE0NmI0MDhlZGQ0ZWRmOGRjYWZjZDEyZjdhNDc5Nw",
-  };
+  if (process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN) {
+    return { url: process.env.UPSTASH_REDIS_REST_URL, token: process.env.UPSTASH_REDIS_REST_TOKEN };
+  }
+
+  return null;
 }
 
 async function getRedis(): Promise<any> {
@@ -231,10 +345,13 @@ export function getStorageDegradedReason(): string | null {
  * falling back to empty in-memory state) when no persistent store is active.
  */
 export function getStorageMode(): {
-  mode: "redis-tcp" | "redis-rest" | "memory";
+  mode: "redis-tcp" | "redis-rest" | "memory" | "local";
   configured: boolean;
   degraded: boolean;
 } {
+  if (isLocalMode) {
+    return { mode: "local", configured: false, degraded: false };
+  }
   let mode: "redis-tcp" | "redis-rest" | "memory" = "memory";
   if (getRedisConfig()) {
     mode = "redis-tcp";
@@ -260,6 +377,18 @@ export async function readData<T = any>(
   defaultValue: T,
   opts?: { bypassCache?: boolean }
 ): Promise<T> {
+  // Local mode: skip ALL external databases, use in-memory only
+  if (isLocalMode) {
+    // Load from disk on first access after startup
+    await ensureLocalDataLoaded();
+    if (memoryStore[key] === undefined) return defaultValue;
+    try {
+      return JSON.parse(memoryStore[key]) as T;
+    } catch {
+      return defaultValue;
+    }
+  }
+
   // 1) In-process cache (cheap, collapses repeated reads within the TTL).
   //    `bypassCache` forces a fresh read (still refreshes the cache) — used by
   //    the public maintenance endpoint right after an admin toggle so a stale
@@ -340,6 +469,19 @@ export async function readData<T = any>(
 
 export async function writeData<T = any>(key: string, data: T): Promise<void> {
   const serialized = JSON.stringify(data);
+
+  // Local mode: skip ALL external databases, use in-memory only
+  if (isLocalMode) {
+    // Load from disk on first write after startup (edge case: process
+    // started but no read happened before the first write — seed memory
+    // so existing keys aren't overwritten as if new).
+    await ensureLocalDataLoaded();
+    memoryStore[key] = serialized;
+    // Debounced disk flush — coalesce rapid mutations into a single write
+    scheduleLocalFlush();
+    return;
+  }
+
   // Keep the read cache coherent so a read immediately after a write (even in
   // the same request) sees the new value.
   cacheSet(key, serialized);

@@ -340,10 +340,12 @@ export function ChatInput({
         </div>
       </div>
 
-      {/* Footer Disclaimer */}
-      <p className="text-[9px] sm:text-[11px] text-center text-[#6e717c] font-medium tracking-wide">
-        NOVA can make mistakes. Consider checking important information.
-      </p>
+      {/* Footer Disclaimer — hidden on empty/new chat */}
+      {!isEmpty && (
+        <p className="text-[9px] sm:text-[11px] text-center text-[#6e717c] font-medium tracking-wide">
+          NOVA can make mistakes. Consider checking important information.
+        </p>
+      )}
     </div>
   );
 }
