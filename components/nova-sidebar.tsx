@@ -865,7 +865,6 @@ export function NovaSidebar({
               )
             ) : chats.length === 0 ? (
               <div className="px-4 py-12 text-center text-xs text-[#5e616e] flex flex-col items-center gap-2">
-                <Sparkles className="w-5 h-5 text-[#3e414c]" />
                 <span>No conversation history yet</span>
               </div>
             ) : (

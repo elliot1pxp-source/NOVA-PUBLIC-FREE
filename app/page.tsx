@@ -220,6 +220,11 @@ export default function Home() {
   }, []);
 
   const handleNewChat = useCallback(() => {
+    // If already on an empty pending chat, do nothing — prevents users from
+    // flooding the server by clicking "new chat" repeatedly (each click would
+    // otherwise remount ChatView and trigger API calls).
+    if (activeChatId === null) return;
+
     const nextId = generateId();
     pendingChatIdRef.current = nextId;
     setPendingChatId(nextId);
@@ -228,7 +233,7 @@ export default function Home() {
     saveLastChatId(nextId);
     setActiveChatId(null);
     updateChatUrl(null);
-  }, []);
+  }, [activeChatId]);
 
   const handleSelectChat = useCallback((chatId: string) => {
     setActiveChatId(chatId);
