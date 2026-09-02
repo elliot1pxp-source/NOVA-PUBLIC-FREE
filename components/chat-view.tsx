@@ -1657,11 +1657,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
           {/* Admin-configurable subtitle with invisible placeholder for layout stability */}
           {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
-            <p className="max-w-md text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-150 fill-mode-both">
+            <p className="max-w-2xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-150 fill-mode-both">
               {welcomeSubtitle}
             </p>
           ) : (
-            <p className="max-w-md text-center text-xs sm:text-sm text-transparent px-2 -mt-2 sm:-mt-4 pointer-events-none select-none">
+            <p className="max-w-2xl text-center text-xs sm:text-sm text-transparent px-2 -mt-2 sm:-mt-4 pointer-events-none select-none">
               &nbsp;
             </p>
           )}
