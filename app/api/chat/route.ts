@@ -30,8 +30,10 @@ import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit } from "@/lib/free-tier";
-import pdf from "pdf-parse";
-import mammoth from "mammoth";
+import { createRequire } from "module";
+const require = createRequire(import.meta.url);
+const pdf = require("pdf-parse");
+const mammoth = require("mammoth");
 
 
 export const maxDuration = 300;
