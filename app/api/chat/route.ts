@@ -30,10 +30,6 @@ import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit } from "@/lib/free-tier";
-import { createRequire } from "module";
-const require = createRequire(import.meta.url);
-const pdf = require("pdf-parse");
-const mammoth = require("mammoth");
 
 
 export const maxDuration = 300;
@@ -369,6 +365,8 @@ export async function POST(req: Request) {
         const buffer = Buffer.from(base64, "base64");
 
         if (mimeType === "application/pdf") {
+          const pdfModule = await import("pdf-parse");
+          const pdf = pdfModule.default || pdfModule;
           const data = await pdf(buffer);
           return data.text || "";
         }
@@ -377,6 +375,8 @@ export async function POST(req: Request) {
           mimeType ===
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
         ) {
+          const mammothModule = await import("mammoth");
+          const mammoth = mammothModule.default || mammothModule;
           const result = await mammoth.extractRawText({ buffer });
           return result.value || "";
         }
