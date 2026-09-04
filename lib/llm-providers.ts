@@ -340,26 +340,17 @@ export function createProviderClients(
   const reasoningState: ReasoningState = { delta: onReasoningDelta };
   const primaryBaseURL =
     options?.primaryBaseURL ||
-    getServerEnvValue(
-      "MAIN_BASED_URL",
-      "BASE_URL",
-      "BLOCKRUN_BASE_URL",
-      "OPENAI_BASE_URL"
-    ) || "https://api.openai.com/v1";
-  const primaryAuthHeader = getServerEnvValue(
-    "BLOCKRUN_AUTH_HEADER",
-    "OPENAI_AUTH_HEADER",
-    "AUTH_HEADER"
-  );
+    getServerEnvValue("MAIN_BASED_URL");
+  if (!primaryBaseURL) {
+    throw new Error("Missing required env: MAIN_BASED_URL");
+  }
+  const primaryAuthHeader = getServerEnvValue("BLOCKRUN_AUTH_HEADER");
   const customPrimaryHeaders =
     primaryAuthHeader && apiKey
       ? parseAuthHeaderTemplate(primaryAuthHeader, apiKey)
       : undefined;
   // When no real key is configured, strip the Authorization header entirely
-  // instead of letting the SDK send an empty/placeholder bearer. Proxies that
-  // run REQUIRE_API_KEY=false then treat the request as intentionally
-  // anonymous (no "invalid bearer" noise), and a future REQUIRE_API_KEY=true
-  // fails loudly either way.
+  // instead of letting the SDK send an empty/placeholder bearer.
   let primaryFetch: ((input: string | Request | URL, init?: RequestInit) => Promise<Response>) | undefined;
   if (customPrimaryHeaders) {
     primaryFetch = createOpenRouterAwareFetch(
@@ -374,8 +365,6 @@ export function createProviderClients(
       reasoningState
     ) as typeof fetch;
   } else if (onReasoningDelta) {
-    // Real key, no custom auth template, but reasoning tee requested — wrap
-    // without touching the SDK's Authorization header.
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
       fetch,
@@ -387,15 +376,19 @@ export function createProviderClients(
     baseURL: primaryBaseURL,
     headers: customPrimaryHeaders,
     fetch: primaryFetch,
-    // The SDK requires a string here; the custom fetch above strips it from
-    // the wire when there is no real key.
-    apiKey: customPrimaryHeaders ? undefined : apiKey ?? "blockrun",
+    apiKey: customPrimaryHeaders ? undefined : apiKey,
   });
 
   const fallbackBaseURL =
-    options?.fallbackBaseURL || getServerEnvValue("FALLBACK_BASED_URL") || "https://api.openai.com/v1";
+    options?.fallbackBaseURL || getServerEnvValue("FALLBACK_BASED_URL");
   const fallbackApiKey =
     options?.fallbackApiKey || getServerEnvValue("FALLBACK_API_KEY");
+  if (!fallbackBaseURL) {
+    throw new Error("Missing required env: FALLBACK_BASED_URL");
+  }
+  if (!fallbackApiKey) {
+    throw new Error("Missing required env: FALLBACK_API_KEY");
+  }
   // A fallback is meaningful when it differs from the primary in EITHER its
   // base URL OR its API key. The previous check (`fallbackBaseURL !==
   // primaryBaseURL`) silently disabled fail-over whenever both endpoints
@@ -408,7 +401,7 @@ export function createProviderClients(
   const fallback = hasFallback
     ? createOpenAI({
         baseURL: fallbackBaseURL,
-        apiKey: fallbackApiKey ?? "fallback",
+        apiKey: fallbackApiKey,
         ...(onReasoningDelta
           ? { fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch, reasoningState) as typeof fetch }
           : {}),

@@ -30,6 +30,8 @@ import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit } from "@/lib/free-tier";
+import pdf from "pdf-parse";
+import mammoth from "mammoth";
 
 
 export const maxDuration = 300;
@@ -230,10 +232,10 @@ export async function POST(req: Request) {
     // 2. A redeemed paid tier code overrides API keys only (its dedicated
     //    tokens); it never replaces the endpoint/model configuration.
     // 3. Environment variables are the final fallback for anything unset.
-    let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY", "BLOCKRUN_TOKEN", "OPENAI_API_KEY");
+    let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
     let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
     let serperApiKey = getServerEnvValue("SERPER_API_KEY");
-    let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL", "BASE_URL", "BLOCKRUN_BASE_URL", "OPENAI_BASE_URL");
+    let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
     let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
     let useFallbackAsPrimary = false;
     let runtimePrimaryModels: Record<string, string> | undefined;
@@ -358,40 +360,95 @@ export async function POST(req: Request) {
       return Buffer.from(match[1], "base64").toString("utf-8");
     }
 
-    const normalizedMessages = messages.map((message) => ({
-      ...message,
-      parts: message.parts.flatMap((part) => {
-        if (part.type !== "file") {
-          // Drop UI-only progress parts (data-thought / data-search / data-file)
-          // so a prior turn's reasoning / search / file-scan results are never
-          // re-fed to the model as conversation history. Otherwise a model like
-          // tencent/hy3 sees the earlier thinking and suppresses re-reasoning on
-          // follow-up turns, making Deep Think only fire on the first message.
-          if ((part.type as string).startsWith("data-")) return [];
-          return [part];
+    async function extractTextFromDocument(dataUrl: string, mimeType: string): Promise<string> {
+      try {
+        const base64 = dataUrl.split(",")[1];
+        if (!base64) return "";
+        const buffer = Buffer.from(base64, "base64");
+
+        if (mimeType === "application/pdf") {
+          const data = await pdf(buffer);
+          return data.text || "";
         }
 
-        const mimeType = getSupportedAttachmentMimeType({
-          mimeType:
-            (part as { mediaType?: string; mimeType?: string }).mediaType ??
-            (part as { mediaType?: string; mimeType?: string }).mimeType,
-          filename: (part as { filename?: string }).filename,
-        });
-
-        if (mimeType && isTextMimeType(mimeType)) {
-          const textContent = decodeDataUrlToText((part as { url: string }).url);
-          const filename = (part as { filename?: string }).filename || "attachment";
-          return [
-            {
-              type: "text" as const,
-              text: `File: ${filename}\nMime-Type: ${mimeType}\n\n${textContent}`,
-            },
-          ];
+        if (
+          mimeType ===
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        ) {
+          const result = await mammoth.extractRawText({ buffer });
+          return result.value || "";
         }
 
-        return [normalizeAttachmentForModel(part as any) as any];
-      }),
-    }));
+        return "";
+      } catch (error) {
+        console.error(`[chat] text extraction failed for ${mimeType}:`, error);
+        return "";
+      }
+    }
+
+    const normalizedMessages = await Promise.all(
+      messages.map(async (message) => ({
+        ...message,
+        parts: (await Promise.all(
+          message.parts.map(async (part) => {
+            if (part.type !== "file") {
+              // Drop UI-only progress parts (data-thought / data-search / data-file)
+              // so a prior turn's reasoning / search / file-scan results are never
+              // re-fed to the model as conversation history. Otherwise a model like
+              // tencent/hy3 sees the earlier thinking and suppresses re-reasoning on
+              // follow-up turns, making Deep Think only fire on the first message.
+              if ((part.type as string).startsWith("data-")) return [];
+              return [part];
+            }
+
+            const mimeType = getSupportedAttachmentMimeType({
+              mimeType:
+                (part as { mediaType?: string; mimeType?: string }).mediaType ??
+                (part as { mediaType?: string; mimeType?: string }).mimeType,
+              filename: (part as { filename?: string }).filename,
+            });
+
+            if (mimeType && isTextMimeType(mimeType)) {
+              const textContent = decodeDataUrlToText((part as { url: string }).url);
+              const filename = (part as { filename?: string }).filename || "attachment";
+              return [
+                {
+                  type: "text" as const,
+                  text: `File: ${filename}\nMime-Type: ${mimeType}\n\n${textContent}`,
+                },
+              ];
+            }
+
+            // PDF and DOCX: extract text server-side and ignore embedded images.
+            if (
+              mimeType === "application/pdf" ||
+              mimeType ===
+                "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            ) {
+              const filename = (part as { filename?: string }).filename || "attachment";
+              try {
+                const textContent = await extractTextFromDocument(
+                  (part as { url: string }).url,
+                  mimeType
+                );
+                if (textContent) {
+                  return [
+                    {
+                      type: "text" as const,
+                      text: `File: ${filename}\nMime-Type: ${mimeType}\n\n${textContent}`,
+                    },
+                  ];
+                }
+              } catch (error) {
+                console.error(`[chat] text extraction failed for ${filename}:`, error);
+              }
+            }
+
+            return [normalizeAttachmentForModel(part as any) as any];
+          })
+        )).flat(),
+      }))
+    );
 
     // Convert messages once so they can be reused for search query
     // generation, file analysis and the final response.

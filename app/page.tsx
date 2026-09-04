@@ -14,6 +14,8 @@ import {
   saveLastChatId,
   StoredChat,
   ModelSettings,
+  ModelParams,
+  DEFAULT_MODEL_SETTINGS,
   loadModelSettings,
   saveModelSettings,
   reclaimOrphanedBranchSnapshots,
@@ -21,7 +23,7 @@ import {
 } from "@/lib/storage";
 import { refreshPaidTierStatus, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
-import { backupNow, clearBackup, flushBackup, restoreFromServer } from "@/lib/history-backup";
+
 
 type Model = "instant" | "expert" | "coding";
 
@@ -101,27 +103,7 @@ export default function Home() {
     const urlChatId = getChatIdFromUrl();
     const lastChatId = loadLastChatId();
 
-    // WebViews (Telegram's in-app browser, etc.) can evict localStorage. When
-    // the local store is empty, pull the server-side backup so the user does
-    // not see their chats "disappear".
-    if (uniqueChats.length === 0) {
-      void restoreFromServer().then((restored) => {
-        if (!restored || restored.chats.length === 0) return;
-        const restoredChats = dedupeChats(restored.chats.map(toChat));
-        setChats(restoredChats);
-        const restoredLastId = restored.lastChatId ?? loadLastChatId();
-        if (restoredLastId) {
-          saveLastChatId(restoredLastId);
-          if (restoredChats.some((c) => c.id === restoredLastId)) {
-            setActiveChatId(restoredLastId);
-            updateChatUrl(restoredLastId, true);
-          } else {
-            pendingChatIdRef.current = restoredLastId;
-            setPendingChatId(restoredLastId);
-          }
-        }
-      });
-    }
+    
     if (urlChatId && uniqueChats.some((chat) => chat.id === urlChatId)) {
       setActiveChatId(urlChatId);
       saveLastChatId(urlChatId);
@@ -188,12 +170,14 @@ export default function Home() {
   // about to be unloaded (user switches to Telegram, tab gets killed, etc.).
   useEffect(() => {
     if (!hydratedRef.current) return;
-    backupNow();
+    // backupNow() removed - chat history backup disabled
   }, [chats]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const handleHide = () => flushBackup();
+    const handleHide = () => {
+      // flushBackup() removed - chat history backup disabled
+    };
     document.addEventListener("visibilitychange", handleHide);
     window.addEventListener("pagehide", handleHide);
     window.addEventListener("beforeunload", handleHide);
@@ -275,7 +259,7 @@ export default function Home() {
 
   const handleDeleteChat = useCallback((chatId: string) => {
     deleteChat(chatId);
-    clearBackup(chatId);
+    // clearBackup(chatId) removed - chat history backup disabled
     setChats((prev) => prev.filter((chat) => chat.id !== chatId));
     setActiveChatId((current) => {
       if (current === chatId) {
@@ -294,7 +278,7 @@ export default function Home() {
 
   const handleDeleteAllChats = useCallback(() => {
     clearAllChats();
-    clearBackup();
+    // clearBackup() removed - chat history backup disabled
     setChats([]);
     setActiveChatId(null);
     const nextId = generateId();

@@ -17,6 +17,8 @@ export const MAX_TOTAL_ATTACHMENT_SIZE_BYTES = MAX_TOTAL_ATTACHMENT_SIZE_MB * 10
 export const SUPPORTED_ATTACHMENT_MIME_TYPES = new Set([
   "application/json",
   "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
   "image/bmp",
   "image/jpeg",
   "image/png",
@@ -45,6 +47,8 @@ const EXTENSION_TO_MIME_TYPE: Record<string, string> = {
   md: "text/markdown",
   markdown: "text/markdown",
   pdf: "application/pdf",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  doc: "application/msword",
   png: "image/png",
   rtf: "text/rtf",
   text: "text/plain",

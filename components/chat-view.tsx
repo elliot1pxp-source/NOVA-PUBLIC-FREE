@@ -15,7 +15,7 @@ import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
 
-import { backupNow, flushBackup, restoreFromServer } from "@/lib/history-backup";
+
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
 
@@ -263,28 +263,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const initialMessages = useRef(loadMessages(chatId)).current;
 
-  // If this chat has no local history but the server backup does (WebView
-  // evicted localStorage), restore it before the conversation is rendered.
-  useEffect(() => {
-    if (initialMessages.length > 0) return;
-    let cancelled = false;
-    void restoreFromServer().then((restored) => {
-      if (cancelled || !restored) return;
-      const remoteMessages = restored.messages?.[chatId];
-      if (!Array.isArray(remoteMessages) || remoteMessages.length === 0) return;
-      // This request is async: the user may have started (or finished) a real
-      // conversation while it was in flight. Overwriting that with the older
-      // server snapshot would wipe the reply they just received, so only apply
-      // the restore while the chat is still genuinely empty.
-      if (messagesRef.current.length > 0) return;
-      saveMessages(chatId, remoteMessages);
-      setMessages(remoteMessages as never);
-    });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [chatId]);
+  
   // Message ids that should render flat, without the slide/fade entrance
   // animation: history loaded on mount, plus anything swapped into view by
   // editing a message or navigating between its versions. handleEditMessage
@@ -1047,7 +1026,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     saveMessages(chatId, messages as unknown[]);
     // Generation finished — make sure the completed conversation also reaches
     // the server backup (debounced), not only when the page is hidden.
-    backupNow({ messages: { [chatId]: messages as unknown[] } });
+    // backupNow() removed - chat history backup disabled
   }, [messages, chatId, isLoading]);
 
   // Flush the pending save and push the server backup when the page is
@@ -1062,7 +1041,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       if (messagesRef.current.length > 0) {
         saveMessages(chatId, messagesRef.current);
       }
-      flushBackup({ messages: { [chatId]: messagesRef.current } });
+      // flushBackup() removed - chat history backup disabled
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();

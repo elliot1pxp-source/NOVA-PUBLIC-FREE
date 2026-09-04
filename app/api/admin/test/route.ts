@@ -62,9 +62,9 @@ export async function POST(req: Request) {
 
   const globalSettings = await readGlobalSettings();
 
-  let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY", "BLOCKRUN_TOKEN", "OPENAI_API_KEY");
+  let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
   let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
-  let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL", "BASE_URL", "BLOCKRUN_BASE_URL", "OPENAI_BASE_URL");
+  let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
   let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
   let useFallbackAsPrimary = false;
   let runtimePrimaryModels: Record<string, string> | undefined;

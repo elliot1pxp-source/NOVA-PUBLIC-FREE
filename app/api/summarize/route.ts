@@ -63,9 +63,9 @@ export async function POST(req: Request) {
   // Resolve the API key and endpoint mapping the same way the chat route does:
   // Global settings (admin-controlled) are the runtime baseline for everyone;
   // redeemed paid code tokens override API keys only; env vars fill the rest.
-  let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY", "BLOCKRUN_TOKEN", "OPENAI_API_KEY");
+  let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
   let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
-  let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL", "BASE_URL", "BLOCKRUN_BASE_URL", "OPENAI_BASE_URL");
+  let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
   let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
   let useFallbackAsPrimary = false;
   let runtimePrimaryModels: Record<string, string> | undefined;
