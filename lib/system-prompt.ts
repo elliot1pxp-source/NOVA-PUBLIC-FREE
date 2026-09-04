@@ -12,33 +12,22 @@ import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 
-const INITIAL_PROMPT_FILE_CANDIDATES = [
-  path.join(process.cwd(), "initial_prompt.txt"),
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../initial_prompt.txt"),
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../initial_prompt.txt"),
-];
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, '..', '..');
 
-const SYSTEM_PROMPT_FILE_CANDIDATES = [
-  path.join(process.cwd(), "systemprompt.txt"),
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../systemprompt.txt"),
-  path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../systemprompt.txt"),
-];
+const SYSTEM_PROMPT_FILE = path.join(repoRoot, 'systemprompt.txt');
+const INITIAL_PROMPT_FILE = path.join(repoRoot, 'initial_prompt.txt');
 
 /**
  * Reads the bundled systemprompt.txt from disk at module load time.
  * Stored statically so Turbopack doesn't trace dynamic fs access at runtime.
  */
 const SYSTEM_PROMPT_FILE_CONTENT = (() => {
-  for (const filePath of SYSTEM_PROMPT_FILE_CANDIDATES) {
-    try {
-      if (fs.existsSync(filePath)) {
-        return fs.readFileSync(filePath, "utf-8").trim();
-      }
-    } catch {
-      // try next candidate
-    }
+  try {
+    return fs.readFileSync(SYSTEM_PROMPT_FILE, "utf-8").trim();
+  } catch {
+    return "";
   }
-  return "";
 })();
 
 /**
@@ -46,16 +35,11 @@ const SYSTEM_PROMPT_FILE_CONTENT = (() => {
  * Stored statically so Turbopack doesn't trace dynamic fs access at runtime.
  */
 const INITIAL_PROMPT_FILE_CONTENT = (() => {
-  for (const filePath of INITIAL_PROMPT_FILE_CANDIDATES) {
-    try {
-      if (fs.existsSync(filePath)) {
-        return fs.readFileSync(filePath, "utf-8").trim();
-      }
-    } catch {
-      // try next candidate
-    }
+  try {
+    return fs.readFileSync(INITIAL_PROMPT_FILE, "utf-8").trim();
+  } catch {
+    return "";
   }
-  return "";
 })();
 
 /**
