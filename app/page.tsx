@@ -129,7 +129,7 @@ export default function Home() {
       // status) before revealing the full UI to avoid partial state flashes.
       try {
         await refreshPaidTierStatus();
-        await fetchStatus();
+        await fetchStatus("", "", undefined);
       } catch (e) {
         // Ignore: we'll still render but log for diagnostics
         console.warn("Initial status fetch failed:", e);

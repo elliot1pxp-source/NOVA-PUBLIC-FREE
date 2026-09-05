@@ -280,3 +280,6 @@
   animation: cursor-blink 1s infinite;
   filter: blur(1px);
 }
+
+/* Dialog animations removed — no-op placeholder kept for compatibility */
+.nova-slide-in-left { /* intentionally empty */ }

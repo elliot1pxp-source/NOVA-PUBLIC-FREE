@@ -1,10 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { Settings, X, Zap, Shield, AlertTriangle, RotateCcw, Trash2, Check, FolderX, Code2, Maximize2 } from "lucide-react";
+import { Settings, Zap, Shield, AlertTriangle, RotateCcw, Trash2, Check, FolderX, Code2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS } from "@/lib/storage";
-import { useDraggableResizable } from "@/lib/draggable-resizable";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
 type Props = {
@@ -31,34 +30,20 @@ export function SettingsDialog({
   const [showDeleteFilesConfirm, setShowDeleteFilesConfirm] = useState(false);
   const [showResetNotice, setShowResetNotice] = useState(false);
 
-  const { position, size, isDragging, isResizing, handleDragStart, handleResizeStart, elRef } =
-    useDraggableResizable({
-      initialSize: { width: 512, height: 680 },
-      minWidth: 320,
-      minHeight: 480,
-      maxWidth: 900,
-      maxHeight: 860,
-    });
-
-  // On mobile, drag/resize are disabled and the dialog becomes a fixed,
-  // full-screen sheet so it can't be moved or expanded off-screen.
   const isMobile = useIsMobile();
-  const dialogStyle = isMobile
-    ? { position: "fixed" as const, inset: 0, width: "100%", height: "100%", maxHeight: "100%" }
-    : {
-        position: "absolute" as const,
-        left: position.x,
-        top: position.y,
-        width: size.width || "auto",
-        height: size.height || "auto",
-        maxHeight: "90vh",
-      };
 
   if (!isOpen) return null;
 
+  // Centered dialog without drag/resize capability — positioned and sized via
+  // CSS so the dialog can never be dragged or resized off-screen.
+  const dialogClass = isMobile
+    ? "inset-0 w-full h-full max-w-none"
+    : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[512px] max-w-[90vw] max-h-[90vh]";
+
   // When the dialog is shrunk below 560px wide, drop the larger "sm:" sizes so
-  // the internal items and buttons scale down with the dialog.
-  const compact = size.width > 0 && size.width < 560;
+  // the internal items and buttons scale down with the dialog. The dialog width
+  // is fixed via CSS, so compact mode activates on narrow viewports.
+  const compact = isMobile || (typeof window !== "undefined" && window.innerWidth < 600);
   const sz = (small: string, large: string) => (compact ? small : `${small} ${large}`);
 
   const currentParams = settings[activeTab];
@@ -98,23 +83,20 @@ export function SettingsDialog({
       onClick={onClose}
     >
       <div
-        ref={elRef}
         className={cn(
-          "relative flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] text-white border border-white/10",
-          isDragging ? "select-none" : "animate-in zoom-in-95 duration-200"
+          dialogClass,
+          "fixed z-50",
+          "flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] text-white border border-white/10",
+          "animate-in zoom-in-95 duration-200"
         )}
-        style={dialogStyle}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Modal Header */}
         <div
-          onMouseDown={isMobile ? undefined : handleDragStart}
-          onTouchStart={isMobile ? undefined : handleDragStart}
           className={cn(
             "flex items-center justify-between",
             sz("px-4 pt-4 pb-3", "sm:px-6 sm:pt-6 sm:pb-4"),
-            "flex-shrink-0",
-            isMobile ? "" : isDragging ? "cursor-grabbing" : "cursor-grab"
+            "flex-shrink-0"
           )}
         >
           <div className="flex items-center gap-2.5">
@@ -126,14 +108,6 @@ export function SettingsDialog({
               <p className={sz("text-[9px]", "sm:text-xs") + " text-[#8c8f9c]"}>Customize model parameters & manage workspace</p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className={sz("p-1.5", "sm:p-2") + " rounded-full bg-white/5 hover:bg-white/10 text-[#8c8f9c] hover:text-white transition-colors"}
-            aria-label="Close settings"
-          >
-            <X className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4")} />
-          </button>
         </div>
 
         {/* Modal Body */}
@@ -366,21 +340,10 @@ export function SettingsDialog({
             onClick={onClose}
             className={sz("px-5 py-2 rounded-full bg-white text-black hover:bg-white/90 text-xs font-semibold", "sm:px-6 sm:py-2.5") + " transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] active:scale-95"}
           >
-            Done
+            Close
           </button>
         </div>
-        {/* Resize handle (bottom-right corner) — hidden on mobile where the
-            dialog is a fixed full-screen sheet and must not be resizable. */}
-        {!isMobile && (
-          <div
-            onMouseDown={handleResizeStart}
-            onTouchStart={handleResizeStart}
-            className="absolute bottom-0 right-0 z-50 flex h-6 w-6 cursor-se-resize touch-none items-end justify-end"
-            aria-label="Resize dialog"
-          >
-            <Maximize2 className="mr-1 mb-1 h-3.5 w-3.5 text-white/30" />
-          </div>
-        )}
+        {/* Resize handle removed — dialog is no longer resizable/draggable. */}
       </div>
     </div>
   );

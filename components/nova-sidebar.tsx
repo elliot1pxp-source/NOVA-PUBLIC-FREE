@@ -26,9 +26,7 @@ import { SettingsDialog } from "@/components/settings-dialog";
 import { ModelSettings, ChatFile, loadChatFiles, saveChatFiles, deleteChatFile, clearAllChatFiles } from "@/lib/storage";
 import { getSupportedAttachmentMimeType, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_ACCEPT } from "@/lib/attachments";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
-import { useDraggableResizable } from "@/lib/draggable-resizable";
 import { useIsMobile } from "@/lib/use-is-mobile";
-import { Maximize2 } from "lucide-react";
 
 export type Chat = {
   id: string;
@@ -238,30 +236,17 @@ function UploadFilesModal({
   const [uploading, setUploading] = useState(false);
   const [dropdownOpen, setDropdownOpen] = useState(false);
 
-  const { position, size, isDragging, isResizing, handleDragStart, handleResizeStart, elRef } =
-    useDraggableResizable({
-      initialSize: { width: 560, height: 600 },
-      minWidth: 320,
-      minHeight: 400,
-      maxWidth: 900,
-      maxHeight: 860,
-    });
+const isMobile = useIsMobile();
 
-  // On mobile, drag/resize are disabled and the dialog becomes a fixed,
-  // full-screen sheet so it can't be moved or expanded off-screen.
-  const isMobile = useIsMobile();
-  const dialogStyle = isMobile
-    ? { position: "fixed" as const, inset: 0, width: "100%", height: "100%", maxHeight: "100%" }
-    : {
-        position: "absolute" as const,
-        left: position.x,
-        top: position.y,
-        width: size.width || "auto",
-        height: size.height || "auto",
-        maxHeight: "90vh",
-      };
+  // Centered dialog without drag/resize capability — positioned via CSS so
+  // the dialog can never be dragged or resized off-screen.
+  const dialogClass = isMobile
+    ? "inset-0 w-full h-full max-w-none"
+    : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] max-w-[90vw] max-h-[90vh]";
 
-  const compact = size.width > 0 && size.width < 560;
+  // When the dialog is shrunk below 560px wide, drop the larger "sm:" sizes so
+  // the internal items and buttons scale down with the dialog.
+  const compact = isMobile || (typeof window !== "undefined" && window.innerWidth < 600);
   const sz = (small: string, large: string) => (compact ? small : `${small} ${large}`);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -363,21 +348,18 @@ function UploadFilesModal({
       onClick={onClose}
     >
       <div
-        ref={elRef}
         className={cn(
-          "absolute flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 border border-white/10 p-4 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl",
-          isDragging ? "select-none" : "animate-in zoom-in-95 duration-200"
+          dialogClass,
+          "fixed z-50",
+          "flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 border border-white/10 p-4 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl",
+          "animate-in zoom-in-95 duration-200"
         )}
-        style={dialogStyle}
         onClick={(e) => e.stopPropagation()}
       >
         <div
           className={cn(
-            sz("mb-1 text-[10px]", "sm:text-[11px]") + " font-bold uppercase tracking-wider text-[#8c8f9c]",
-            isMobile ? "" : isDragging ? "cursor-grabbing" : "cursor-grab"
+            sz("mb-1 text-[10px]", "sm:text-[11px]") + " font-bold uppercase tracking-wider text-[#8c8f9c]"
           )}
-          onMouseDown={isMobile ? undefined : handleDragStart}
-          onTouchStart={isMobile ? undefined : handleDragStart}
         >
           Upload Files
         </div>
@@ -526,18 +508,7 @@ function UploadFilesModal({
           </button>
         </div>
 
-        {/* Resize handle (bottom-right corner) — hidden on mobile where the
-            dialog is a fixed full-screen sheet and must not be resizable. */}
-        {!isMobile && (
-          <div
-            onMouseDown={handleResizeStart}
-            onTouchStart={handleResizeStart}
-            className="absolute bottom-0 right-0 z-50 flex h-6 w-6 cursor-se-resize touch-none items-end justify-end"
-            aria-label="Resize dialog"
-          >
-            <Maximize2 className="mr-1 mb-1 h-3.5 w-3.5 text-white/30" />
-          </div>
-        )}
+        {/* Resize handle removed — dialog is no longer resizable/draggable. */}
       </div>
     </div>
   );
