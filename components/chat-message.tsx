@@ -11,7 +11,6 @@ import {
   type TouchEvent,
   type WheelEvent,
 } from "react";
-import Image from "next/image";
 import { UIMessage } from "ai";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
@@ -1156,13 +1155,6 @@ function ChatMessageInner({
         isUser ? "flex-row-reverse" : "flex-row"
       )}
     >
-      {/* Avatar — assistant only */}
-      {!isUser && (
-        <div className="flex-shrink-0 mt-0.5 sm:mt-1">
-          <Image src="/nova-logo.png" alt="NOVA" width={24} height={24} className="w-6 h-6 sm:w-[30px] sm:h-[30px] rounded-md sm:rounded-lg" />
-        </div>
-      )}
-
       {/* Content */}
       <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0", isUser ? "items-end max-w-[70%] ml-auto" : "flex-1")}>
         {fileParts.length > 0 && (

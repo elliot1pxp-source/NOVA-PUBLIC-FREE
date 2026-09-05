@@ -2,7 +2,6 @@
 
 import { useRef, useEffect, useState, useCallback, useMemo, type TouchEvent, type WheelEvent } from "react";
 import { useIsMobile } from "@/lib/use-is-mobile";
-import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { Zap, Shield, Code2 } from "lucide-react";
@@ -1628,9 +1627,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       {/* Empty state / Welcome */}
       {isEmpty ? (
         <div className="flex flex-col flex-1 items-center justify-center gap-5 sm:gap-8 px-3 sm:px-4">
-          {/* Logo + title */}
+          {/* Title */}
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
-            <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
 
@@ -1812,9 +1810,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               {showTypingIndicator && <TypingIndicator />}
               {displayError && (
                 <div className="flex gap-2.5 sm:gap-4 w-full max-w-3xl mx-auto py-3 sm:py-4">
-                  <div className="w-6 h-6 sm:w-8 sm:h-8 rounded-full bg-[#1e1e1e] border border-[#2a2a2a] flex items-center justify-center overflow-hidden flex-shrink-0 mt-1">
-                    <Image src="/nova-logo.png" alt="NOVA" width={20} height={20} className="w-[18px] h-[18px] sm:w-[20px] sm:h-[20px]" />
-                  </div>
                   <div className="flex-1 text-xs sm:text-sm leading-relaxed text-[#e87070] bg-[#1e1010] border border-[#3a1a1a] rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3">
                     {displayError}
                   </div>
