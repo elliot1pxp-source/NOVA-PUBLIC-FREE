@@ -1311,7 +1311,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       {isEmpty ? (
         <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10">
           {/* Subtle Ambient Glow Effect */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] bg-red-500/15 rounded-full blur-[120px] pointer-events-none" />
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] bg-red-500/15 rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-700 delay-75 fill-mode-both" />
 
           {/* Logo + title */}
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
