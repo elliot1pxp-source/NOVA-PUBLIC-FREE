@@ -786,6 +786,18 @@ export async function POST(req: Request) {
           finalSystemPrompt += `\n\n---FILE CONTEXT---\n\nBelow are focused summaries of the files the user attached. Each file was read and analysed individually to extract only the information relevant to the user's question:\n\n${fileContext}\n\n---END---`;
         }
 
+        // Sanitize streamed text to avoid leaking the system/initial prompts
+        function sanitizeStreamText(text: string) {
+          let t = filterResponseText(text);
+          try {
+            if (finalSystemPrompt) t = t.replaceAll(finalSystemPrompt, "");
+          } catch {}
+          try {
+            if (INITIAL_CHAT_PROMPT) t = t.replaceAll(INITIAL_CHAT_PROMPT, "");
+          } catch {}
+          return t;
+        }
+
         // --- Final streaming response (with silent provider fail-over) ---
         // DeepThink now uses the chat model's NATIVE reasoning instead of a
         // separate planner sub-call: we request a higher reasoning effort and
@@ -812,7 +824,7 @@ export async function POST(req: Request) {
                   writer.write({
                     type: "data-thought",
                     id: "thought",
-                    data: { status: "thinking", text: filterResponseText(thought.accumulated) },
+                    data: { status: "thinking", text: sanitizeStreamText(thought.accumulated) },
                   });
                 }
               },
@@ -875,7 +887,7 @@ export async function POST(req: Request) {
             maxRetries: MODEL_MAX_RETRIES,
             primaryModels: runtimePrimaryModels,
             fallbackModels: runtimeFallbackModels,
-            onTextDelta: (text) => filterResponseText(text),
+            onTextDelta: (text) => sanitizeStreamText(text),
             onAttemptStart: () => {
               // A failed attempt is retried on the other endpoint — discard
               // any reasoning text it produced before the switchover.
@@ -891,7 +903,7 @@ export async function POST(req: Request) {
                 id: "thought",
                 data: {
                   status: "done",
-                  text: filterResponseText(thought.accumulated),
+                  text: sanitizeStreamText(thought.accumulated),
                   seconds,
                 },
               });
