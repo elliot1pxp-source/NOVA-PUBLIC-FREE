@@ -2,6 +2,7 @@
 
 import { useRef, useEffect, useState, useCallback, useMemo, type TouchEvent, type WheelEvent } from "react";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { Zap, Shield, Code2 } from "lucide-react";
@@ -1627,8 +1628,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       {/* Empty state / Welcome */}
       {isEmpty ? (
         <div className="flex flex-col flex-1 items-center justify-center gap-5 sm:gap-8 px-3 sm:px-4">
-          {/* Title */}
+          {/* Logo + title */}
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
+            <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
 
