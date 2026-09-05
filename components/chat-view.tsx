@@ -5,7 +5,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { Zap, Shield, Code2 } from "lucide-react";
+import { Zap, Shield, Code2, AlertTriangle } from "lucide-react";
 import { ChatInput, PendingAttachment } from "./chat-input";
 import { ChatMessage, TypingIndicator } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
@@ -14,7 +14,6 @@ import { loadMessages, saveMessages, ModelParams, ChatFile, loadChatFiles } from
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
-
 
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
@@ -25,13 +24,6 @@ const MESSAGE_LIMIT = 200;
 const RECENT_MESSAGES_TO_KEEP = 180;
 const SCROLL_BOTTOM_THRESHOLD = 24;
 
-
-
-// Retry policy for transient provider failures ("capacity busy" etc.).
-// The server already retries internally (MODEL_MAX_RETRIES), but if a whole
-// request still fails the client re-sends it up to MAX_RETRY_ATTEMPTS times.
-// After the first RETRY_COOLDOWN_AFTER_ATTEMPT attempts, wait
-// RETRY_COOLDOWN_MS before trying again so a busy provider has time to recover.
 const MAX_RETRY_ATTEMPTS = 10;
 const RETRY_COOLDOWN_AFTER_ATTEMPT = 3;
 const RETRY_COOLDOWN_MS = 3000;
@@ -42,21 +34,14 @@ type Props = {
   modelSettings?: ModelParams;
   onModelChange: (m: Model) => void;
   onFirstMessage: (title: string) => void;
-  /** Whether this chat is the one currently displayed. Inactive chats stay
-   *  mounted (hidden) so their assistant generations keep running in the
-   *  background; this flag lets the view restore scroll position when it
-   *  becomes visible again. */
   isActive?: boolean;
-  /** Whether the sidebar (history) is open — hides the floating model selector
-   *  so it does not visually conflict with the open sidebar, matching the
-   *  sidebar opener's behavior. */
   sidebarOpen?: boolean;
 };
 
 const MODEL_TABS: { id: Model; label: string; icon: React.ReactNode }[] = [
-  { id: "instant", label: "Instant", icon: <Zap className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> },
-  { id: "expert", label: "Expert", icon: <Shield className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> },
-  { id: "coding", label: "Coding", icon: <Code2 className="w-3 h-3 sm:w-3.5 sm:h-3.5" /> },
+  { id: "instant", label: "Instant", icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: "expert", label: "Expert", icon: <Shield className="w-3.5 h-3.5" /> },
+  { id: "coding", label: "Coding", icon: <Code2 className="w-3.5 h-3.5" /> },
 ];
 
 function generateAttachmentId() {
@@ -115,12 +100,6 @@ function getCurrentResponseProgressStatus(
   return undefined;
 }
 
-// A preprocessing phase (search / DeepThink / file scan) only needs to
-// suppress the generic typing dots while it's ACTIVELY showing its own
-// indicator. `status === undefined` means that phase never started for this
-// turn (e.g. web search was enabled but the model chose not to call the
-// tool) — that must NOT be treated the same as "still in progress", or the
-// dots never get permission to show at all.
 function isPreprocessingActive(status: string | undefined) {
   return status !== undefined && status !== "done" && status !== "error";
 }
@@ -136,28 +115,8 @@ function createConversationSummary(text: string) {
   };
 }
 
-// --- Edit-message version branching -----------------------------------
-// When a user edits a message, we keep the original (and every prior edit)
-// around as a "branch" instead of discarding it, so the message can show a
-// "< 2 / 3 >" switcher like ChatGPT/Claude's own edit UI.
-//
-// Branch model (tree structure):
-//   Each message that has been edited/regenerated gets its own BranchGroup,
-//   keyed by that message's ID. A BranchGroup contains branches that start
-//   from that specific message:
-//     - For a USER message edit: branches = [edited user msg, assistant reply, ...downstream]
-//     - For an ASSISTANT message regenerate: branches = [regenerated assistant msg, ...downstream]
-//
-//   The conversation is a tree. Each branch knows its parent message ID.
-//   When rendering, we follow the active branch from the root down,
-//   switching at each branch point to the active version.
-//
-//   BranchGroup structure:
-//     { branches: MessageBranch[], activeIndex: number, parentMessageId: string | null }
-//   MessageBranch structure:
-//     { messages: UIMessage[], childBranchIds: string[] }  // childBranchIds maps child message index -> branch group id
-  type MessageBranch = { messages: UIMessage[]; childBranchIds: string[] };
-  type BranchGroup = { branches: MessageBranch[]; activeIndex: number; parentMessageId: string | null };
+type MessageBranch = { messages: UIMessage[]; childBranchIds: string[] };
+type BranchGroup = { branches: MessageBranch[]; activeIndex: number; parentMessageId: string | null };
 
 function branchStorageKey(chatId: string) {
   return `nova-edit-branches:${chatId}`;
@@ -169,7 +128,6 @@ function loadBranchGroups(chatId: string): Record<string, BranchGroup> {
     const raw = window.localStorage.getItem(branchStorageKey(chatId));
     if (!raw) return {};
     const parsed = JSON.parse(raw) as Record<string, BranchGroup>;
-    // Migration: ensure childBranchIds exists on all branches
     for (const group of Object.values(parsed)) {
       for (const branch of group.branches) {
         if (!branch.childBranchIds) {
@@ -183,13 +141,7 @@ function loadBranchGroups(chatId: string): Record<string, BranchGroup> {
   }
 }
 
-// Only groups that actually have MORE THAN ONE version are worth persisting:
-// a single-version group renders no "< n/m >" switcher, so it is pure storage
-// overhead. Filtering them out keeps this blob proportional to the number of
-// edits/regenerations rather than to the length of the conversation.
-function prunableBranchGroups(
-  groups: Record<string, BranchGroup>
-): Record<string, BranchGroup> {
+function prunableBranchGroups(groups: Record<string, BranchGroup>): Record<string, BranchGroup> {
   const out: Record<string, BranchGroup> = {};
   for (const [groupId, group] of Object.entries(groups)) {
     if (group?.branches?.length > 1) out[groupId] = group;
@@ -207,13 +159,10 @@ function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
     }
     window.localStorage.setItem(branchStorageKey(chatId), JSON.stringify(persistable));
   } catch {
-    // Storage unavailable or quota exhausted. Version snapshots are the
-    // LOWEST-priority data we hold, so drop this blob entirely rather than
-    // let it compete with the actual conversation for space.
     try {
       window.localStorage.removeItem(branchStorageKey(chatId));
     } catch {
-      // nothing more we can do
+      // ignore
     }
   }
 }
@@ -237,7 +186,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [webSearch, setWebSearch] = useState(false);
   const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false });
 
-  // Per-model default thinking effort (used when DeepThink is on)
   const thinkEffort = modelSettings?.thinkEffort ?? "low";
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
@@ -250,34 +198,17 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     blockedUntil?: string;
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
-  // Admin-configurable subtitle under "Start chatting with NOVA".
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
-  // Admin-configurable: whether the reasoning/thinking context block is shown.
   const [showThinkingContext, setShowThinkingContext] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
-  // When regenerating an assistant message, track which one is being regenerated
-  // so that when the new response arrives, we can create a branch with the old
-  // response as version 1 and the new one as version 2.
   const regeneratingAssistantIdRef = useRef<string | null>(null);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
-
-  
-  // Message ids that should render flat, without the slide/fade entrance
-  // animation: history loaded on mount, plus anything swapped into view by
-  // editing a message or navigating between its versions. handleEditMessage
-  // and handleBranchNav both add their ids here before calling setMessages,
-  // so only a genuinely new send or freshly streamed reply is missing from
-  // this set and gets the "new message" animation.
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
 
   const initialBranchGroups = useRef(loadBranchGroups(chatId)).current;
   const [branchGroups, setBranchGroups] = useState<Record<string, BranchGroup>>(initialBranchGroups);
-  // Maps a message id -> the branch group id that governs versions of this message.
-  // For a user message that was edited, this maps the original user message id -> its branch group.
-  // For an assistant message that was regenerated, this maps the assistant message id -> its branch group.
-  // Also maps version ids (e.g., "msgId::v2") to their branch group.
   const branchGroupForMessageRef = useRef<Record<string, string>>(
     (() => {
       const map: Record<string, string> = {};
@@ -299,17 +230,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     attachmentsRef.current = attachments;
   }, [attachments]);
 
-  // Expert mode requires DeepThink, so the toggle is locked on. The effect
-  // keeps DeepThink in sync with the model: on for "expert", unchanged for
-  // other models. The chat input disables the toggle while Expert is active.
   useEffect(() => {
     setDeepThink((current) => (model === "expert" ? true : current));
   }, [model]);
 
-  // Object URLs created for locally-picked files (see handleAddFiles) must be
-  // revoked or they leak memory for the lifetime of the tab. Attachments are
-  // revoked individually on removal/submit; this is the safety net for
-  // whatever is still pending if the chat view unmounts (e.g. switching chats).
   useEffect(() => {
     return () => {
       for (const attachment of attachmentsRef.current) {
@@ -318,8 +242,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     };
   }, []);
 
-  // Web search cannot run together with file attachments — force it off
-  // whenever files are attached.
   useEffect(() => {
     if (attachments.length > 0 && webSearch) {
       setWebSearch(false);
@@ -339,7 +261,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           }
         }
       } catch {
-        // fall back to the default message
+        // fall back
       }
       throw new Error(message);
     }
@@ -374,12 +296,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [model, deepThink, webSearch, modelSettings, chatId]);
 
   const clientId = getPaidTierClientId();
-  // Gate paid-tier detection behind a mount flag: getPaidTierData() and
-  // getServerMode() read localStorage, which is unavailable during SSR.
-  // Without this the server render ("Free Tier"/no-paid) diverges from the
-  // client's first render and React throws a hydration mismatch. Both the
-  // server and first client render evaluate the SSR-safe default; after
-  // mount the real value is computed.
   const [chatMounted, setChatMounted] = useState(false);
   useEffect(() => setChatMounted(true), []);
   const hasPaidAccess = chatMounted && (() => {
@@ -391,8 +307,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       new Date(paidData!.expiresAt) > new Date()
     );
   })();
-  // Always-current mirror of hasPaidAccess so async free-tier fetch callbacks
-  // can refuse to apply results once the user is known to be paid.
   const hasPaidAccessRef = useRef(hasPaidAccess);
   hasPaidAccessRef.current = hasPaidAccess;
 
@@ -410,22 +324,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     id: chatId,
     messages: initialMessages as never,
     transport,
-    // The SDK pushes a fresh `messages` array on every stream tick.
-    // Reduced throttle so streaming tail animations receive chars per-chunk.
     throttle: 30,
   });
 
-  // Keep a live ref of the latest messages for the unload/hide flush handler.
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
 
-  // When the user manually stops a reply, any in-flight progress part
-  // (thinking / searching / file-scan) never received a terminal status, so
-  // settle it to "error" once so the UI doesn't spin forever. We also stamp a
-  // `data-stopped` marker on that exact assistant message: it is a normal
-  // message part, so it persists across refresh and through branch switching.
-  // The red hint renders only on the message carrying this marker.
   const settledStoppedRef = useRef(false);
   useEffect(() => {
     if (status !== "ready" || !stoppedMidGenerationRef.current || settledStoppedRef.current) return;
@@ -450,7 +355,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         }
         return part;
       });
-      // Only the last assistant message could have been the one we stopped.
       const isLastAssistant = m.id === lastAssistantIdForStopRef.current;
       if (isLastAssistant && !m.parts.some((p: any) => p.type === "data-stopped")) {
         changed = true;
@@ -458,8 +362,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
       return changed ? { ...m, parts } : m;
     });
-    // If user stopped before any assistant message existed, create an empty
-    // one so the "You stopped the response" hint can render.
     if (!hasAssistantAfterUser && messages.length > 0 && messages[messages.length - 1]?.role === "user") {
       const emptyStoppedMsg = {
         id: `stopped-empty-${Date.now()}`,
@@ -471,44 +373,23 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       changed = true;
     }
     if (changed) setMessages(next);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, messages, setMessages]);
 
-  // Retry controller refs and helpers
-  // `lastOutgoingRef` describes the CURRENT in-flight request. The retry
-  // watchdog only auto-retries requests that were issued for a user message
-  // that was just EDITED (`retryable: true` + the edited version id). Every
-  // request carries its own eligibility, so a stale flag can never leak from
-  // one request into the next (e.g. a plain assistant regeneration never
-  // inherits retry behavior from an earlier edit).
   type OutgoingRequest = {
     type: "send" | "regenerate";
     payload: any;
     retryable: boolean;
     editedMessageId?: string;
-    // For edit flow: use sendMessage (re-send last user message)
-    // For regenerate flow: use regenerate with assistant messageId
     retryFn: "sendMessage" | "regenerate";
   };
   const lastOutgoingRef = useRef<null | OutgoingRequest>(null);
   const retryAttemptRef = useRef(0);
   const streamTimerRef = useRef<NodeJS.Timeout | null>(null);
-  // Backdrop for the watchdog's retry cooldown timer. It is a SEPARATE timer
-  // from streamTimerRef and must also be cancellable, or a Stop/delete during
-  // the cooldown window would still re-send the message.
   const cooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
   const firstTokenReceivedRef = useRef(false);
   const lastAssistantActivityKeyRef = useRef<string | null>(null);
-  // Set when the user presses Stop. A manual stop means the last reply is
-  // unfinished BY DEFINITION, so the red "You stopped the response" hint is
-  // shown. Cleared whenever a new request (send, edit, regenerate) starts.
   const stoppedMidGenerationRef = useRef(false);
-  // The id of the assistant message the user actually stopped, so the
-  // `data-stopped` marker is stamped on the right message (and the hint never
-  // leaks onto a finished branch sibling or a different message).
   const lastAssistantIdForStopRef = useRef<string | null>(null);
-  // While true, transient errors are hidden from the UI because a retry is
-  // already scheduled. Only the final failed attempt surfaces its error.
   const suppressingErrorRef = useRef(false);
 
   const clearStreamTimer = useCallback(() => {
@@ -516,8 +397,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       clearTimeout(streamTimerRef.current);
       streamTimerRef.current = null;
     }
-    // Also cancel any pending retry cooldown — it is a separate timer and a
-    // Stop/delete must prevent the resend it would otherwise trigger.
     if (cooldownTimerRef.current) {
       clearTimeout(cooldownTimerRef.current);
       cooldownTimerRef.current = null;
@@ -533,11 +412,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         return -1;
       })();
       if (lastUserIndex === -1) return current;
-      // Only discard assistant messages that are genuinely EMPTY. The watchdog
-      // races with the stream: text can land between the timer firing and this
-      // callback running, and unconditionally truncating here destroyed fully
-      // received replies (leaving the chat as user-message-only). Anything that
-      // already carries text is a real answer and must be kept.
       const tail = current.slice(lastUserIndex + 1);
       const hasRealContent = tail.some(
         (message) =>
@@ -558,16 +432,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     clearStreamTimer();
   }, [clearStreamTimer]);
 
-  // Monitor messages to detect first assistant activity arrival. This includes
-  // search progress or other non-text assistant updates to avoid duplicate retries.
   useEffect(() => {
     const lastAssistantMessage = [...messages].reverse().find((message) => message.role === "assistant");
     if (!lastAssistantMessage) return;
 
-    // Cheap O(1) activity fingerprint: message id + part count + total text
-    // length + the tail of the last text part. The previous implementation
-    // JSON.stringify'd every part on every chunk — with a long streaming
-    // message that is O(n) work ~5x/sec and contributes to UI freezes.
     const lastTextPart = [...lastAssistantMessage.parts]
       .reverse()
       .find((part): part is { type: "text"; text: string } => part.type === "text");
@@ -585,78 +453,46 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const startAttempt = useCallback(async (attemptTimeout: number) => {
     const attempt = ++retryAttemptRef.current;
-    console.info(`NOVA: starting stream attempt ${attempt}/${MAX_RETRY_ATTEMPTS}`);
-
-    // schedule timeout to detect lack of tokens
     clearStreamTimer();
     firstTokenReceivedRef.current = false;
     streamTimerRef.current = setTimeout(() => {
       if (firstTokenReceivedRef.current) return;
-      console.info(`NOVA: stream attempt ${attempt} timed out after ${attemptTimeout}ms - aborting and retrying`);
       try {
         stop();
       } catch (e) {
         // ignore
       }
       cleanupPartialAssistantMessages();
-      // Only auto-retry requests that were issued for a user message that was
-      // just EDITED. The edited version id is brand-new (the server has never
-      // seen it), so re-issuing the exact same request is safe and idempotent.
-      // Plain new sends and plain regenerations are never retryable, so the
-      // retry never touches a user message the user didn't edit.
       const outgoing = lastOutgoingRef.current;
       const retryEligible = !!outgoing && outgoing.retryable && !!outgoing.editedMessageId;
       if (retryAttemptRef.current < MAX_RETRY_ATTEMPTS && outgoing && retryEligible) {
         suppressingErrorRef.current = true;
-        // After the first few attempts, give the provider a breather before
-        // the next try so a busy server has time to recover.
         const cooldown =
           retryAttemptRef.current >= RETRY_COOLDOWN_AFTER_ATTEMPT
             ? RETRY_COOLDOWN_MS
             : 50;
-        // Next attempts use 10s
         const nextTimeout = 10000;
         const retryFn = outgoing.retryFn;
         cooldownTimerRef.current = setTimeout(() => {
           cooldownTimerRef.current = null;
-          // Bail out if the user stopped or the chat was deleted while waiting.
-          // handleStop sets lastOutgoingRef to null and retryAttemptRef to 0,
-          // so either condition means this retry must not fire.
           if (retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) return;
           if (lastOutgoingRef.current === null) return;
-          // Dismiss any error banner left over from the failed attempt before
-          // re-sending, so transient failures never flash at the user.
           clearError();
           if (retryFn === "sendMessage") {
-            // Edit flow: re-send the last user message (the edited version,
-            // guaranteed to be last after cleanup) — no duplicate is appended.
             sendMessage();
           } else {
-            // Assistant regeneration flow: regenerate the LAST message.
-            // NEVER pass a messageId here — after a failed attempt the SDK
-            // may have truncated the original assistant message, so targeting
-            // it by id would throw "message not found". After cleanup the
-            // last message is the user message the reply belongs to, and
-            // regenerate() (no args) targets exactly that.
             regenerate();
           }
           startAttempt(nextTimeout);
         }, cooldown);
       } else {
         suppressingErrorRef.current = false;
-        if (!retryEligible && retryAttemptRef.current <= 1) {
-          console.info("NOVA: no auto-retry for this request (only edited user messages are retried)");
-        } else {
-          console.warn("NOVA: all retry attempts exhausted or no outgoing payload saved");
-        }
         clearStreamTimer();
       }
     }, attemptTimeout);
   }, [cleanupPartialAssistantMessages, clearStreamTimer, sendMessage, stop, clearError, regenerate]);
 
   const startSendWithRetry = useCallback((payload: any) => {
-    // Plain sends are never auto-retried — the message the user just typed is
-    // theirs, not an edited version, so a silent re-send could duplicate it.
     lastOutgoingRef.current = { type: "send", payload, retryable: false, retryFn: "sendMessage" };
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
@@ -670,17 +506,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const startRegenerateWithRetry = useCallback(
     (payload: any, options?: { retryable?: boolean; editedMessageId?: string }) => {
       const retryable = options?.retryable ?? false;
-      // Only the edited-user-message flow (handleEditMessage) passes
-      // retryable: true. Plain regenerations never auto-retry: the provider
-      // truncates the history to the regenerated message, and re-issuing the
-      // request after the state is already truncated would slice away the old
-      // response entirely.
       lastOutgoingRef.current = {
         type: "regenerate",
         payload,
         retryable,
         editedMessageId: retryable ? options?.editedMessageId : undefined,
-        retryFn: retryable ? "sendMessage" : "regenerate", // edit flow uses sendMessage, plain regenerate uses regenerate
+        retryFn: retryable ? "sendMessage" : "regenerate",
       };
       retryAttemptRef.current = 0;
       suppressingErrorRef.current = false;
@@ -690,25 +521,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       lastAssistantIdForStopRef.current = null;
       regenerate(payload);
       if (retryable) {
-        // start watcher for initial 5s
         startAttempt(5000);
       }
     },
     [regenerate, startAttempt]
   );
 
-  // A manual Stop click must fully cancel the retry system, not just abort
-  // the in-flight fetch. Otherwise the watchdog timer scheduled by
-  // startAttempt() is still armed, sees no token arrive, and auto-resends
-  // the message a few seconds after the user stopped it.
   const handleStop = useCallback(() => {
     clearStreamTimer();
     lastOutgoingRef.current = null;
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
     stoppedMidGenerationRef.current = true;
-    // Record which assistant message is being stopped so the settle effect
-    // stamps the marker on the right one.
     const lastAssistant = [...messagesRef.current]
       .reverse()
       .find((m) => m.role === "assistant");
@@ -734,15 +558,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           setShowFreeTierUsage(true);
         }
       } catch {
-        // ignore fetch failures; free tier monitor is optional
+        // ignore
       }
     };
 
     void loadFreeTier();
   }, [clientId, chatId, hasPaidAccess, messages.length]);
 
-  // Fetch welcome settings and thinking context toggle — uses ETag-style
-  // /api/status endpoint: sends cached version, gets 304 if unchanged.
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
@@ -754,7 +576,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
         setShowThinkingContext(Boolean(welcome.showThinkingContext));
       } catch {
-        // Welcome subtitle is cosmetic; ignore failures.
+        // ignore
       }
     };
     void load();
@@ -771,19 +593,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return "An error occurred while processing your request.";
   }, [error]);
 
-  // While a retry is scheduled, transient errors are dismissed immediately so
-  // the user never sees "Failed after 3 attempts..." mid-recovery. Only the
-  // final exhausted attempt keeps its error banner.
   useEffect(() => {
     if (!error || !suppressingErrorRef.current) return;
     clearError();
   }, [error, clearError]);
 
-  // If the provider fails fast (before the watchdog timeout fires), suppress
-  // the banner as long as a retry is still possible. The watchdog timer will
-  // then abort + re-request. Only requests that are retry-eligible (an edited
-  // user message is in flight) get this treatment — everything else surfaces
-  // its error immediately.
   useEffect(() => {
     if (status !== "error") return;
     if (
@@ -798,11 +612,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const isLoading = status === "submitted" || status === "streaming";
 
-  // Compute visible messages. The `messages` array from useChat IS the active
-  // path (kept in sync by handleEditMessage / handleRegenerate /
-  // handleBranchNav / onFinish), so no branch substitution is needed here —
-  // substituting by activeIndex would corrupt restored snapshots. We only
-  // hide system messages and progress-only assistant messages.
   const computeVisibleMessages = useCallback((): UIMessage[] => {
     const result: UIMessage[] = [];
     for (let i = 0; i < messages.length; i++) {
@@ -818,8 +627,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [messages]);
 
   const visibleMessages = computeVisibleMessages();
-  
-  // Deduplicate by id — regeneration/branch swaps can momentarily produce duplicates
   const dedupedVisibleMessages = visibleMessages.filter(
     (m, i, arr) => arr.findIndex((x) => x.id === m.id) === i
   );
@@ -840,15 +647,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     !deepThinkActive &&
     !filesActive;
 
-// The red "You stopped the response" hint follows the `data-stopped` marker
-  // stamped onto the message itself when the user stops a generation. Because
-  // it is a normal message part, it survives a page refresh and only ever
-  // shows under the exact reply that was stopped — never on a finished branch
-  // sibling. The Continue flow has been removed.
-  const streamFailed = status === "error";
-  // The hint now follows the `data-stopped` marker stamped on the message
-  // itself, so it survives a page refresh and only ever shows under the exact
-  // reply the user stopped — never on a finished branch sibling.
   const lastAssistantStopped =
     lastVisibleMessage?.role === "assistant" &&
     (lastVisibleMessage.parts as any[]).some((p) => p.type === "data-stopped");
@@ -870,8 +668,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const scrolledUp = container.scrollTop < lastMessageScrollTopRef.current - 1;
       lastMessageScrollTopRef.current = container.scrollTop;
 
-      // Keep a deliberate upward scroll paused even if another stream chunk
-      // arrives before the browser finishes dispatching scroll events.
       if (scrolledUp) {
         shouldFollowMessagesRef.current = false;
         return;
@@ -885,7 +681,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, []);
 
   const handleMessagesWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
-    // A wheel event from a code pane belongs to that pane's independent follow state.
     if (event.target instanceof Element && event.target.closest("[data-code-scroll]")) return;
 
     if (event.deltaY < 0) {
@@ -981,11 +776,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => cancelAnimationFrame(frame);
   }, [messages, status, isLoading]);
 
-  // When this chat becomes the displayed one again (it stays mounted while
-  // hidden so background generations keep running), restore the scroll
-  // position: if a generation was in flight (or the user was following the
-  // bottom when they left), jump to the bottom so the freshly completed
-  // response is visible; otherwise leave the scroll position untouched.
   const wasFollowingWhenHiddenRef = useRef(true);
   useEffect(() => {
     if (!isActive) {
@@ -1004,9 +794,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => cancelAnimationFrame(frame);
   }, [isActive, status]);
 
-  // Persist messages continuously: debounced during streaming so a tab kill
-  // mid-generation (e.g. switching to Telegram) never loses the conversation,
-  // and immediately once generation stops.
   useEffect(() => {
     if (messages.length === 0) return;
 
@@ -1024,13 +811,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       saveTimeoutRef.current = null;
     }
     saveMessages(chatId, messages as unknown[]);
-    // Generation finished — make sure the completed conversation also reaches
-    // the server backup (debounced), not only when the page is hidden.
-    // backupNow() removed - chat history backup disabled
   }, [messages, chatId, isLoading]);
 
-  // Flush the pending save and push the server backup when the page is
-  // hidden / unloaded (the exact moment a WebView gets frozen or killed).
   useEffect(() => {
     if (typeof window === "undefined") return;
     const flush = () => {
@@ -1041,7 +823,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       if (messagesRef.current.length > 0) {
         saveMessages(chatId, messagesRef.current);
       }
-      // flushBackup() removed - chat history backup disabled
     };
     const onVisibility = () => {
       if (document.visibilityState === "hidden") flush();
@@ -1064,19 +845,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       conversationMessages.length < MESSAGE_LIMIT
     ) return;
 
-    // Check if the first message is already a summary (from a previous batch)
-    const firstIsSystemSummary =
-      messages.length > 0 &&
-      messages[0].role === "system" &&
-      messages[0].parts.some(
-        (p): p is { type: "text"; text: string } =>
-          p.type === "text" && p.text.includes("Private summary")
-      );
-
     const numberToSummarize = conversationMessages.length - RECENT_MESSAGES_TO_KEEP;
-    if (numberToSummarize <= 0) {
-      return;
-    }
+    if (numberToSummarize <= 0) return;
 
     const messagesToSummarize = conversationMessages.slice(0, numberToSummarize);
     const firstRetained = conversationMessages[numberToSummarize];
@@ -1087,8 +857,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const summarizedIds = new Set(messagesToSummarize.map((message) => message.id));
     summarizingHistoryRef.current = true;
 
-    // Mirror the paid-tier resolution used by the chat transport so the
-    // summarization call uses the same server mode and code.
     const paidData = getPaidTierData();
     const serverMode = getServerMode();
     const hasActivePaidTier =
@@ -1126,11 +894,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [messages, model, setMessages, status]);
 
   useEffect(() => {
-    // Only the chat currently being DISPLAYED may fire onFirstMessage. Hidden
-    // background chats (kept mounted so their generations keep running) also
-    // load their existing messages on mount — firing onFirstMessage there
-    // would re-navigate to that chat and yank the user out of their current
-    // (possibly new/empty) chat.
     if (!isActive) return;
     if (!notifiedRef.current && messages.length >= 1) {
       const firstUser = messages.find((m) => m.role === "user");
@@ -1174,7 +937,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       acceptedFiles.push(file);
     }
 
-    // Enforce per-message caps counting what is already attached.
     const batch = validateAttachmentBatch(acceptedFiles);
     if (!batch.valid) {
       errorMsg = batch.error || errorMsg;
@@ -1200,8 +962,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         )
       );
       if (!batchCheck.valid) {
-        // Reject the newly added files (and their object URLs) if they push
-        // the message over the combined cap.
         for (const att of next) URL.revokeObjectURL(att.previewUrl);
         setAttachmentError(batchCheck.error || "");
         return prev;
@@ -1250,11 +1010,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     });
   }, []);
 
-  const handleContinue = useCallback(() => {
-    // The Continue feature has been removed. Retained as a no-op so any stale
-    // call site stays harmless.
-  }, []);
-
   const handleSubmit = async () => {
     if ((!input.trim() && attachments.length === 0) || isLoading) return;
 
@@ -1266,8 +1021,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     setAttachmentError("");
 
     if (pending.length === 0) {
-      // A plain (non-edited) send is never auto-retried — startSendWithRetry
-      // issues it once and failures surface as an error banner.
       startSendWithRetry({ text });
       return;
     }
@@ -1298,11 +1051,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       })
     );
 
-    // A plain (non-edited) send is never auto-retried (see above).
     startSendWithRetry({ text, files });
 
-    // The blob preview URLs were only needed for the input-bar thumbnails;
-    // the message itself now carries the base64 data URL, so free them.
     for (const att of pending) {
       if (att.source === "file") URL.revokeObjectURL(att.previewUrl);
     }
@@ -1315,16 +1065,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const idx = messages.findIndex((m) => m.id === messageId);
       if (idx === -1) return;
 
-      // Create a branch group for THIS user message.
-      // The group key is the user message's ORIGINAL ID — if this message is
-      // already a version (`::vN`), resolve back to the original group so the
-      // edit adds a sibling version instead of an orphaned group.
       const groupId = branchGroupForMessageRef.current[messageId] ?? messageId;
       const existingGroup = branchGroups[groupId];
 
-      // Refresh the CURRENT (leaving) version's branch with the full tail
-      // from this message BEFORE truncating — follow-ups sent while this
-      // version was displayed must stay inside its branch snapshot.
       const branches = existingGroup ? existingGroup.branches.slice() : [];
       if (existingGroup) {
         branches[existingGroup.activeIndex] = {
@@ -1364,34 +1107,22 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setMessages([...messages.slice(0, idx), editedMessage]);
       setRequestFeatures({ deepThink, webSearch });
 
-      // Trigger the regeneration for the edited message.
-      // The edit flow uses sendMessage (re-send last user message) for retries,
-      // not regenerate (which expects an assistant message ID).
       startRegenerateWithRetry(undefined, { retryable: true, editedMessageId: newVersionId });
     },
-    [branchGroups, deepThink, isLoading, messages, setMessages, webSearch]
+    [branchGroups, deepThink, isLoading, messages, setMessages, webSearch, startRegenerateWithRetry]
   );
 
-  // Once a (re)generation finishes, snapshot the freshly produced tail back
-  // into whichever branch is currently active, so switching away and back
-  // to this version preserves its own response instead of a stale one.
-  // For assistant message regeneration, also create a new branch version.
   const prevStatusRef = useRef(status);
   useEffect(() => {
     const wasLoading = prevStatusRef.current === "submitted" || prevStatusRef.current === "streaming";
     prevStatusRef.current = status;
     if (!wasLoading || status !== "ready") return;
 
-    // Handle assistant message regeneration as a new branch version
     const isRegeneratingAssistant = regeneratingAssistantIdRef.current !== null;
     if (isRegeneratingAssistant) {
       const oldAssistantId = regeneratingAssistantIdRef.current!;
       regeneratingAssistantIdRef.current = null;
 
-      // NOTE: the AI SDK's regenerate() TRUNCATES the messages array at the
-      // regenerated assistant message — the old assistant id is GONE from
-      // `messages`. The new response was streamed in as the last assistant
-      // message, so find the NEW assistant at the end of the array.
       let newAssistantIdx = -1;
       for (let i = messages.length - 1; i >= 0; i--) {
         if (messages[i].role === "assistant") {
@@ -1401,9 +1132,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
       if (newAssistantIdx === -1) return;
 
-      // Resolve the group key the same way handleRegenerate did — if the
-      // regenerated assistant was itself a version, the group lives under
-      // the ORIGINAL assistant id.
       const groupId = branchGroupForMessageRef.current[oldAssistantId] ?? oldAssistantId;
       const group = branchGroups[groupId];
       if (!group) return;
@@ -1415,36 +1143,24 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         if (!grp) return g;
 
         const branches = grp.branches.slice();
-        // Check if we already have this new version (re-streamed)
         const newVersionExists = branches.some(
           (b: MessageBranch) =>
             b.messages.length > 0 && b.messages[b.messages.length - 1].id === newAssistantId
         );
 
         if (!newVersionExists) {
-          // Add the new regenerated response as a new branch version —
-          // sibling of the old assistant (same parent), NOT a child.
           branches.push({ messages: messages.slice(newAssistantIdx), childBranchIds: [] });
         }
 
-        // Switch to the new version
         const newActiveIndex = branches.length - 1;
         for (const m of messages.slice(newAssistantIdx)) {
           noAnimateIdsRef.add(m.id);
         }
-        // Map the new version's head back to its group
         branchGroupForMessageRef.current[newAssistantId] = groupId;
 
         return { ...g, [groupId]: { ...grp, branches, activeIndex: newActiveIndex } };
       });
     } else {
-      // Normal generation (new send or edited-message regeneration).
-      // Walk every message in the current array: for each message that is
-      // the ACTIVE HEAD of a branch group (i.e. the version currently
-      // displayed), extend that group's active branch with the full tail
-      // from that message. This keeps follow-ups sent after a response
-      // inside the correct branch — including user groups whose root sits
-      // ABOVE the last user message (edited versions) and assistant groups.
       const groupUpdates: Record<string, BranchGroup> = {};
       for (let i = 0; i < messages.length; i++) {
         const m = messages[i];
@@ -1466,27 +1182,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       if (Object.keys(groupUpdates).length > 0) {
         setBranchGroups((g) => ({ ...g, ...groupUpdates }));
       }
-
-      // NOTE: we deliberately do NOT pre-create a branch group for every
-      // freshly streamed assistant message here. Doing so stored a duplicate
-      // copy of the conversation tail after EVERY reply — O(n²) localStorage
-      // growth that eventually exhausted the quota, at which point
-      // saveMessages() failed and assistant replies silently vanished.
-      //
-      // A group is only needed once a message actually HAS a second version,
-      // and handleRegenerate() creates it on demand (it resolves
-      // `branchGroupForMessageRef.current[messageId] ?? messageId`, so a
-      // missing group is the normal, expected starting state).
     }
   }, [status, messages, branchGroups]);
 
-  // Persist versions alongside the conversation so they survive a refresh.
   useEffect(() => {
     saveBranchGroups(chatId, branchGroups);
   }, [chatId, branchGroups]);
 
-  // Resolve the branch group that governs a message: look up the message's
-  // branch group directly (each message with versions has its own group).
   const resolveGroupForMessage = useCallback(
     (messageId: string): { groupId: string; group: BranchGroup | undefined } => {
       const groupId = branchGroupForMessageRef.current[messageId];
@@ -1508,11 +1210,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const handleBranchNav = useCallback(
     (messageId: string, direction: "prev" | "next") => {
       if (isLoading) return;
-      // Switching the displayed branch means we are no longer looking at the
-      // reply that was manually stopped, so clear the stopped hint — otherwise
-      // "You stopped the response" would wrongly show under the now-selected
-      // (finished) version. The hint is now driven by the per-message
-      // `data-stopped` marker, but we still reset the in-flight flag here.
       stoppedMidGenerationRef.current = false;
       lastAssistantIdForStopRef.current = null;
       const { groupId, group } = resolveGroupForMessage(messageId);
@@ -1521,8 +1218,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const newIndex = direction === "prev" ? group.activeIndex - 1 : group.activeIndex + 1;
       if (newIndex < 0 || newIndex >= group.branches.length) return;
 
-      // Save the currently visible tail from this message onward into the
-      // branch we are leaving
       const msgIdx = messages.findIndex((m) => m.id === messageId);
       if (msgIdx === -1) return;
 
@@ -1535,17 +1230,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const nextBranch = branches[newIndex];
       const nextMessages = nextBranch.messages;
 
-      // Mark new messages as no-animate
       for (const m of nextMessages) noAnimateIdsRef.add(m.id);
 
-      // Update branchGroupForMessageRef for the new head messages
       if (nextMessages.length > 0) {
         branchGroupForMessageRef.current[nextMessages[0].id] = groupId;
       }
 
-      // Update the branch group — AND any nested branch groups whose active
-      // version appears in the restored snapshot, so their switcher counters
-      // point at the version actually being displayed (never mix versions).
       setBranchGroups((g) => {
         const next: Record<string, BranchGroup> = {
           [groupId]: { ...group, branches, activeIndex: newIndex },
@@ -1564,7 +1254,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         return { ...g, ...next };
       });
 
-      // Replace messages from this message onward with the selected branch
       setMessages([...messages.slice(0, msgIdx), ...nextMessages]);
     },
     [branchGroups, isLoading, messages, resolveGroupForMessage, setMessages]
@@ -1577,17 +1266,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const assistantIdx = messages.findIndex((m) => m.id === messageId);
       if (assistantIdx === -1) return;
 
-      // Create a branch group for THIS assistant message.
-      // The group key is the assistant message's ORIGINAL id — if this
-      // assistant is already a version (a prior retry), resolve back to the
-      // original group so the retry adds a SIBLING version (same parent).
       const groupId = branchGroupForMessageRef.current[messageId] ?? messageId;
       const existingGroup = branchGroups[groupId];
 
-      // The currently displayed assistant message + its downstream is the
-      // version we are leaving. Refresh its tail in the group so switching
-      // back later restores the exact subtree (including follow-ups sent
-      // while it was displayed).
       const branches = existingGroup ? existingGroup.branches.slice() : [];
       if (existingGroup) {
         branches[existingGroup.activeIndex] = {
@@ -1606,8 +1287,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         branchGroupForMessageRef.current[groupId] = groupId;
       }
 
-      // Mark this as a regeneration so onFinish captures the NEW response as
-      // a new sibling version.
       regeneratingAssistantIdRef.current = messageId;
 
       setBranchGroups((g) => ({
@@ -1618,36 +1297,42 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setRequestFeatures({ deepThink, webSearch });
       startRegenerateWithRetry({ messageId });
     },
-    [branchGroups, deepThink, isLoading, messages, setMessages, webSearch]
+    [branchGroups, deepThink, isLoading, messages, startRegenerateWithRetry, webSearch]
   );
 
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="relative flex flex-col h-full w-full bg-[#0d0d0d] overflow-hidden">
-      {/* Empty state / Welcome */}
+    <div className="relative flex flex-col h-full w-full bg-[#09090b] text-slate-100 overflow-hidden antialiased selection:bg-red-500/30">
+      {/* Background Subtle Gradient Overlay */}
+      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent pointer-events-none" />
+
+      {/* Empty State / Welcome Screen */}
       {isEmpty ? (
-        <div className="flex flex-col flex-1 items-center justify-center gap-5 sm:gap-8 px-3 sm:px-4">
+        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10">
+          {/* Subtle Ambient Glow Effect */}
+          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] bg-red-500/15 rounded-full blur-[120px] pointer-events-none" />
+
           {/* Logo + title */}
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
             <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
 
-          {/* Admin-configurable subtitle with invisible placeholder for layout stability */}
+          {/* Subtitle */}
           {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
-            <p className="max-w-2xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 sm:-mt-4 animate-in fade-in slide-in-from-bottom-2 duration-500 delay-150 fill-mode-both">
+            <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-500">
               {welcomeSubtitle}
             </p>
           ) : (
-            <p className="max-w-2xl text-center text-xs sm:text-sm text-transparent px-2 -mt-2 sm:-mt-4 pointer-events-none select-none">
+            <p className="max-w-xl text-center text-xs sm:text-sm text-transparent px-2 -mt-2 select-none pointer-events-none">
               &nbsp;
             </p>
           )}
 
           {/* Dynamic Island Model Switcher */}
-          <div className="relative">
-            <div className="relative flex items-center gap-0.5 sm:gap-1 bg-[#0a0a0c]/95 border border-white/10 rounded-full p-1 sm:p-1.5">
+          <div className="relative z-10">
+            <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
               {MODEL_TABS.map((tab) => {
                 const isPaidOnly = isPaidOnlyModel(tab.id);
                 const isActive = model === tab.id;
@@ -1663,15 +1348,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                       onModelChange(tab.id);
                     }}
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] sm:text-xs font-semibold transition-all duration-300 select-none",
+                      "flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
                       isActive
-                        ? "bg-white/15 text-white border border-white/25"
+                        ? "bg-white/15 text-white shadow-inner border border-white/20"
                         : isLocked
                           ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-                          : "text-[#888c99] hover:text-white hover:bg-white/5"
+                          : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                     )}
-                    // Deliberately NOT disabled: the click itself must fire so
-                    // we can open the Paid Tier marketing dialog.
                     title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
                   >
                     {tab.icon}
@@ -1682,8 +1365,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             </div>
           </div>
 
-          {/* Input in Empty State */}
-          <div className="w-full max-w-3xl">
+          {/* Input Box Container */}
+          <div className="w-full max-w-3xl z-10">
             <ChatInput
               input={input}
               onInputChange={setInput}
@@ -1708,64 +1391,52 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
-          </div>
-
-          {/* Bottom Disclaimer */}
-          <div className="absolute bottom-6 sm:bottom-10 left-0 right-0 px-4">
-            <div className="max-w-md mx-auto px-4 py-2 sm:py-2.5 rounded-xl bg-white/[0.03] border border-white/[0.06]">
-              <p className="text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c]">
-                By chatting with NOVA, you agree that you use this service entirely at your own risk. We are not responsible for anything the AI says or how you use it.
-              </p>
-            </div>
-          </div>
+            <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">
+              By chatting with NOVA, you agree that you use this service entirely at your own risk.
+            </p>
+</div>
         </div>
       ) : (
         <>
+          {/* Top Floating Dynamic Island Header */}
           {!(isMobile && sidebarOpen) && (
-            <>
-              {/* Top Floating Dynamic Island Header */}
-              {/* Uses `fixed` (not absolute) so it stays pinned to the viewport
-                  through any scroll, exactly like the sidebar opener. top-4 (1rem)
-                  matches the opener; the safe-area floor clears notched devices. */}
-              <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
-                <div className="relative">
-                  <div className="relative flex items-center gap-0.5 sm:gap-1 bg-[#0a0a0c]/95 border border-white/10 rounded-full p-1">
-                    {MODEL_TABS.map((tab) => {
-                      const isPaidOnly = isPaidOnlyModel(tab.id);
-                      const isActive = model === tab.id;
-                      const isLocked = isPaidOnly && !hasPaidAccess;
-                      return (
-                        <button
-                          key={tab.id}
-                          onClick={() => {
-                            if (isLocked) {
-                              openPaidTierDialog();
-                              return;
-                            }
-                            onModelChange(tab.id);
-                          }}
-                          className={cn(
-                            "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3.5 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-semibold transition-all duration-300 select-none",
-                            isActive
-                              ? "bg-white/15 text-white border border-white/25"
-                              : isLocked
-                                ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-                                : "text-[#888c99] hover:text-white hover:bg-white/5"
-                          )}
-                          // Deliberately NOT disabled: the click itself must fire
-                          // so we can open the Paid Tier marketing dialog.
-                          title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
-                        >
-                          {tab.icon}
-                          <span>{tab.label}</span>
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
+            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all">
+              <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1">
+                {MODEL_TABS.map((tab) => {
+                  const isPaidOnly = isPaidOnlyModel(tab.id);
+                  const isActive = model === tab.id;
+                  const isLocked = isPaidOnly && !hasPaidAccess;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        if (isLocked) {
+                          openPaidTierDialog();
+                          return;
+                        }
+                        onModelChange(tab.id);
+                      }}
+                      className={cn(
+                        "flex items-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:px-4 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
+                        isActive
+                          ? "bg-white/15 text-white shadow-inner border border-white/20"
+                          : isLocked
+                            ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
+                            : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                      )}
+                      title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
+                    >
+                      {tab.icon}
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
               </div>
-            </>
+            </div>
           )}
+
+          {/* Top Fading Mask Overlay */}
+          <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-[#09090b] via-[#09090b]/80 to-transparent z-10 pointer-events-none" />
 
           {/* Messages Container */}
           <div
@@ -1773,14 +1444,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             onWheel={handleMessagesWheel}
             onTouchStart={handleMessagesTouchStart}
             onTouchMove={handleMessagesTouchMove}
-            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-20 sm:pt-16 pb-40 sm:pb-48"
+            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 scroll-smooth"
           >
-            {/* Fades in once, on mount — i.e. whenever a whole conversation is
-                opened or switched to (ChatView remounts per chatId). This is
-                separate from the flat swap used for edit-version branch nav
-                and from the per-message animation for freshly sent/streamed
-                messages below. */}
-            <div className="max-w-3xl mx-auto animate-in fade-in duration-300">
+            <div className="max-w-3xl mx-auto animate-in fade-in duration-300 space-y-2 sm:space-y-4">
               {dedupedVisibleMessages.map((message, i) => {
                 const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
                 const isCurrentStreamingAssistant = isLastAssistant && isLoading;
@@ -1809,11 +1475,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                   </div>
                 );
               })}
+
               {showTypingIndicator && <TypingIndicator />}
+
+              {/* Error Box */}
               {displayError && (
-                <div className="flex gap-2.5 sm:gap-4 w-full max-w-3xl mx-auto py-3 sm:py-4">
-                  <div className="flex-1 text-xs sm:text-sm leading-relaxed text-[#e87070] bg-[#1e1010] border border-[#3a1a1a] rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3">
-                    {displayError}
+                <div className="flex gap-3 w-full max-w-3xl mx-auto py-3">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm leading-relaxed text-red-400 bg-red-950/30 border border-red-900/50 rounded-xl px-4 py-3 backdrop-blur-md shadow-lg shadow-black/20">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+                    <span>{displayError}</span>
                   </div>
                 </div>
               )}
@@ -1830,9 +1500,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             />
           )}
 
-          {/* Floating Bottom Input Bar */}
-          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-[#0d0d0d] pb-3 sm:pb-5 px-2 sm:px-4">
-            <div className="pointer-events-auto">
+          {/* Floating Bottom Input Bar with Gradient Mask */}
+          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t from-[#09090b] via-[#09090b]/95 to-transparent pt-10 pb-3 sm:pb-5 px-2 sm:px-4">
+            <div className="pointer-events-auto max-w-3xl mx-auto">
               <ChatInput
                 input={input}
                 onInputChange={setInput}
@@ -1855,7 +1525,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 freeTierStatus={freeTierStatus}
                 showFreeTierUsage={showFreeTierUsage}
                 isPaidUser={hasPaidAccess}
-              isEmpty={isEmpty}
+                isEmpty={isEmpty}
               />
             </div>
           </div>
