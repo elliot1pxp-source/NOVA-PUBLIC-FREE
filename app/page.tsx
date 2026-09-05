@@ -73,6 +73,7 @@ function updateChatUrl(chatId: string | null, replace = false) {
 }
 
 export default function Home() {
+  const [isReady, setIsReady] = useState(false);
   const [chats, setChats] = useState<Chat[]>([]);
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [model, setModel] = useState<Model>("instant");
@@ -83,43 +84,66 @@ export default function Home() {
   const hydratedRef = useRef(false);
 
   useEffect(() => {
-    // Free up any quota still held by orphaned version snapshots from the
-    // previous implementation BEFORE the first save happens, otherwise an
-    // already-full store keeps silently dropping assistant replies.
-    reclaimOrphanedBranchSnapshots();
-    const stored = loadChats();
-    let uniqueChats: Chat[] = [];
-    if (stored.length > 0) {
-      uniqueChats = dedupeChats(stored.map(toChat));
-      setChats(uniqueChats);
-      if (uniqueChats.length !== stored.length) {
-        saveChats(uniqueChats.map(toStored));
-      }
-    }
-    // If the URL points to a chat, open it; otherwise restore the last active
-    // chat id — which may be an EMPTY, not-yet-committed chat (an empty chat
-    // is still a real conversation and must survive a refresh). Never fall
-    // back to an older chat just because the current one has no messages.
-    const urlChatId = getChatIdFromUrl();
-    const lastChatId = loadLastChatId();
+    let cancelled = false;
 
-    
-    if (urlChatId && uniqueChats.some((chat) => chat.id === urlChatId)) {
-      setActiveChatId(urlChatId);
-      saveLastChatId(urlChatId);
-    } else if (lastChatId) {
-      if (uniqueChats.some((chat) => chat.id === lastChatId)) {
-        // The last active chat exists in the list (even with zero messages).
-        setActiveChatId(lastChatId);
-        updateChatUrl(lastChatId, true);
-      } else {
-        // The last active chat was a fresh, empty chat that never received a
-        // message — restore it as the pending chat so the user stays on it.
-        pendingChatIdRef.current = lastChatId;
-        setPendingChatId(lastChatId);
+    (async () => {
+      // Free up any quota still held by orphaned version snapshots from the
+      // previous implementation BEFORE the first save happens, otherwise an
+      // already-full store keeps silently dropping assistant replies.
+      reclaimOrphanedBranchSnapshots();
+      const stored = loadChats();
+      let uniqueChats: Chat[] = [];
+      if (stored.length > 0) {
+        uniqueChats = dedupeChats(stored.map(toChat));
+        if (!cancelled) setChats(uniqueChats);
+        if (uniqueChats.length !== stored.length) {
+          saveChats(uniqueChats.map(toStored));
+        }
       }
-    }
-    hydratedRef.current = true;
+      // If the URL points to a chat, open it; otherwise restore the last active
+      // chat id — which may be an EMPTY, not-yet-committed chat (an empty chat
+      // is still a real conversation and must survive a refresh). Never fall
+      // back to an older chat just because the current one has no messages.
+      const urlChatId = getChatIdFromUrl();
+      const lastChatId = loadLastChatId();
+
+      if (!cancelled) {
+        if (urlChatId && uniqueChats.some((chat) => chat.id === urlChatId)) {
+          setActiveChatId(urlChatId);
+          saveLastChatId(urlChatId);
+        } else if (lastChatId) {
+          if (uniqueChats.some((chat) => chat.id === lastChatId)) {
+            // The last active chat exists in the list (even with zero messages).
+            setActiveChatId(lastChatId);
+            updateChatUrl(lastChatId, true);
+          } else {
+            // The last active chat was a fresh, empty chat that never received a
+            // message — restore it as the pending chat so the user stays on it.
+            pendingChatIdRef.current = lastChatId;
+            setPendingChatId(lastChatId);
+          }
+        }
+      }
+
+      // Ensure async runtime preloads complete (paid tier status and admin
+      // status) before revealing the full UI to avoid partial state flashes.
+      try {
+        await refreshPaidTierStatus();
+        await fetchStatus();
+      } catch (e) {
+        // Ignore: we'll still render but log for diagnostics
+        console.warn("Initial status fetch failed:", e);
+      }
+
+      if (!cancelled) {
+        hydratedRef.current = true;
+        setIsReady(true);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   // Keep the URL in sync when the user navigates with the browser back/forward.
@@ -305,59 +329,63 @@ export default function Home() {
 
   return (
     <>
-      <div
-        className="app-shell flex h-screen w-full overflow-hidden bg-[#0d0d0d]"
-        onCopy={(event) => {
-          if (!isCopyableTarget(event.target)) event.preventDefault();
-        }}
-        onDragStart={(event) => {
-          if (event.target instanceof Element && event.target.closest("img")) {
-            event.preventDefault();
-          }
-        }}
-        onContextMenu={(event) => {
-          if (event.target instanceof Element && event.target.closest("img")) {
-            event.preventDefault();
-          }
-        }}
-      >
-        <NovaSidebar
-          chats={chats}
-          activeChatId={activeChatId}
-          onNewChat={handleNewChat}
-          onSelectChat={handleSelectChat}
-          onTogglePin={handleTogglePin}
-          onRenameChat={handleRenameChat}
-          onDeleteChat={handleDeleteChat}
-          onDeleteAllChats={handleDeleteAllChats}
-          modelSettings={modelSettings}
-          onUpdateModelSettings={handleUpdateModelSettings}
-          historyOpen={historyOpen}
-          onHistoryOpenChange={setHistoryOpen}
-        />
-        <main className="flex flex-1 overflow-hidden">
-          {mountedChatIds.map((chatId) => (
-            <div
-              key={chatId}
-              className={cn("h-full w-full", chatId === currentChatId ? "" : "hidden")}
-            >
-              <ChatView
-                chatId={chatId}
-                model={model}
-                modelSettings={modelSettings[model]}
-                onModelChange={setModel}
-                isActive={chatId === currentChatId}
-                onFirstMessage={(title) => handleFirstMessage(chatId, title)}
-                sidebarOpen={historyOpen}
-              />
-            </div>
-          ))}
-        </main>
-      </div>
-      <PaidTierDialog
-        isOpen={paidTierOpen}
-        onClose={() => setPaidTierOpen(false)}
-      />
+      {isReady ? (
+        <>
+          <div
+            className="app-shell flex h-screen w-full overflow-hidden bg-[#0d0d0d]"
+            onCopy={(event) => {
+              if (!isCopyableTarget(event.target)) event.preventDefault();
+            }}
+            onDragStart={(event) => {
+              if (event.target instanceof Element && event.target.closest("img")) {
+                event.preventDefault();
+              }
+            }}
+            onContextMenu={(event) => {
+              if (event.target instanceof Element && event.target.closest("img")) {
+                event.preventDefault();
+              }
+            }}
+          >
+            <NovaSidebar
+              chats={chats}
+              activeChatId={activeChatId}
+              onNewChat={handleNewChat}
+              onSelectChat={handleSelectChat}
+              onTogglePin={handleTogglePin}
+              onRenameChat={handleRenameChat}
+              onDeleteChat={handleDeleteChat}
+              onDeleteAllChats={handleDeleteAllChats}
+              modelSettings={modelSettings}
+              onUpdateModelSettings={handleUpdateModelSettings}
+              historyOpen={historyOpen}
+              onHistoryOpenChange={setHistoryOpen}
+            />
+            <main className="flex flex-1 overflow-hidden">
+              {mountedChatIds.map((chatId) => (
+                <div
+                  key={chatId}
+                  className={cn("h-full w-full", chatId === currentChatId ? "" : "hidden")}
+                >
+                  <ChatView
+                    chatId={chatId}
+                    model={model}
+                    modelSettings={modelSettings[model]}
+                    onModelChange={setModel}
+                    isActive={chatId === currentChatId}
+                    onFirstMessage={(title) => handleFirstMessage(chatId, title)}
+                    sidebarOpen={historyOpen}
+                  />
+                </div>
+              ))}
+            </main>
+          </div>
+          <PaidTierDialog
+            isOpen={paidTierOpen}
+            onClose={() => setPaidTierOpen(false)}
+          />
+        </>
+      ) : null}
     </>
   );
 }
