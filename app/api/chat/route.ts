@@ -365,9 +365,31 @@ export async function POST(req: Request) {
         const buffer = Buffer.from(base64, "base64");
 
         if (mimeType === "application/pdf") {
-          const pdfModule = await import("pdf-parse");
-          const pdf = pdfModule.default || pdfModule;
-          const data = await pdf(buffer);
+          const { PDFParse } = await import("pdf-parse");
+          // pdf-parse v2 internally uses pdfjs-dist v5, which sets up a web
+          // worker for PDF rendering. In the Next.js dev (Turbopack) environment
+          // `isNodeJS` is not detected correctly, so `#isWorkerDisabled` stays
+          // false and pdfjs-dist tries to construct a real `Worker` from
+          // `"./pdf.worker.mjs"` — a chunk that Turbopack doesn't bundle as a
+          // standalone worker module, causing:
+          //   "Setting up fake worker failed: Cannot find module ...pdf.worker.mjs"
+          //
+          // Fix: register the worker module via globalThis.pdfjsWorker so
+          // pdfjs-dist's #mainThreadWorkerMessageHandler getter finds
+          // WorkerMessageHandler and skips worker construction entirely
+          // (in-thread processing, sufficient for text extraction).
+          try {
+            const workerModule = await import(
+              "pdfjs-dist/legacy/build/pdf.worker.mjs"
+            );
+            (globalThis as any).pdfjsWorker = workerModule;
+          } catch {
+            // If the worker module can't be imported, fall through — the
+            // #setupFakeWorker path will be used and text extraction may still
+            // work (with a non-fatal warning).
+          }
+          const instance = new PDFParse({ data: buffer });
+          const data = await instance.getText();
           return data.text || "";
         }
 
@@ -444,6 +466,15 @@ export async function POST(req: Request) {
               } catch (error) {
                 console.error(`[chat] text extraction failed for ${filename}:`, error);
               }
+              // Extraction failed or returned no text — don't forward the raw
+              // file. The gateway would return unsupported `file`-type annotations
+              // that the provider SDK can't parse (Type validation failed).
+              return [
+                {
+                  type: "text" as const,
+                  text: `File: ${filename}\nMime-Type: ${mimeType}\n\n[Unable to extract text from this file]`,
+                },
+              ];
             }
 
             return [normalizeAttachmentForModel(part as any) as any];

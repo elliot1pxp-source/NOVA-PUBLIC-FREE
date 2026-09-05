@@ -264,11 +264,16 @@ async function searchDuckDuckGoHtml(query: string): Promise<SearchResult[]> {
     const snippetMatches = Array.from(html.matchAll(snippetRegex));
     let match: RegExpExecArray | null;
     while ((match = linkRegex.exec(html)) && results.length < MAX_RESULTS) {
-      const url = decodeHtml(match[1]);
+      const rawUrl = decodeHtml(match[1]);
       const title = stripHtml(match[2]);
       const snippet = snippetMatches[results.length]?.[1]
         ? stripHtml(snippetMatches[results.length][1])
         : "";
+      // DuckDuckGo HTML wraps result URLs in redirect links like
+      // "//duckduckgo.com/l/?uddg=ENCODED_URL" or
+      // "/l/?uddg=ENCODED_URL". Extract the real destination so that
+      // fetchPageContent can crawl the actual result page.
+      const url = extractRealUrl(rawUrl);
       results.push({ title: title || "Untitled", snippet, url });
     }
 
@@ -287,6 +292,40 @@ function decodeHtml(value: string): string {
     .replace(/&quot;/g, '"')
     .replace(/&#x27;/g, "'")
     .replace(/&#39;/g, "'");
+}
+
+/**
+ * DuckDuckGo HTML endpoint wraps result URLs in redirect links. Extract the
+ * real destination from either the `uddg` (DdgGo redirect) or `rut` params,
+ * or return the URL unchanged if it's already a direct link.
+ */
+function extractRealUrl(url: string): string {
+  try {
+    // Handle protocol-relative URLs (//duckduckgo.com/...) — try parsing as absolute
+    const parsed = new URL(url, "https://duckduckgo.com");
+    if (parsed.hostname.includes("duckduckgo.com") || parsed.hostname.includes("duck.com")) {
+      // DuckDuckGo redirect link: extract the real URL from the uddg param
+      const redirectParam = parsed.searchParams.get("uddg") || parsed.searchParams.get("rut");
+      if (redirectParam) {
+        // The uddg param is itself double-URL-encoded
+        let decoded = decodeHtml(redirectParam);
+        // Decode progressively until stable (DuckDuckGo uses nested encoding)
+        for (let i = 0; i < 3; i++) {
+          const next = decodeURIComponent(decoded);
+          if (next === decoded) break;
+          decoded = next;
+        }
+        return decoded;
+      }
+      // If it's a DDG redirect but no uddg param, return empty so we skip crawling
+      return "";
+    }
+    // Direct URL — return as-is
+    return url;
+  } catch {
+    // If URL parsing fails, return the original
+    return url;
+  }
 }
 
 // --- Replace search function ---

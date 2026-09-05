@@ -128,57 +128,113 @@ function teeSseEvents(
   response: Response,
   onReasoningDelta: (text: string) => void
 ): Response {
+  return stripFileAnnotations(
+    response,
+    (parsed) => {
+      // OpenRouter/kilo gateways may emit thinking in either field: DeepSeek-style
+      // uses `reasoning_content`, while OpenAI/OpenRouter-style uses `reasoning`.
+      const delta = parsed?.choices?.[0]?.delta;
+      const reasoningText = delta?.reasoning_content ?? delta?.reasoning;
+      if (typeof reasoningText === "string" && reasoningText.length > 0) {
+        onReasoningDelta(reasoningText);
+      }
+    }
+  );
+}
+
+/**
+ * Transforms an SSE chat-completions response stream to strip non-url_citation
+ * annotations before they reach @ai-sdk/openai's Zod schema validation.
+ *
+ * Why: @ai-sdk/openai@4.0.22's delta annotation schema only accepts
+ * `type: "url_citation"`. When the Kilo.ai gateway emits other annotation
+ * types (e.g. `type: "file"`), the strict Zod validation rejects the entire
+ * chunk, silently killing the stream.
+ *
+ * This wrapper intercepts the raw SSE stream line by line, and for each
+ * `data: {json}` line that contains annotations, removes any annotation whose
+ * `type` is not `"url_citation"` and re-serializes the cleaned payload.
+ * Non-data lines (e.g. `: ping`) pass through unchanged.
+ */
+function stripFileAnnotations(
+  response: Response,
+  onDelta?: (parsed: any) => void
+): Response {
   if (!response.body) return response;
 
   const decoder = new TextDecoder();
+  const encoder = new TextEncoder();
+  // SSE lines end with \n; we buffer partial lines across chunk boundaries.
   let buffer = "";
 
-  const findEventBoundary = (buf: string): number => {
-    const doubleLf = buf.indexOf("\n\n");
-    const crlf = buf.indexOf("\r\n\r\n");
-    if (doubleLf < 0) return crlf;
-    if (crlf < 0) return doubleLf;
-    return Math.min(doubleLf, crlf);
-  };
+  const transformLine = (line: string): string => {
+    // Pass through non-data lines unchanged (comments, event types, IDs, etc.)
+    if (!line.startsWith("data:")) return line;
 
-  const processEvent = (rawEvent: string) => {
-    for (const line of rawEvent.split("\n")) {
-      const trimmed = line.replace(/\r$/, "");
-      if (!trimmed.startsWith("data:")) continue;
-      const payload = trimmed.slice(5).trimStart();
-      if (!payload || payload === "[DONE]") continue;
-      try {
-        const parsed = JSON.parse(payload) as {
-          choices?: Array<{ delta?: { reasoning_content?: string | null; reasoning?: string | null } }>;
-        };
-        // OpenRouter/kilo gateways may emit thinking in either field: DeepSeek-style
-        // uses `reasoning_content`, while OpenAI/OpenRouter-style uses `reasoning`.
-        const delta = parsed.choices?.[0]?.delta;
-        const reasoningText = delta?.reasoning_content ?? delta?.reasoning;
-        if (typeof reasoningText === "string" && reasoningText.length > 0) {
-          onReasoningDelta(reasoningText);
+    const prefix = "data:";
+    const rest = line.slice(prefix.length);
+    const trimmed = rest.startsWith(" ") ? rest.slice(1) : rest;
+    if (!trimmed || trimmed === "[DONE]") return line;
+
+    try {
+      const parsed = JSON.parse(trimmed);
+      if (onDelta) onDelta(parsed);
+
+      // Clean url_citation-only annotations in choice deltas
+      if (
+        parsed &&
+        typeof parsed === "object" &&
+        Array.isArray(parsed.choices)
+      ) {
+        for (const choice of parsed.choices) {
+          if (choice && typeof choice === "object" && choice.delta) {
+            if (Array.isArray(choice.delta.annotations)) {
+              choice.delta.annotations = choice.delta.annotations.filter(
+                (ann: any) => ann?.type === "url_citation"
+              );
+              if (choice.delta.annotations.length === 0) {
+                choice.delta.annotations = undefined;
+              }
+            }
+          }
         }
-      } catch {
-        // Not a chat-completions SSE payload — ignore.
       }
+
+      const reserialized = JSON.stringify(parsed);
+      return reserialized === trimmed
+        ? line
+        : `data: ${reserialized}`;
+    } catch {
+      // Not JSON — pass through unchanged
+      return line;
     }
   };
 
   const transformer = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       buffer += decoder.decode(chunk, { stream: true });
-      let boundary = findEventBoundary(buffer);
-      while (boundary >= 0) {
-        processEvent(buffer.slice(0, boundary));
-        buffer = buffer.slice(boundary).replace(/^(\r?\n)+/, "");
-        boundary = findEventBoundary(buffer);
+      let newlineIdx: number;
+      while ((newlineIdx = buffer.indexOf("\n")) >= 0) {
+        const line = buffer.slice(0, newlineIdx);
+        buffer = buffer.slice(newlineIdx + 1);
+        if (line.length > 0) {
+          controller.enqueue(encoder.encode(transformLine(line) + "\n"));
+        } else {
+          // Preserve blank lines as SSE event separators
+          controller.enqueue(encoder.encode("\n"));
+        }
       }
-      controller.enqueue(chunk);
     },
     flush(controller) {
-      buffer += decoder.decode();
-      if (buffer.trim()) {
-        processEvent(buffer.replace(/^(\r?\n)+/, ""));
+      if (buffer.length > 0) {
+        if (!buffer.endsWith("\n")) {
+          controller.enqueue(encoder.encode(transformLine(buffer) + "\n"));
+        } else {
+          // Buffer ends with newline, transform any remaining content
+          controller.enqueue(
+            encoder.encode(transformLine(buffer.slice(0, -1)) + "\n")
+          );
+        }
       }
     },
   });
@@ -293,8 +349,16 @@ function createOpenRouterAwareFetch(
       duplex: "half",
     } as NodeFetchRequestInit as RequestInit);
 
-    if (!reasoningState.delta) return response;
-    return teeSseEvents(response, reasoningState.delta);
+    // Always strip file-type annotations and tee reasoning deltas from SSE
+    // chat-completions responses. The @ai-sdk/openai parser enforces a strict
+    // Zod schema that only accepts `type: "url_citation"` annotations; file
+    // annotations cause the whole chunk to fail validation, silently killing
+    // the stream.
+    if (reasoningState.delta) {
+      return teeSseEvents(response, reasoningState.delta);
+    }
+    // Even without reasoning tee, strip file annotations to prevent Zod errors
+    return stripFileAnnotations(response);
   };
 }
 
@@ -364,7 +428,11 @@ export function createProviderClients(
       createCustomFetch({}, reasoningState),
       reasoningState
     ) as typeof fetch;
-  } else if (onReasoningDelta) {
+  } else {
+    // Always wrap fetch to strip file-type annotations that would break
+    // @ai-sdk/openai's strict Zod delta schema. This applies even when
+    // onReasoningDelta is not set, since the gateway may emit file annotations
+    // during normal streaming responses (e.g. web search citations).
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
       fetch,
@@ -402,9 +470,8 @@ export function createProviderClients(
     ? createOpenAI({
         baseURL: fallbackBaseURL,
         apiKey: fallbackApiKey,
-        ...(onReasoningDelta
-          ? { fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch, reasoningState) as typeof fetch }
-          : {}),
+        // Always strip file annotations from the fallback endpoint too
+        fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch, reasoningState) as typeof fetch,
       })
     : primary;
 
