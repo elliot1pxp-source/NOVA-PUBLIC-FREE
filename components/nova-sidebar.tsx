@@ -112,9 +112,7 @@ function ChatItem({
             : "text-[#8c8f9c] hover:bg-white/[0.04] hover:text-white"
         )}
       >
-        {isActive && (
-          <span className="absolute left-1 top-2.5 bottom-2.5 w-1 rounded-full bg-white shadow-[0_0_10px_rgba(255,255,255,0.9)]" />
-        )}
+        {/* left active indicator removed to avoid white line in sidebar */}
 
         {chat.pinned ? (
           <Pin className="w-3.5 h-3.5 text-white flex-shrink-0" />
