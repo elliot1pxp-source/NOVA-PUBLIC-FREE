@@ -40,19 +40,19 @@ export type ModelSettings = {
 
 export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
   instant: {
-    temperature: 0.7,
+    temperature: 0.5,
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.instant,
   },
   expert: {
-    temperature: 0.7,
+    temperature: 0.5,
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.expert,
   },
   coding: {
-    temperature: 0.7,
+    temperature: 0.5,
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.coding,

@@ -1194,7 +1194,7 @@ function ChatMessageInner({
         ))}
 
         {isUser && isEditing ? (
-          <div className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-3 py-2 sm:px-4 sm:py-3 text-white w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
+          <div className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 text-white w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
             <textarea
               autoFocus
               value={editValue}
@@ -1211,16 +1211,16 @@ function ChatMessageInner({
               rows={Math.min(10, Math.max(2, editValue.split("\n").length))}
               className="w-full bg-transparent text-xs sm:text-sm leading-relaxed text-white resize-none focus:outline-none"
             />
-            <div className="flex items-center justify-end gap-1.5 sm:gap-2 mt-2">
+            <div className="flex items-center justify-end gap-2 sm:gap-3 mt-3">
               <button
                 onClick={handleEditCancel}
-                className="px-2.5 py-1 rounded-md text-[11px] sm:text-xs text-[#aaa] hover:text-white hover:bg-[#2a2a2a] transition-all duration-150 active:scale-95"
+                className="px-3 py-1.5 rounded-md text-xs sm:text-sm text-[#aaa] hover:text-white hover:bg-[#2a2a2a] transition-all duration-150 active:scale-95"
               >
                 Cancel
               </button>
               <button
                 onClick={handleEditSave}
-                className="px-2.5 py-1 rounded-md text-[11px] sm:text-xs bg-[#4a6cf7] text-white hover:bg-[#3a5ce7] transition-all duration-150 active:scale-95 shadow-sm"
+                className="px-3 py-1.5 rounded-md text-xs sm:text-sm bg-white text-black hover:bg-white/90 transition-all duration-150 active:scale-95"
               >
                 Save
               </button>

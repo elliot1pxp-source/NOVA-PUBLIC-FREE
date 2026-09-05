@@ -44,7 +44,7 @@ export function MessageNavigator({
                 <div
                   className={`h-[2px] sm:h-[2.5px] rounded-full transition-all duration-200 ${
                     isActive
-                      ? "w-3 sm:w-3.5 bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)]"
+                      ? "w-3 sm:w-3.5 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
                       : "w-2 sm:w-2.5 bg-neutral-600/70 hover:bg-neutral-300 hover:w-3 sm:hover:w-3.5"
                   }`}
                 />
@@ -86,7 +86,7 @@ export function MessageNavigator({
                 <div
                   className={`h-[2px] sm:h-[2.5px] shrink-0 rounded-full transition-all duration-200 ${
                     isActive
-                      ? "w-3 sm:w-3.5 bg-blue-500 shadow-[0_0_8px_rgba(59,130,246,0.6)]"
+                      ? "w-3 sm:w-3.5 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
                       : "w-2 sm:w-2.5 bg-neutral-600 group-hover:bg-neutral-400"
                   }`}
                 />

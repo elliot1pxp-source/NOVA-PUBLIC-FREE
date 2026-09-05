@@ -177,7 +177,7 @@ export function SettingsDialog({
                 type="range"
                 min={0.01}
                 max={1.54}
-                step={0.05}
+                step={0.01}
                 value={currentParams.temperature}
                 onChange={(e) => handleParamChange("temperature", parseFloat(e.target.value))}
                 className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-white"
