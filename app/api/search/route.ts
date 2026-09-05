@@ -19,7 +19,6 @@ const USER_AGENT =
 // the minimal headers needed to fetch page content.
 const SERVER_FETCH_INIT: RequestInit = {
   redirect: "follow",
-  signal: AbortSignal.timeout(15_000),
   credentials: "omit",
 };
 
@@ -132,6 +131,7 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
 
     const response = await fetch(url, {
       ...SERVER_FETCH_INIT,
+      signal: AbortSignal.timeout(15_000),
       headers: {
         ...DEFAULT_FETCH_HEADERS,
         Accept: "text/html,application/xhtml+xml",
@@ -216,6 +216,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
         q: query,
         num: MAX_RESULTS,
       }),
+      signal: AbortSignal.timeout(15_000),
     });
 
     if (!response.ok) {
@@ -242,6 +243,7 @@ async function searchDuckDuckGoHtml(query: string): Promise<SearchResult[]> {
       `https://html.duckduckgo.com/html/?${new URLSearchParams({ q: query }).toString()}`,
       {
         ...SERVER_FETCH_INIT,
+        signal: AbortSignal.timeout(15_000),
         headers: {
           ...DEFAULT_FETCH_HEADERS,
           Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
