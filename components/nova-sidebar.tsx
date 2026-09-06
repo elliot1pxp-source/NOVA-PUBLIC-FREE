@@ -20,7 +20,7 @@ import {
   FileText,
   ChevronDown,
   Crown,
-  CheckSquare,
+  List,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SettingsDialog } from "@/components/settings-dialog";
@@ -861,7 +861,7 @@ export function NovaSidebar({
                   aria-label="Select chats"
                   title="Select chats"
                 >
-                  <CheckSquare className="w-4 h-4" />
+                  <List className="w-4 h-4" />
                 </button>
                 <button
                   onClick={() => {
