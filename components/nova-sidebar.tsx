@@ -20,6 +20,7 @@ import {
   FileText,
   ChevronDown,
   Crown,
+  CheckSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SettingsDialog } from "@/components/settings-dialog";
@@ -88,6 +89,9 @@ function ChatItem({
   onRename,
   onDelete,
   isMobile = false,
+  selectionMode = false,
+  isSelected = false,
+  onToggleSelection,
 }: {
   chat: Chat;
   isActive: boolean;
@@ -98,30 +102,46 @@ function ChatItem({
   onRename: () => void;
   onDelete: () => void;
   isMobile?: boolean;
+  selectionMode?: boolean;
+  isSelected?: boolean;
+  onToggleSelection?: () => void;
 }) {
   return (
     <div className="relative group px-1 my-0.5">
       <button
-        onClick={onClick}
+        onClick={() => {
+          if (selectionMode && onToggleSelection) {
+            onToggleSelection();
+            return;
+          }
+          onClick();
+        }}
         className={cn(
           "relative w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-medium transition-all duration-200 flex items-center gap-2.5 select-none",
-          isActive
-            ? "bg-white/10 text-white font-semibold"
-            : "text-[#8c8f9c] hover:bg-white/[0.04] hover:text-white"
+          selectionMode
+            ? isSelected
+              ? "bg-white/10 text-white font-semibold"
+              : "text-[#8c8f9c] hover:bg-white/[0.04] hover:text-white"
+            : isActive
+              ? "bg-white/10 text-white font-semibold"
+              : "text-[#8c8f9c] hover:bg-white/[0.04] hover:text-white"
         )}
       >
-        {/* left active indicator removed to avoid white line in sidebar */}
-
-        {chat.pinned ? (
-          <Pin className="w-3.5 h-3.5 text-white flex-shrink-0" />
-        ) : (
-          <MessageSquare
-            className={cn(
-              "w-3.5 h-3.5 flex-shrink-0 transition-colors",
-              isActive ? "text-white" : "text-[#5e616e] group-hover:text-white/80"
-            )}
-          />
+        {selectionMode && (
+          <span className="flex-shrink-0 mr-0.5">
+            <span
+              className={cn(
+                "inline-flex h-4 w-4 items-center justify-center rounded border text-[10px]",
+                isSelected
+                  ? "bg-white text-black border-white"
+                  : "border-white/20 text-transparent"
+              )}
+            >
+              ✓
+            </span>
+          </span>
         )}
+        {/* left active indicator removed to avoid white line in sidebar */}
 
         <span className="truncate flex-1 leading-snug">{chat.title}</span>
 
@@ -130,19 +150,23 @@ function ChatItem({
           tabIndex={0}
           onClick={(e) => {
             e.stopPropagation();
-            onToggleMenu();
+            if (!selectionMode) onToggleMenu();
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" || e.key === " ") {
               e.stopPropagation();
-              onToggleMenu();
+              if (!selectionMode) onToggleMenu();
             }
           }}
           className={cn(
             "p-1 rounded-lg flex-shrink-0 transition-all duration-200 hover:bg-white/10 hover:text-white",
-            isMobile
-              ? "opacity-100"
-              : menuOpen ? "opacity-100 bg-white/10 text-white" : "opacity-0 group-hover:opacity-70"
+            selectionMode
+              ? "opacity-0 pointer-events-none"
+              : isMobile
+                ? "opacity-100"
+                : menuOpen
+                  ? "opacity-100 bg-white/10 text-white"
+                  : "opacity-0 group-hover:opacity-70"
           )}
           aria-label="Chat options"
         >
@@ -534,6 +558,8 @@ export function NovaSidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
   const [uploadFilesOpen, setUploadFilesOpen] = useState(false);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
   const isMobile = useIsMobile();
 
   // Keep the module-level flag in sync so the open state survives remounts
@@ -586,6 +612,50 @@ export function NovaSidebar({
     setDeletePendingChatId(null);
   };
 
+  const enterSelectionMode = () => {
+    setSelectionMode(true);
+    setSelectedChatIds(new Set());
+    setSearchOpen(false);
+  };
+
+  const exitSelectionMode = () => {
+    setSelectionMode(false);
+    setSelectedChatIds(new Set());
+  };
+
+  const toggleChatSelection = (chatId: string) => {
+    setSelectedChatIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(chatId)) next.delete(chatId);
+      else next.add(chatId);
+      return next;
+    });
+  };
+
+  const toggleSelectAll = () => {
+    const allIds = new Set(chats.map((c) => c.id));
+    setSelectedChatIds(allIds);
+  };
+
+  const deselectAll = () => {
+    setSelectedChatIds(new Set());
+  };
+
+  const bulkDeleteSelected = () => {
+    if (selectedChatIds.size === 0) return;
+    selectedChatIds.forEach((id) => {
+      if (id !== activeChatId) onDeleteChat(id);
+    });
+    onDeleteChat(activeChatId ?? "");
+    exitSelectionMode();
+  };
+
+  const bulkTogglePinSelected = () => {
+    if (selectedChatIds.size === 0) return;
+    selectedChatIds.forEach((id) => onTogglePin(id));
+    exitSelectionMode();
+  };
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
@@ -629,15 +699,21 @@ export function NovaSidebar({
         chat={chat}
         isActive={chat.id === activeChatId}
         isMobile={isMobile}
+        selectionMode={selectionMode}
+        isSelected={selectedChatIds.has(chat.id)}
+        onToggleSelection={() => toggleChatSelection(chat.id)}
         onClick={() => {
+          if (selectionMode) return;
           onSelectChat(chat.id);
-          // On mobile screens, auto-close sidebar on chat select
           if (window.innerWidth < 768) {
             onHistoryOpenChange(false);
           }
         }}
-        menuOpen={menuOpenId === chat.id}
-        onToggleMenu={() => setMenuOpenId((id) => (id === chat.id ? null : chat.id))}
+        menuOpen={!selectionMode && menuOpenId === chat.id}
+        onToggleMenu={() => {
+          if (selectionMode) return;
+          setMenuOpenId((id) => (id === chat.id ? null : chat.id));
+        }}
         onTogglePin={() => {
           onTogglePin(chat.id);
           setMenuOpenId(null);
@@ -718,52 +794,90 @@ export function NovaSidebar({
           )}
         >
           {/* Header */}
-          <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
-            <div className="flex items-center gap-2.5">
-              <div className="relative group/logo">
-                <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="text-white font-semibold text-sm tracking-wide">NOVA</span>
-                <span
-                  className={cn(
-                    "text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
-                    isPaidTierActive
-                      ? "text-amber-300 bg-amber-500/15"
-                      : "text-white/90 bg-white/15"
-                  )}
-                >
-                  {tierLabel}
+          {selectionMode ? (
+            <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="relative group/logo">
+                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
+                </div>
+                <span className="text-white font-semibold text-sm tracking-wide">
+                  Selected {selectedChatIds.size}
                 </span>
               </div>
-            </div>
 
-            <div className="flex items-center gap-1">
-              <button
-                onClick={() => setSearchOpen((v) => !v)}
-                className={cn(
-                  "p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors",
-                  searchOpen && "bg-white/10 text-white"
-                )}
-                aria-label="Search chats"
-                title="Search chats"
-              >
-                <Search className="w-4 h-4" />
-              </button>
-              <button
-                onClick={() => {
-                  onHistoryOpenChange(false);
-                  setSearchOpen(false);
-                  setMenuOpenId(null);
-                }}
-                className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors"
-                aria-label="Close chat history"
-                title="Close sidebar"
-              >
-                <PanelLeftClose className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={deselectAll}
+                  className="px-2.5 py-1.5 rounded-lg text-[10px] font-semibold text-[#ccc] hover:text-white hover:bg-white/10 transition-colors"
+                >
+                  Deselect all
+                </button>
+                <button
+                  onClick={exitSelectionMode}
+                  className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors"
+                  aria-label="Close selection"
+                  title="Close selection"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
+              <div className="flex items-center gap-2.5">
+                <div className="relative group/logo">
+                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="text-white font-semibold text-sm tracking-wide">NOVA</span>
+                  <span
+                    className={cn(
+                      "text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
+                      isPaidTierActive
+                        ? "text-amber-300 bg-amber-500/15"
+                        : "text-white/90 bg-white/15"
+                    )}
+                  >
+                    {tierLabel}
+                  </span>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  onClick={() => setSearchOpen((v) => !v)}
+                  className={cn(
+                    "p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors",
+                    searchOpen && "bg-white/10 text-white"
+                  )}
+                  aria-label="Search chats"
+                  title="Search chats"
+                >
+                  <Search className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={enterSelectionMode}
+                  className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors"
+                  aria-label="Select chats"
+                  title="Select chats"
+                >
+                  <CheckSquare className="w-4 h-4" />
+                </button>
+                <button
+                  onClick={() => {
+                    onHistoryOpenChange(false);
+                    setSearchOpen(false);
+                    setMenuOpenId(null);
+                  }}
+                  className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-opacity"
+                  aria-label="Close chat history"
+                  title="Close sidebar"
+                >
+                  <PanelLeftClose className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Action Buttons: New Chat & Upload */}
           <div className="px-3 pt-1 pb-2 space-y-1 flex-shrink-0">
@@ -872,26 +986,50 @@ export function NovaSidebar({
             )}
           </nav>
 
-          {/* Footer (Paid Tier & Settings) */}
-          <div className="p-3 flex-shrink-0 space-y-0.5">
-            <button
-              onClick={openPaidTierDialog}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
-              aria-label="Paid Tier"
-              title="Paid Tier"
-            >
-              <Crown className="w-4 h-4" />
-              <span>Paid Tier</span>
-            </button>
-            <button
-              onClick={() => setSettingsOpen(true)}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors text-xs font-medium"
-              aria-label="Settings"
-              title="Settings"
-            >
-              <Settings className="w-4 h-4" />
-              <span>Settings</span>
-            </button>
+          {/* Footer: bulk actions in selection mode, otherwise Paid Tier & Settings */}
+          <div className="p-3 flex-shrink-0">
+            {selectionMode ? (
+              <div className="flex items-center justify-center gap-0 rounded-xl bg-white/[0.04] border border-white/5 px-1 py-1">
+                <button
+                  onClick={bulkTogglePinSelected}
+                  disabled={selectedChatIds.size === 0}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-white hover:bg-white/10 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Pin className="w-3.5 h-3.5" />
+                  <span>Pin</span>
+                </button>
+                <div className="h-5 w-px bg-white/10 mx-0.5" />
+                <button
+                  onClick={bulkDeleteSelected}
+                  disabled={selectedChatIds.size === 0}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-rose-400 hover:bg-rose-950/40 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>Delete</span>
+                </button>
+              </div>
+            ) : (
+              <div className="space-y-0.5">
+                <button
+                  onClick={openPaidTierDialog}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
+                  aria-label="Paid Tier"
+                  title="Paid Tier"
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>Paid Tier</span>
+                </button>
+                <button
+                  onClick={() => setSettingsOpen(true)}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors text-xs font-medium"
+                  aria-label="Settings"
+                  title="Settings"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </aside>
