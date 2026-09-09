@@ -1106,12 +1106,17 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         ],
       };
 
+      branches.push({ messages: [editedMessage], childBranchIds: [] });
       branchGroupForMessageRef.current[newVersionId] = groupId;
       noAnimateIdsRef.add(newVersionId);
 
       setBranchGroups((g) => ({
         ...g,
-        [groupId]: baseGroup,
+        [groupId]: {
+          ...baseGroup,
+          branches,
+          activeIndex: branches.length - 1,
+        },
       }));
 
       setMessages([...messages.slice(0, idx), editedMessage]);

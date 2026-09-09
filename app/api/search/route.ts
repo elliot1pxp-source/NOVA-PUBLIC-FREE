@@ -2,6 +2,9 @@ import { NextResponse } from "next/server";
 
 export const maxDuration = 20;
 
+const SEARCH_TIMEOUT_MS = 8_000;
+const PAGE_FETCH_TIMEOUT_MS = 5_000;
+
 export type SearchResult = {
   title: string;
   snippet: string;
@@ -131,7 +134,7 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
 
     const response = await fetch(url, {
       ...SERVER_FETCH_INIT,
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
       headers: {
         ...DEFAULT_FETCH_HEADERS,
         Accept: "text/html,application/xhtml+xml",
@@ -165,7 +168,7 @@ async function scrapeSerperPage(url: string, apiKey: string): Promise<string | u
         url,
         includeMarkdown: false, // we just want the plain text
       }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -216,7 +219,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
         q: query,
         num: MAX_RESULTS,
       }),
-      signal: AbortSignal.timeout(15_000),
+      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {
@@ -238,50 +241,61 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
 }
 
 async function searchDuckDuckGoHtml(query: string): Promise<SearchResult[]> {
-  try {
-    const response = await fetch(
-      `https://html.duckduckgo.com/html/?${new URLSearchParams({ q: query }).toString()}`,
-      {
+  const encodedQuery = new URLSearchParams({ q: query }).toString();
+  const endpoints = [
+    `https://html.duckduckgo.com/html/?${encodedQuery}`,
+    `https://lite.duckduckgo.com/lite/?${encodedQuery}`,
+  ];
+
+  for (const [index, endpoint] of endpoints.entries()) {
+    try {
+      const response = await fetch(endpoint, {
         ...SERVER_FETCH_INIT,
-        signal: AbortSignal.timeout(15_000),
+        signal: AbortSignal.timeout(index === 0 ? SEARCH_TIMEOUT_MS : 4_000),
         headers: {
           ...DEFAULT_FETCH_HEADERS,
-          Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
         },
+      });
+
+      if (!response.ok) {
+        console.error(`DuckDuckGo search returned ${response.status} for ${endpoint}`);
+        continue;
       }
+
+      const results = parseDuckDuckGoHtml(await response.text());
+      if (results.length > 0) return results;
+    } catch (error) {
+      console.error(`DuckDuckGo search failed for ${endpoint}:`, error);
+    }
+  }
+
+  return [];
+}
+
+function parseDuckDuckGoHtml(html: string): SearchResult[] {
+  const links = Array.from(html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi))
+    .map((match) => {
+      const attributes = match[1];
+      const className = attributes.match(/\bclass\s*=\s*['"]([^'"]*)['"]/i)?.[1] ?? "";
+      const href = attributes.match(/\bhref\s*=\s*['"]([^'"]*)['"]/i)?.[1];
+      return { className, href, text: match[2] };
+    })
+    .filter(
+      (link) =>
+        link.href &&
+        /(?:^|\s)(?:result__a|result-link)(?:\s|$)/i.test(link.className)
     );
 
-    if (!response.ok) {
-      console.error(`DuckDuckGo HTML search returned ${response.status}`);
-      return [];
-    }
+  const snippets = Array.from(
+    html.matchAll(/<(?:a|td)\b[^>]*class\s*=\s*['"](?:result__snippet|result-snippet)['"][^>]*>([\s\S]*?)<\/(?:a|td)>/gi)
+  ).map((match) => stripHtml(match[1]));
 
-    const html = await response.text();
-    const linkRegex = /<a[^>]+class="result__a"[^>]+href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
-    const snippetRegex = /<a[^>]+class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g;
-
-    const results: SearchResult[] = [];
-    const snippetMatches = Array.from(html.matchAll(snippetRegex));
-    let match: RegExpExecArray | null;
-    while ((match = linkRegex.exec(html)) && results.length < MAX_RESULTS) {
-      const rawUrl = decodeHtml(match[1]);
-      const title = stripHtml(match[2]);
-      const snippet = snippetMatches[results.length]?.[1]
-        ? stripHtml(snippetMatches[results.length][1])
-        : "";
-      // DuckDuckGo HTML wraps result URLs in redirect links like
-      // "//duckduckgo.com/l/?uddg=ENCODED_URL" or
-      // "/l/?uddg=ENCODED_URL". Extract the real destination so that
-      // fetchPageContent can crawl the actual result page.
-      const url = extractRealUrl(rawUrl);
-      results.push({ title: title || "Untitled", snippet, url });
-    }
-
-    return results;
-  } catch (error) {
-    console.error("DuckDuckGo HTML search failed:", error);
-    return [];
-  }
+  return links.slice(0, MAX_RESULTS).map((link, index) => ({
+    title: stripHtml(link.text) || "Untitled",
+    snippet: snippets[index] ?? "",
+    url: extractRealUrl(decodeHtml(link.href!)),
+  }));
 }
 
 function decodeHtml(value: string): string {
