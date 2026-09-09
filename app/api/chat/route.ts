@@ -44,6 +44,9 @@ const APPLY_INITIAL_PROMPT_TO_EVERY_MESSAGE = false;
 // for web-search query generation, file analysis, and chat when Deep Think
 // is off — none of them may ever carry hidden reasoning effort.
 const NO_REASONING = "none" as const;
+const FILE_ANALYSIS_INPUT_LIMIT = 80_000;
+const FILE_ANALYSIS_OUTPUT_LIMIT = 20_000;
+const FILE_CONTEXT_LIMIT = 60_000;
 
 const FILTER_PHRASES = [
   "This response is AI-generated, for reference only.",
@@ -524,120 +527,112 @@ export async function POST(req: Request) {
           const extractedContexts: string[] = [];
           const fileCount = fileTextParts.length;
 
-          // When there is only ONE file, skip the per-file analysis sub-call
-          // and keep the full file content directly in the message. Only
-          // multiple files trigger the sequential extraction to avoid overly
-          // heavy requests.
-          if (fileCount === 1) {
-            writer.write({
-              type: "data-file",
-              id: "file-scan-0",
-              data: { status: "ready", total: 1 },
-            });
-            // Keep the full file content as-is; fileContext stays empty so the
-            // raw "File: ..." text part is sent to the model directly.
-          } else {
-            // NOTE: data parts with the same type+id REPLACE each other in the
-            // AI SDK stream, so every event gets a unique id and the client
-            // aggregates the full state from the accumulated parts.
-            let eventSeq = 0;
-            const nextEventId = () => `file-scan-${eventSeq++}`;
+          // NOTE: data parts with the same type+id REPLACE each other in the
+          // AI SDK stream, so every event gets a unique id and the client
+          // aggregates the full state from the accumulated parts.
+          let eventSeq = 0;
+          const nextEventId = () => `file-scan-${eventSeq++}`;
+
+          writer.write({
+            type: "data-file",
+            id: nextEventId(),
+            data: { status: "Analyzing files: ", total: fileCount },
+          });
+
+          for (let i = 0; i < fileTextParts.length; i++) {
+            const text = fileTextParts[i].text;
+            const match = text.match(
+              /^File: (.+?)\nMime-Type: (.+?)\n\n([\s\S]*)$/
+            );
+            if (!match) continue;
+            const [, filename, mimeType, content] = match;
+
+            const cappedContent =
+              content.length > FILE_ANALYSIS_INPUT_LIMIT
+                ? content.slice(0, FILE_ANALYSIS_INPUT_LIMIT) +
+                  "\n\n[...truncated – content exceeds 80 000 characters]"
+                : content;
 
             writer.write({
               type: "data-file",
               id: nextEventId(),
-              data: { status: "Analyzing files: ", total: fileCount },
+              data: {
+                status: "reading",
+                filename,
+                mimeType,
+                index: i,
+                total: fileCount,
+              },
             });
 
-            for (let i = 0; i < fileTextParts.length; i++) {
-              const text = fileTextParts[i].text;
-              const match = text.match(
-                /^File: (.+?)\nMime-Type: (.+?)\n\n([\s\S]*)$/
-              );
-              if (!match) continue;
-              const [, filename, mimeType, content] = match;
-
-              const cappedContent =
-                content.length > 80_000
-                  ? content.slice(0, 80_000) +
-                    "\n\n[...truncated – content exceeds 80 000 characters]"
-                  : content;
-
-              writer.write({
-                type: "data-file",
-                id: nextEventId(),
-                data: {
-                  status: "reading",
-                  filename,
-                  mimeType,
-                  index: i,
-                  total: fileCount,
-                },
+            try {
+              const extracted = await runSubcallWithFallback(providerClients, {
+                modelId: MODELS.fileAnalysis,
+                startProvider: getFileAnalysisProviderPreference(),
+                system:
+                  "You are a file analysis tool. Read the following file and extract only the information that is relevant to the user's question. Be concise but thorough. If the file contains code, describe its structure, key functions, exports, and anything relevant to the question. Do not repeat the entire file — extract only what matters.",
+                messages: [
+                  {
+                    role: "user" as const,
+                    content: `File: ${filename} (type: ${mimeType})\n\n${cappedContent}\n\n---\nUser's question: ${userQuestion}\n\nExtract the relevant information from this file.`,
+                  },
+                ],
+                maxRetries: SUBCALL_MAX_RETRIES,
+                // File extraction is a utility sub-call — never reason.
+                reasoning: NO_REASONING,
+                // Hard deadline: a single slow/free provider call must not hang
+                // the entire chat response forever (it blocks the stream until
+                // the main model can begin). Abort after 45s and limit to 2
+                // endpoint attempts per file so a batch of N files can't stall
+                // indefinitely — the per-file error handler then skips the file
+                // gracefully and the main answer still streams.
+                abortSignal: AbortSignal.timeout(45_000),
+                maxAttempts: 2,
+                primaryModels: runtimePrimaryModels,
+                fallbackModels: runtimeFallbackModels,
               });
-
-              try {
-                const extracted = await runSubcallWithFallback(providerClients, {
-                  modelId: MODELS.fileAnalysis,
-                  startProvider: getFileAnalysisProviderPreference(),
-                  system:
-                    "You are a file analysis tool. Read the following file and extract only the information that is relevant to the user's question. Be concise but thorough. If the file contains code, describe its structure, key functions, exports, and anything relevant to the question. Do not repeat the entire file — extract only what matters.",
-                  messages: [
-                    {
-                      role: "user" as const,
-                      content: `File: ${filename} (type: ${mimeType})\n\n${cappedContent}\n\n---\nUser's question: ${userQuestion}\n\nExtract the relevant information from this file.`,
-                    },
-                  ],
-                  maxRetries: SUBCALL_MAX_RETRIES,
-                  // File extraction is a utility sub-call — never reason.
-                  reasoning: NO_REASONING,
-                  // Hard deadline: a single slow/free provider call must not hang
-                  // the entire chat response forever (it blocks the stream until
-                  // the main model can begin). Abort after 45s and limit to 2
-                  // endpoint attempts per file so a batch of N files can't stall
-                  // indefinitely — the per-file error handler then skips the file
-                  // gracefully and the main answer still streams.
-                  abortSignal: AbortSignal.timeout(45_000),
-                  maxAttempts: 2,
-                  primaryModels: runtimePrimaryModels,
-                  fallbackModels: runtimeFallbackModels,
-                });
-                const trimmed = filterResponseText(extracted).trim();
-                if (trimmed) {
-                  extractedContexts.push(`### ${filename}\n\n${trimmed}`);
-                }
-              } catch (error) {
-                console.error(
-                  `[chat] file extraction failed for ${filename}`,
-                  error
-                );
+              const trimmed = filterResponseText(extracted)
+                .trim()
+                .slice(0, FILE_ANALYSIS_OUTPUT_LIMIT);
+              if (trimmed) {
+                extractedContexts.push(`### ${filename}\n\n${trimmed}`);
               }
-
-              writer.write({
-                type: "data-file",
-                id: nextEventId(),
-                data: {
-                  status: "analyzed",
-                  filename,
-                  mimeType,
-                  index: i,
-                  total: fileCount,
-                },
-              });
+            } catch (error) {
+              console.error(
+                `[chat] file extraction failed for ${filename}`,
+                error
+              );
             }
 
             writer.write({
               type: "data-file",
               id: nextEventId(),
-              data: { status: "done", total: fileCount },
+              data: {
+                status: "analyzed",
+                filename,
+                mimeType,
+                index: i,
+                total: fileCount,
+              },
             });
           }
 
-          if (extractedContexts.length > 0) {
-            fileContext = extractedContexts.join("\n\n");
-            // Replace the full file content in the last user message with a
-            // compact reference so the final request is lightweight.
-            const lastUserMsgIdx = normalizedMessages.indexOf(lastUserMsg!);
-            const strippedParts = lastUserMsg!.parts.map((part) => {
+          writer.write({
+            type: "data-file",
+            id: nextEventId(),
+            data: { status: "done", total: fileCount },
+          });
+
+          fileContext = extractedContexts
+            .join("\n\n")
+            .slice(0, FILE_CONTEXT_LIMIT);
+
+          // File text is already analyzed above. Replace it in every message,
+          // including older turns, so attachment history cannot grow without
+          // bound and overflow the final model context window.
+          const strippedMessages = normalizedMessages.map((message) => ({
+            ...message,
+            parts: message.parts.map((part) => {
               if (
                 part.type === "text" &&
                 (part as { text?: string }).text?.startsWith("File: ")
@@ -645,21 +640,20 @@ export async function POST(req: Request) {
                 const nameMatch = (part as { text: string }).text.match(
                   /^File: (.+?)\n/
                 );
+                const isCurrentFile = message === lastUserMsg;
                 return {
                   type: "text" as const,
-                  text: `[File: ${nameMatch?.[1] ?? "attachment"} — context extracted below]`,
+                  text: isCurrentFile
+                    ? fileContext
+                      ? `[File: ${nameMatch?.[1] ?? "attachment"} — context extracted below]`
+                      : `[File: ${nameMatch?.[1] ?? "attachment"} — analysis unavailable]`
+                    : `[File: ${nameMatch?.[1] ?? "attachment"} — previously analyzed]`,
                 };
               }
               return part;
-            });
-            const strippedMessages = [...normalizedMessages];
-            strippedMessages[lastUserMsgIdx] = {
-              ...lastUserMsg!,
-              parts: strippedParts,
-            } as any;
-            responseModelMessages =
-              await convertToModelMessages(strippedMessages);
-          }
+            }),
+          }));
+          responseModelMessages = await convertToModelMessages(strippedMessages);
         }
 
         // --- Web search (disabled when files are attached) ---

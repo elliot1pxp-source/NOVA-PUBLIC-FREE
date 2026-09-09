@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Clock, AlertTriangle } from "lucide-react";
+import { ArrowLeft, Clock, AlertTriangle, Trash2 } from "lucide-react";
 import { getAdminKey } from "@/lib/paid-tier";
 import { cn } from "@/lib/utils";
 
@@ -37,10 +37,89 @@ const formatHistoryValue = (value: any): string => {
   return JSON.stringify(value, null, 2);
 };
 
+const COLLAPSE_LENGTH = 200;
+
+const ValuePanel = ({
+  value,
+  isExpanded,
+  onToggleExpand,
+}: {
+  value: any;
+  isExpanded: boolean;
+  onToggleExpand: () => void;
+}) => {
+  const formatted = formatHistoryValue(value);
+  const needsCollapse = formatted.length > COLLAPSE_LENGTH;
+
+  return (
+    <>
+      <pre className="whitespace-pre-wrap break-words text-[11px] leading-5">
+        {needsCollapse && !isExpanded ? `${formatted.slice(0, COLLAPSE_LENGTH)}…` : formatted}
+      </pre>
+      {needsCollapse && (
+        <button
+          type="button"
+          onClick={onToggleExpand}
+          className="text-[9px] text-[#6d7288] hover:text-white"
+        >
+          {isExpanded ? "Less" : "Expand"}
+        </button>
+      )}
+    </>
+  );
+};
+
 export default function GlobalSettingsHistoryPage() {
   const [history, setHistory] = useState<GlobalSettingsHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [expandedValues, setExpandedValues] = useState<Set<string>>(new Set());
+  const [deletingSet, setDeletingSet] = useState<Set<string>>(new Set());
+
+  const toggleExpand = (id: string, key: string, type: "before" | "after") =>
+    setExpandedValues((prev) => {
+      const next = new Set(prev);
+      const token = `${id}-${key}-${type}`;
+      if (next.has(token)) {
+        next.delete(token);
+      } else {
+        next.add(token);
+      }
+      return next;
+    });
+
+  const isExpanded = (id: string, key: string, type: "before" | "after") =>
+    expandedValues.has(`${id}-${key}-${type}`);
+
+  const handleDelete = async (id: string) => {
+    setDeletingSet((prev) => new Set(prev).add(id));
+    try {
+      const response = await fetch(`/api/admin/global-settings/history`, {
+        method: "DELETE",
+        cache: "no-store",
+        headers: {
+          Authorization: `Bearer ${getAdminKey()}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ id }),
+      });
+
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to delete entry");
+      }
+
+      setHistory((prev) => prev.filter((entry) => entry.id !== id));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDeletingSet((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+    }
+  };
 
   useEffect(() => {
     const loadHistory = async () => {
@@ -111,9 +190,30 @@ export default function GlobalSettingsHistoryPage() {
                     <h2 className="text-sm font-semibold text-white">{entry.label || "Global settings updated"}</h2>
                     <p className="text-[11px] text-[#8c8f9c]">{new Date(entry.timestamp).toLocaleString()} · {entry.changedBy}</p>
                   </div>
-                  <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">
-                    <Clock className="w-3 h-3" />
-                    {Object.keys(entry.changes).length} change{Object.keys(entry.changes).length === 1 ? "" : "s"}
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">
+                      <Clock className="w-3 h-3" />
+                      {Object.keys(entry.changes).length} change{Object.keys(entry.changes).length === 1 ? "" : "s"}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(entry.id)}
+                      disabled={deletingSet.has(entry.id)}
+                      className={cn(
+                        "p-1.5 rounded-lg text-rose-400",
+                        deletingSet.has(entry.id)
+                          ? "bg-white/10 cursor-not-allowed opacity-60"
+                          : "bg-rose-500/5 hover:bg-rose-500/10"
+                      )}
+                      title="Delete this history entry"
+                      aria-label="Delete history entry"
+                    >
+                      {deletingSet.has(entry.id) ? (
+                        <ArrowLeft className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Trash2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
                   </div>
                 </div>
 
@@ -127,11 +227,19 @@ export default function GlobalSettingsHistoryPage() {
                       <div className="mt-2 grid gap-2 md:grid-cols-2">
                         <div className="rounded-xl bg-[#111217] p-3 text-[11px] text-[#c1c5d0]">
                           <div className="font-semibold text-[#8c8f9c] mb-1">Before</div>
-                          <pre className="whitespace-pre-wrap break-words text-[11px] leading-5">{formatHistoryValue(change.before)}</pre>
+                          <ValuePanel
+                            value={change.before}
+                            isExpanded={isExpanded(entry.id, key, "before")}
+                            onToggleExpand={() => toggleExpand(entry.id, key, "before")}
+                          />
                         </div>
                         <div className="rounded-xl bg-[#111217] p-3 text-[11px] text-[#c1c5d0]">
                           <div className="font-semibold text-[#8c8f9c] mb-1">After</div>
-                          <pre className="whitespace-pre-wrap break-words text-[11px] leading-5">{formatHistoryValue(change.after)}</pre>
+                          <ValuePanel
+                            value={change.after}
+                            isExpanded={isExpanded(entry.id, key, "after")}
+                            onToggleExpand={() => toggleExpand(entry.id, key, "after")}
+                          />
                         </div>
                       </div>
                     </div>

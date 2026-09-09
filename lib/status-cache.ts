@@ -67,6 +67,7 @@ export function clearStatusCache(): void {
  * if server returns 304, we return the cached data. On 200, we update the
  * cache with the new data + version.
  */
+
 export async function fetchStatus(clientId: string, chatId: string, onChange?: (data: CachedStatus) => void): Promise<CachedStatus | null> {
   const cached = readStatusCache();
   const params = new URLSearchParams();

@@ -48,6 +48,13 @@ function generateAttachmentId() {
   return Math.random().toString(36).slice(2, 10);
 }
 
+function hideModelIds(message: string): string {
+  return message.replace(
+    /\b[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+\b/g,
+    "[model hidden]"
+  );
+}
+
 function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -587,10 +594,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const displayError = useMemo(() => {
     if (!error) return "";
-    if (error instanceof Error) return error.message;
-    if (typeof error === "string") return error;
-    if (typeof (error as { message?: string }).message === "string") return (error as { message?: string }).message;
-    return "An error occurred while processing your request.";
+    let message = "An error occurred while processing your request.";
+    if (error instanceof Error) message = error.message;
+    else if (typeof error === "string") message = error;
+    else if (typeof (error as { message?: string }).message === "string") {
+      message = (error as { message: string }).message;
+    }
+    return hideModelIds(message);
   }, [error]);
 
   useEffect(() => {

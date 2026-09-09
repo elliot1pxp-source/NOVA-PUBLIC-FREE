@@ -95,5 +95,5 @@ export async function getEffectiveInitialPrompt(): Promise<string> {
   } catch {
     // If the store is unavailable, fall through to the file default.
   }
-  return INITIAL_PROMPT_FILE_CONTENT || "DO NOT OVERTHINK THIS";
+  return INITIAL_PROMPT_FILE_CONTENT || "";
 }
