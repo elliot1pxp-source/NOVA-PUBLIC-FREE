@@ -13,9 +13,6 @@ export type SearchResult = {
   content?: string;
 };
 
-const USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
-
 // Every outbound request from the server is made with credentials: "omit" so
 // the server never forwards the caller's cookies, session tokens, or any other
 // ambient auth to a third-party (or attacker-controlled) URL. We also only send
@@ -86,12 +83,6 @@ function isPublicHttpUrl(url: string): boolean {
   return true;
 }
 
-const DEFAULT_FETCH_HEADERS = {
-  "User-Agent": USER_AGENT,
-  Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
-  "Accept-Language": "en-US,en;q=0.9",
-};
-
 const MAX_RESULTS = 4;
 const MAX_PAGE_TEXT_LENGTH = 100_000;
 // Hard cap on the per-result page text we return to the model. Web-search
@@ -136,7 +127,6 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
       ...SERVER_FETCH_INIT,
       signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
       headers: {
-        ...DEFAULT_FETCH_HEADERS,
         Accept: "text/html,application/xhtml+xml",
       },
     });
@@ -240,126 +230,13 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
   }
 }
 
-async function searchDuckDuckGoHtml(query: string): Promise<SearchResult[]> {
-  const encodedQuery = new URLSearchParams({ q: query }).toString();
-  const endpoints = [
-    `https://html.duckduckgo.com/html/?${encodedQuery}`,
-    `https://lite.duckduckgo.com/lite/?${encodedQuery}`,
-  ];
-
-  for (const [index, endpoint] of endpoints.entries()) {
-    try {
-      const response = await fetch(endpoint, {
-        ...SERVER_FETCH_INIT,
-        signal: AbortSignal.timeout(index === 0 ? SEARCH_TIMEOUT_MS : 4_000),
-        headers: {
-          ...DEFAULT_FETCH_HEADERS,
-          Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.8",
-        },
-      });
-
-      if (!response.ok) {
-        console.error(`DuckDuckGo search returned ${response.status} for ${endpoint}`);
-        continue;
-      }
-
-      const results = parseDuckDuckGoHtml(await response.text());
-      if (results.length > 0) return results;
-    } catch (error) {
-      console.error(`DuckDuckGo search failed for ${endpoint}:`, error);
-    }
-  }
-
-  return [];
-}
-
-function parseDuckDuckGoHtml(html: string): SearchResult[] {
-  const links = Array.from(html.matchAll(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi))
-    .map((match) => {
-      const attributes = match[1];
-      const className = attributes.match(/\bclass\s*=\s*['"]([^'"]*)['"]/i)?.[1] ?? "";
-      const href = attributes.match(/\bhref\s*=\s*['"]([^'"]*)['"]/i)?.[1];
-      return { className, href, text: match[2] };
-    })
-    .filter(
-      (link) =>
-        link.href &&
-        /(?:^|\s)(?:result__a|result-link)(?:\s|$)/i.test(link.className)
-    );
-
-  const snippets = Array.from(
-    html.matchAll(/<(?:a|td)\b[^>]*class\s*=\s*['"](?:result__snippet|result-snippet)['"][^>]*>([\s\S]*?)<\/(?:a|td)>/gi)
-  ).map((match) => stripHtml(match[1]));
-
-  return links.slice(0, MAX_RESULTS).map((link, index) => ({
-    title: stripHtml(link.text) || "Untitled",
-    snippet: snippets[index] ?? "",
-    url: extractRealUrl(decodeHtml(link.href!)),
-  }));
-}
-
-function decodeHtml(value: string): string {
-  return value
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&#x27;/g, "'")
-    .replace(/&#39;/g, "'");
-}
-
-/**
- * DuckDuckGo HTML endpoint wraps result URLs in redirect links. Extract the
- * real destination from either the `uddg` (DdgGo redirect) or `rut` params,
- * or return the URL unchanged if it's already a direct link.
- */
-function extractRealUrl(url: string): string {
-  try {
-    // Handle protocol-relative URLs (//duckduckgo.com/...) — try parsing as absolute
-    const parsed = new URL(url, "https://duckduckgo.com");
-    if (parsed.hostname.includes("duckduckgo.com") || parsed.hostname.includes("duck.com")) {
-      // DuckDuckGo redirect link: extract the real URL from the uddg param
-      const redirectParam = parsed.searchParams.get("uddg") || parsed.searchParams.get("rut");
-      if (redirectParam) {
-        // The uddg param is itself double-URL-encoded
-        let decoded = decodeHtml(redirectParam);
-        // Decode progressively until stable (DuckDuckGo uses nested encoding)
-        for (let i = 0; i < 3; i++) {
-          const next = decodeURIComponent(decoded);
-          if (next === decoded) break;
-          decoded = next;
-        }
-        return decoded;
-      }
-      // If it's a DDG redirect but no uddg param, return empty so we skip crawling
-      return "";
-    }
-    // Direct URL — return as-is
-    return url;
-  } catch {
-    // If URL parsing fails, return the original
-    return url;
-  }
-}
-
-// --- Replace search function ---
-// DuckDuckGo is the primary (zero-cost, no API key) search source; Serper is
-// kept as a fallback for when DDG is rate-limited or returns nothing.
-export async function searchDuckDuckGo(query: string, serperApiKey?: string): Promise<SearchResult[]> {
-  const ddgResults = await searchDuckDuckGoHtml(query);
-  if (ddgResults.length > 0) {
-    return ddgResults;
-  }
-  return searchSerper(query, serperApiKey);
-}
-
 /**
  * Finds the best search results and retrieves their readable page text.
  * Uses Serper Scrape API for top 3 results, falls back to raw HTML fetch for the rest.
  */
 export async function searchWithPageContent(query: string, serperApiKey?: string): Promise<SearchResult[]> {
   const apiKey = serperApiKey || process.env.SERPER_API_KEY;
-  const results = await searchDuckDuckGo(query, serperApiKey);
+  const results = await searchSerper(query, serperApiKey);
 
   const capContent = (r: SearchResult): SearchResult => ({
     ...r,
@@ -403,6 +280,6 @@ export async function GET(req: Request) {
   if (!q) {
     return NextResponse.json({ results: [] });
   }
-  const results = await searchDuckDuckGo(q);
+  const results = await searchSerper(q);
   return NextResponse.json({ results });
 }
