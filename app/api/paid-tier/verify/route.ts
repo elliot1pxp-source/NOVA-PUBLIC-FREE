@@ -66,7 +66,6 @@ export async function POST(req: Request) {
           data: {
             code: fresh.code,
             expiresAt: fresh.expiresAt,
-            tokens: fresh.tokens,
           },
         });
       }
@@ -88,7 +87,6 @@ export async function POST(req: Request) {
           data: {
             code: fresh.code,
             expiresAt: fresh.expiresAt,
-            tokens: fresh.tokens,
           },
         });
       }
@@ -115,7 +113,6 @@ export async function POST(req: Request) {
         data: {
           code: fresh.code,
           expiresAt: fresh.expiresAt,
-          tokens: fresh.tokens,
         },
       });
     });

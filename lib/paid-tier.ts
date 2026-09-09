@@ -15,13 +15,6 @@ export type ServerMode = "global" | "paid";
 export type PaidTierData = {
   code: string;
   expiresAt: string; // ISO string - server-controlled expiry
-  tokens: {
-    MAIN_BASED_URL_KEY?: string;
-    FALLBACK_API_KEY?: string;
-    SERPER_API_KEY: string;
-    MAIN_BASED_URL?: string;
-    FALLBACK_BASED_URL?: string;
-  };
   verified: boolean;
 };
 
@@ -122,12 +115,6 @@ export function getPaidTierExpiryDate(): Date | null {
   return new Date(data.expiresAt);
 }
 
-export function getPaidTierTokens() {
-  const data = getPaidTierData();
-  if (!data) return null;
-  return data.tokens;
-}
-
 export function isPaidUser(): boolean {
   return getPaidTierData() !== null;
 }
@@ -165,7 +152,6 @@ export async function refreshPaidTierStatus(): Promise<boolean> {
         setPaidTierData({
           code: data.data.code,
           expiresAt: data.data.expiresAt,
-          tokens: data.data.tokens,
           verified: true,
         });
         setServerMode("paid");

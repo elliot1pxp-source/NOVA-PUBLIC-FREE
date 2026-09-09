@@ -46,7 +46,6 @@ export async function POST(req: Request) {
       data: {
         code: found.code,
         expiresAt: found.expiresAt,
-        tokens: found.tokens,
       },
     });
   } catch (err) {

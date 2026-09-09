@@ -209,7 +209,6 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
         setPaidTierData({
           code: data.data.code,
           expiresAt: data.data.expiresAt,
-          tokens: data.data.tokens,
           verified: true,
         });
 
