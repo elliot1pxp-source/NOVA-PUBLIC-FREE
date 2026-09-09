@@ -751,12 +751,14 @@ export async function POST(req: Request) {
                       return { results };
                     } catch (error) {
                       console.error("[chat] web search tool failed", error);
+                      const errorMessage =
+                        error instanceof Error ? error.message : "Web search request failed";
                       writer.write({
                         type: "data-search",
                         id: "search",
-                        data: { status: "error", query },
+                        data: { status: "error", query, error: errorMessage },
                       });
-                      return { results: [] };
+                      return { results: [], error: errorMessage };
                     }
                   },
                 }),

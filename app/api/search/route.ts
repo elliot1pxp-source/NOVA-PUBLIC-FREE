@@ -193,8 +193,7 @@ async function scrapeTopResultsWithSerper(results: SearchResult[], apiKey: strin
 async function searchSerper(query: string, customApiKey?: string): Promise<SearchResult[]> {
   const apiKey = customApiKey || process.env.SERPER_API_KEY;
   if (!apiKey) {
-    console.error("SERPER_API_KEY is not set in environment variables");
-    return [];
+    throw new Error("SERPER_API_KEY is not configured");
   }
 
   try {
@@ -213,8 +212,16 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
     });
 
     if (!response.ok) {
-      console.error(`Serper API returned ${response.status}: ${await response.text()}`);
-      return [];
+      const detail = await response.text();
+      console.error(`Serper API returned ${response.status}: ${detail}`);
+      let message = `Serper API returned ${response.status}`;
+      try {
+        const parsed = JSON.parse(detail) as { message?: string };
+        if (parsed.message) message = parsed.message;
+      } catch {
+        // Keep the status-only message when Serper does not return JSON.
+      }
+      throw new Error(message);
     }
 
     const data = await response.json();
@@ -226,7 +233,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
     }));
   } catch (error) {
     console.error("Serper API fetch failed:", error);
-    return [];
+    throw error instanceof Error ? error : new Error("Serper API request failed");
   }
 }
 
@@ -280,6 +287,11 @@ export async function GET(req: Request) {
   if (!q) {
     return NextResponse.json({ results: [] });
   }
-  const results = await searchSerper(q);
-  return NextResponse.json({ results });
+  try {
+    const results = await searchSerper(q);
+    return NextResponse.json({ results });
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Search request failed";
+    return NextResponse.json({ results: [], error: message }, { status: 502 });
+  }
 }
