@@ -13,19 +13,15 @@ import {
   Pencil,
   PanelLeftClose,
   PanelLeftOpen,
-  MessageSquare,
   X,
   Sparkles,
-  Upload,
-  FileText,
-  ChevronDown,
   Crown,
   List,
+  Ghost,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SettingsDialog } from "@/components/settings-dialog";
-import { ModelSettings, ChatFile, loadChatFiles, saveChatFiles, deleteChatFile, clearAllChatFiles } from "@/lib/storage";
-import { getSupportedAttachmentMimeType, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_ACCEPT } from "@/lib/attachments";
+import { ModelSettings, clearAllChatFiles } from "@/lib/storage";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
@@ -45,6 +41,8 @@ type Props = {
   chats: Chat[];
   activeChatId: string | null;
   onNewChat: () => void;
+  temporaryMode: boolean;
+  onToggleTemporary: () => void;
   onSelectChat: (id: string) => void;
   onTogglePin: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
@@ -227,313 +225,10 @@ function ChatItem({
 function SectionLabel({ label, count }: { label: string; count?: number }) {
   return (
     <div className="px-3 pt-4 pb-1.5 flex items-center justify-between select-none">
-      <span className="text-[10px] font-bold tracking-widest text-[#5e616e] uppercase">
-        {label}
-      </span>
+      <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#5e616e]">{label}</span>
       {count !== undefined && count > 0 && (
-        <span className="text-[10px] font-mono text-[#4a4d5a] bg-white/[0.04] px-1.5 py-0.2 rounded-md">
-          {count}
-        </span>
+        <span className="text-[10px] font-mono text-[#4a4d5a] bg-white/[0.04] px-1.5 py-0.2 rounded-md">{count}</span>
       )}
-    </div>
-  );
-}
-
-function formatBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes}B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)}KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)}MB`;
-}
-
-function UploadFilesModal({
-  chats,
-  isOpen,
-  onClose,
-}: {
-  chats: Chat[];
-  isOpen: boolean;
-  onClose: () => void;
-}) {
-  const [selectedChatId, setSelectedChatId] = useState<string>("");
-  const [files, setFiles] = useState<ChatFile[]>([]);
-  const [uploadError, setUploadError] = useState("");
-  const [uploading, setUploading] = useState(false);
-  const [dropdownOpen, setDropdownOpen] = useState(false);
-
-const isMobile = useIsMobile();
-
-  // Centered dialog without drag/resize capability — positioned via CSS so
-  // the dialog can never be dragged or resized off-screen.
-  const dialogClass = isMobile
-    ? "inset-0 w-full h-full max-w-none"
-    : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] max-w-[90vw] max-h-[90vh]";
-
-  // When the dialog is shrunk below 560px wide, drop the larger "sm:" sizes so
-  // the internal items and buttons scale down with the dialog.
-  const compact = isMobile || (typeof window !== "undefined" && window.innerWidth < 600);
-  const sz = (small: string, large: string) => (compact ? small : `${small} ${large}`);
-
-  const fileInputRef = useRef<HTMLInputElement>(null);
-  const dropdownRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    if (isOpen && selectedChatId) {
-      setFiles(loadChatFiles(selectedChatId));
-      setUploadError("");
-    }
-  }, [isOpen, selectedChatId]);
-
-  useEffect(() => {
-    if (!dropdownOpen) return;
-    const handleClick = (e: MouseEvent) => {
-      if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
-        setDropdownOpen(false);
-      }
-    };
-    window.addEventListener("click", handleClick);
-    return () => window.removeEventListener("click", handleClick);
-  }, [dropdownOpen]);
-
-  const handleFileChange = useCallback(
-    async (fileList: FileList | null) => {
-      if (!fileList || !selectedChatId) return;
-      setUploadError("");
-      setUploading(true);
-
-      const selectedFiles = Array.from(fileList);
-
-      // Keep the chat's file library from growing unbounded; a later message
-      // can only embed a handful of files at once anyway.
-      const batchCheck = validateAttachmentBatch(selectedFiles);
-      if (!batchCheck.valid) {
-        setUploadError(batchCheck.error || "Invalid files");
-        setUploading(false);
-        return;
-      }
-
-      const newFiles: ChatFile[] = [];
-      for (const file of selectedFiles) {
-        const validation = validateFileSize(file);
-        if (!validation.valid) {
-          setUploadError(validation.error || "Invalid file");
-          setUploading(false);
-          return;
-        }
-
-        const mimeType =
-          getSupportedAttachmentMimeType({ mimeType: file.type, filename: file.name }) ||
-          "application/octet-stream";
-
-        const dataUrl = await new Promise<string>((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(reader.result as string);
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(file);
-        });
-
-        newFiles.push({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-          name: file.name,
-          mimeType,
-          size: file.size,
-          dataUrl,
-          createdAt: new Date().toISOString(),
-        });
-      }
-
-      const existing = loadChatFiles(selectedChatId);
-      const combined = [...existing, ...newFiles];
-      saveChatFiles(selectedChatId, combined);
-      setFiles(combined);
-      setUploading(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
-    },
-    [selectedChatId]
-  );
-
-  const handleDeleteFile = useCallback(
-    (fileId: string) => {
-      if (!selectedChatId) return;
-      deleteChatFile(selectedChatId, fileId);
-      setFiles(loadChatFiles(selectedChatId));
-    },
-    [selectedChatId]
-  );
-
-  if (!isOpen) return null;
-
-  const selectedChat = chats.find((c) => c.id === selectedChatId);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md animate-in fade-in duration-200"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className={cn(
-          dialogClass,
-          "fixed z-50",
-          "flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 border border-white/10 p-4 sm:p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl",
-          "animate-in zoom-in-95 duration-200"
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div
-          className={cn(
-            sz("mb-1 text-[10px]", "sm:text-[11px]") + " font-bold uppercase tracking-wider text-[#8c8f9c]"
-          )}
-        >
-          Upload Files
-        </div>
-        <div className={sz("mb-3 text-lg", "sm:mb-4 sm:text-xl") + " font-semibold text-white"}>Manage Chat Files</div>
-
-        <div className={sz("mb-3", "sm:mb-4")}>
-          <label className={sz("block text-[10px] font-medium text-[#8c8f9c] mb-1.5", "sm:text-xs sm:mb-2")}>
-            Select a chat
-          </label>
-          <div className="relative" ref={dropdownRef}>
-            <button
-              type="button"
-              onClick={() => setDropdownOpen((v) => !v)}
-              className={sz("w-full flex items-center justify-between bg-white/[0.05] border border-white/10 rounded-xl px-3 py-2.5", "sm:rounded-2xl sm:px-4 sm:py-3 sm:text-sm") + " text-[10px] text-white hover:bg-white/[0.09] focus:outline-none transition-all text-left"}
-            >
-              <span className={cn("truncate", !selectedChat && "text-[#5e616e]")}>
-                {selectedChat ? selectedChat.title : "Choose a conversation…"}
-              </span>
-              <ChevronDown
-                className={cn(
-                  sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " text-[#8c8f9c] transition-transform duration-200 flex-shrink-0 ml-2",
-                  dropdownOpen && "rotate-180"
-                )}
-              />
-            </button>
-
-            {dropdownOpen && (
-              <div className={sz("absolute left-0 right-0 top-full mt-2 z-50 max-h-72 overflow-y-auto rounded-xl bg-[#141419]/98 border border-white/10 shadow-2xl backdrop-blur-2xl p-1.5 space-y-0.5", "sm:rounded-2xl sm:p-2 sm:space-y-1") + " animate-in fade-in slide-in-from-top-1 duration-150 scrollbar-thin scrollbar-thumb-white/20"}>
-                {chats.length === 0 ? (
-                  <div className={sz("px-2.5 py-2.5 text-[10px]", "sm:text-xs") + " text-[#5e616e] text-center"}>
-                    No conversations available
-                  </div>
-                ) : (
-                  chats.map((chat) => (
-                    <button
-                      key={chat.id}
-                      type="button"
-                      onClick={() => {
-                        setSelectedChatId(chat.id);
-                        setDropdownOpen(false);
-                      }}
-                      className={cn(
-                        sz("w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-[10px]", "sm:gap-3 sm:px-3.5 sm:py-2.5 sm:text-sm") + " text-left transition-colors",
-                        selectedChatId === chat.id
-                          ? "bg-white/15 text-white font-medium"
-                          : "text-[#ccc] hover:bg-white/10 hover:text-white"
-                      )}
-                    >
-                      <MessageSquare className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " flex-shrink-0 text-[#8c8f9c]"} />
-                      <span className="truncate flex-1">{chat.title}</span>
-                    </button>
-                  ))
-                )}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {selectedChatId && (
-          <>
-            <input
-              ref={fileInputRef}
-              type="file"
-              multiple
-              accept={SUPPORTED_ATTACHMENT_ACCEPT}
-              className="hidden"
-              onChange={(e) => handleFileChange(e.target.files)}
-            />
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              disabled={uploading}
-              className={sz("w-full flex items-center justify-center gap-1.5 px-3 py-3 rounded-xl", "sm:gap-2 sm:px-4 sm:rounded-2xl sm:text-xs") + " bg-white/[0.04] border border-white/10 hover:bg-white/[0.08] text-[10px] font-medium text-[#8c8f9c] hover:text-white transition-all disabled:opacity-50"}
-            >
-              <Upload className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4")} />
-              {uploading ? "Uploading…" : "Click to upload files to this chat"}
-            </button>
-
-            {uploadError && (
-              <p className={sz("mt-1.5 text-[10px]", "sm:mt-2 sm:text-xs") + " text-rose-400"}>{uploadError}</p>
-            )}
-
-            <div className={sz("mt-3", "sm:mt-4")}>
-              <div className={sz("flex items-center justify-between mb-1.5", "sm:mb-2")}>
-                <span className={sz("text-[10px]", "sm:text-[11px]") + " font-bold uppercase tracking-wider text-[#5e616e]"}>
-                  Files in this chat
-                </span>
-                <span className={sz("text-[9px]", "sm:text-[10px]") + " text-[#8c8f9c]"}>{files.length} file(s)</span>
-              </div>
-
-              {files.length === 0 ? (
-                <div className={sz("text-center py-4 text-[10px] bg-white/[0.03] border border-white/5 rounded-xl", "sm:py-6 sm:text-xs sm:rounded-2xl") + " text-[#5e616e]"}>
-                  No files uploaded yet for this chat
-                </div>
-              ) : (
-                <div className={sz("space-y-1 max-h-52 overflow-y-auto scrollbar-thin scrollbar-thumb-white/10 pr-1", "sm:max-h-60")}>
-                  {files.map((file) => (
-                    <div
-                      key={file.id}
-                      className={sz("flex items-center gap-2 px-2.5 py-1.5 rounded-xl", "sm:px-3 sm:py-2") + " bg-white/[0.04] border border-white/5 hover:bg-white/[0.08] transition-colors group"}
-                    >
-                      {file.mimeType.startsWith("image/") ? (
-                        <img
-                          src={file.dataUrl}
-                          alt={file.name}
-                          className={sz("w-6 h-6 rounded-lg object-cover flex-shrink-0", "sm:w-7 sm:h-7")}
-                        />
-                      ) : (
-                        <FileText className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " text-[#8c8f9c] flex-shrink-0"} />
-                      )}
-                      <div className="flex-1 min-w-0">
-                        <div className={sz("text-[10px]", "sm:text-xs") + " text-white truncate font-medium"}>{file.name}</div>
-                        <div className={sz("text-[9px]", "sm:text-[10px]") + " text-[#8c8f9c]"}>
-                          {formatBytes(file.size)} · {file.mimeType}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteFile(file.id)}
-                        className="p-1 rounded-lg text-[#8c8f9c] hover:text-rose-400 hover:bg-rose-950/40 transition-colors opacity-0 group-hover:opacity-100"
-                        aria-label="Delete file"
-                      >
-                        <Trash2 className={sz("w-3 h-3", "sm:w-3.5 sm:h-3.5")} />
-                      </button>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          </>
-        )}
-
-        {!selectedChatId && (
-          <div className={sz("text-center py-6 text-[10px]", "sm:py-8 sm:text-xs") + " text-[#5e616e]"}>
-            Select a chat above to manage its files
-          </div>
-        )}
-
-        <div className="flex items-center justify-end gap-2 mt-4 sm:mt-5">
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-full bg-white text-black hover:bg-white/90 px-4 sm:px-5 py-1.5 sm:py-2 text-[10px] sm:text-xs font-semibold transition-all active:scale-95 shadow-md"
-          >
-            Done
-          </button>
-        </div>
-
-        {/* Resize handle removed — dialog is no longer resizable/draggable. */}
-      </div>
     </div>
   );
 }
@@ -542,6 +237,8 @@ export function NovaSidebar({
   chats,
   activeChatId,
   onNewChat,
+  temporaryMode,
+  onToggleTemporary,
   onSelectChat,
   onTogglePin,
   onRenameChat,
@@ -558,7 +255,6 @@ export function NovaSidebar({
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
   const [bulkDeletePending, setBulkDeletePending] = useState(false);
-  const [uploadFilesOpen, setUploadFilesOpen] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
   const isMobile = useIsMobile();
@@ -890,7 +586,7 @@ export function NovaSidebar({
             </div>
           )}
 
-          {/* Action Buttons: New Chat & Upload */}
+          {/* Action Buttons */}
           <div className="px-3 pt-1 pb-2 space-y-1 flex-shrink-0">
             <button
               onClick={() => {
@@ -911,15 +607,22 @@ export function NovaSidebar({
             </button>
 
             <button
-              onClick={() => setUploadFilesOpen(true)}
-              className="w-full flex items-center justify-between px-3.5 py-2 rounded-xl bg-white/[0.03] hover:bg-white/[0.08] text-[#8c8f9c] hover:text-white text-xs font-medium transition-all duration-200 active:scale-[0.98]"
+              type="button"
+              onClick={onToggleTemporary}
+              className={cn(
+                "w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all duration-200 active:scale-[0.98]",
+                temporaryMode
+                  ? "bg-slate-500/20 border border-slate-400/25 text-slate-200"
+                  : "bg-white/[0.03] border border-transparent text-[#8c8f9c] hover:bg-white/[0.08] hover:text-white"
+              )}
+              aria-pressed={temporaryMode}
+              title={temporaryMode ? "Leave temporary chat" : "Start a temporary chat"}
             >
-              <div className="flex items-center gap-2.5">
-                <div className="p-1 rounded-md bg-white/5 text-[#8c8f9c] group-hover:text-white transition-colors">
-                  <Upload className="w-3.5 h-3.5" />
-                </div>
-                <span className="font-medium">Upload files</span>
-              </div>
+              <span className="flex items-center gap-2.5">
+                <Ghost className="w-3.5 h-3.5" />
+                <span>Temporary chat</span>
+              </span>
+              <span className={cn("h-1.5 w-1.5 rounded-full", temporaryMode ? "bg-slate-300" : "bg-[#5e616e]")} />
             </button>
           </div>
 
@@ -1044,13 +747,6 @@ export function NovaSidebar({
           </div>
         </div>
       </aside>
-
-      {/* Upload Files Modal */}
-      <UploadFilesModal
-        chats={chats}
-        isOpen={uploadFilesOpen}
-        onClose={() => setUploadFilesOpen(false)}
-      />
 
       {/* Settings Dialog Modal */}
       <SettingsDialog

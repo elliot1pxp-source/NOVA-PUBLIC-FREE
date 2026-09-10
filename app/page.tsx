@@ -20,6 +20,9 @@ import {
   saveModelSettings,
   reclaimOrphanedBranchSnapshots,
   syncThinkEffortsWithAdminDefaults,
+  getTemporaryChatId,
+  setTemporaryChatId,
+  clearTemporaryChatId,
 } from "@/lib/storage";
 import { refreshPaidTierStatus, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
@@ -79,6 +82,7 @@ export default function Home() {
   const [model, setModel] = useState<Model>("instant");
   const [modelSettings, setModelSettings] = useState<ModelSettings>(loadModelSettings);
   const [pendingChatId, setPendingChatId] = useState<string>(() => generateId());
+  const [temporaryMode, setTemporaryMode] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(sidebarHistoryOpenPersist);
   const pendingChatIdRef = useRef<string>(pendingChatId);
   const hydratedRef = useRef(false);
@@ -91,6 +95,11 @@ export default function Home() {
       // previous implementation BEFORE the first save happens, otherwise an
       // already-full store keeps silently dropping assistant replies.
       reclaimOrphanedBranchSnapshots();
+      const staleTemporaryChatId = getTemporaryChatId();
+      if (staleTemporaryChatId) {
+        deleteChat(staleTemporaryChatId);
+        clearTemporaryChatId();
+      }
       const stored = loadChats();
       let uniqueChats: Chat[] = [];
       if (stored.length > 0) {
@@ -231,7 +240,13 @@ export default function Home() {
     // If already on an empty pending chat, do nothing — prevents users from
     // flooding the server by clicking "new chat" repeatedly (each click would
     // otherwise remount ChatView and trigger API calls).
-    if (activeChatId === null) return;
+    if (activeChatId === null && !temporaryMode) return;
+
+    if (temporaryMode) {
+      deleteChat(activeChatId ?? pendingChatIdRef.current);
+      clearTemporaryChatId();
+      setTemporaryMode(false);
+    }
 
     const nextId = generateId();
     pendingChatIdRef.current = nextId;
@@ -241,16 +256,76 @@ export default function Home() {
     saveLastChatId(nextId);
     setActiveChatId(null);
     updateChatUrl(null);
-  }, [activeChatId]);
+  }, [activeChatId, temporaryMode]);
+
+  const handleToggleTemporary = useCallback(() => {
+    if (temporaryMode) {
+      deleteChat(activeChatId ?? pendingChatIdRef.current);
+      clearTemporaryChatId();
+      const nextId = generateId();
+      pendingChatIdRef.current = nextId;
+      setPendingChatId(nextId);
+      setActiveChatId(null);
+      saveLastChatId(nextId);
+      updateChatUrl(null);
+      setTemporaryMode(false);
+      return;
+    }
+
+    const nextId = generateId();
+    pendingChatIdRef.current = nextId;
+    setPendingChatId(nextId);
+    setActiveChatId(null);
+    setTemporaryMode(true);
+    setTemporaryChatId(nextId);
+    saveLastChatId(nextId);
+    updateChatUrl(null);
+  }, [activeChatId, temporaryMode]);
+
+  useEffect(() => {
+    const discardTemporaryChat = () => {
+      if (!temporaryMode) return;
+      deleteChat(activeChatId ?? pendingChatIdRef.current);
+      clearTemporaryChatId();
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "hidden") discardTemporaryChat();
+      if (document.visibilityState === "visible" && temporaryMode) {
+        setTemporaryMode(false);
+        const nextId = generateId();
+        pendingChatIdRef.current = nextId;
+        setPendingChatId(nextId);
+        setActiveChatId(null);
+        saveLastChatId(nextId);
+        updateChatUrl(null, true);
+      }
+    };
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+    window.addEventListener("pagehide", discardTemporaryChat);
+    window.addEventListener("beforeunload", discardTemporaryChat);
+    return () => {
+      document.removeEventListener("visibilitychange", handleVisibilityChange);
+      window.removeEventListener("pagehide", discardTemporaryChat);
+      window.removeEventListener("beforeunload", discardTemporaryChat);
+    };
+  }, [activeChatId, temporaryMode]);
 
   const handleSelectChat = useCallback((chatId: string) => {
+    if (temporaryMode) {
+      deleteChat(activeChatId ?? pendingChatIdRef.current);
+      clearTemporaryChatId();
+      setTemporaryMode(false);
+    }
     setActiveChatId(chatId);
     saveLastChatId(chatId);
     updateChatUrl(chatId);
-  }, []);
+  }, [activeChatId, temporaryMode]);
 
   const handleFirstMessage = useCallback(
-    (chatId: string, title: string) => {
+    (chatId: string, title: string, isTemporary = false) => {
+      if (isTemporary) return;
       setChats((prev) => {
         const uniquePrev = dedupeChats(prev);
         const exists = uniquePrev.find((c) => c.id === chatId);
@@ -351,6 +426,8 @@ export default function Home() {
               chats={chats}
               activeChatId={activeChatId}
               onNewChat={handleNewChat}
+              temporaryMode={temporaryMode}
+              onToggleTemporary={handleToggleTemporary}
               onSelectChat={handleSelectChat}
               onTogglePin={handleTogglePin}
               onRenameChat={handleRenameChat}
@@ -373,7 +450,8 @@ export default function Home() {
                     modelSettings={modelSettings[model]}
                     onModelChange={setModel}
                     isActive={chatId === currentChatId}
-                    onFirstMessage={(title) => handleFirstMessage(chatId, title)}
+                    onFirstMessage={(title) => handleFirstMessage(chatId, title, temporaryMode && chatId === currentChatId)}
+                    temporaryMode={temporaryMode && chatId === currentChatId}
                     sidebarOpen={historyOpen}
                   />
                 </div>

@@ -71,6 +71,8 @@ const LAST_CHAT_KEY = "nova_last_chat_v1";
 // deleted chat leaks its snapshots forever and eventually exhausts the quota,
 // which makes saveMessages() fail and silently drop assistant replies.
 export const BRANCHES_PREFIX = "nova-edit-branches:";
+export const TEMPORARY_CHAT_KEY = "nova_temporary_chat_v1";
+const deletedChatIds = new Set<string>();
 
 const messagesKey = (chatId: string) => `${MESSAGES_PREFIX}${chatId}`;
 const filesKey = (chatId: string) => `${FILES_PREFIX}${chatId}`;
@@ -290,6 +292,7 @@ function evictOtherChatBranchSnapshots(keepChatId: string): boolean {
  */
 export function saveMessages(chatId: string, messages: unknown[]) {
   if (!isBrowser()) return;
+  if (deletedChatIds.has(chatId)) return;
   const deduped = dedupeById(messages as Array<{ id?: string }>);
   if (deduped.length === 0) return;
 
@@ -371,6 +374,7 @@ export function reclaimOrphanedBranchSnapshots() {
 
 export function deleteChat(chatId: string) {
   if (!isBrowser()) return;
+  deletedChatIds.add(chatId);
   const chats = loadChats().filter((c) => c.id !== chatId);
   saveChats(chats);
   deleteMessages(chatId);
@@ -378,6 +382,33 @@ export function deleteChat(chatId: string) {
   // Without this the version snapshots (which duplicate message content)
   // outlive the chat forever and slowly consume the whole quota.
   deleteBranchSnapshots(chatId);
+}
+
+export function setTemporaryChatId(chatId: string) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(TEMPORARY_CHAT_KEY, chatId);
+  } catch {
+    // storage unavailable — the current session can still be cleaned up in memory
+  }
+}
+
+export function getTemporaryChatId(): string | null {
+  if (!isBrowser()) return null;
+  try {
+    return window.localStorage.getItem(TEMPORARY_CHAT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearTemporaryChatId() {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(TEMPORARY_CHAT_KEY);
+  } catch {
+    // ignore
+  }
 }
 
 /** Wipes every chat and every chat's message history and files from localStorage. */

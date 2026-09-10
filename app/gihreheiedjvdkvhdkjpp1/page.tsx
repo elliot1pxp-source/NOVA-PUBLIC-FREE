@@ -364,7 +364,7 @@ export default function AdminPage() {
   // Loud storage-status indicator: warns when admin edits aren't actually
   // persisting (no configured/persistent store, or degraded backend).
   const [storageStatus, setStorageStatus] = useState<{
-    mode: "redis-tcp" | "redis-rest" | "memory";
+    mode: "redis-tcp" | "redis-rest" | "memory" | "local";
     configured: boolean;
     writable: boolean;
     degraded: boolean;
@@ -1172,6 +1172,13 @@ export default function AdminPage() {
       ? settings.MAIN_BASED_URL || envValues.MAIN_BASED_URL || ""
       : settings.FALLBACK_BASED_URL || envValues.FALLBACK_BASED_URL || "",
   };
+  const activeCodeCount = codes.filter(
+    (code) => !code.expiresAt || new Date(code.expiresAt) > new Date()
+  ).length;
+  const redeemedCodeCount = codes.reduce(
+    (total, code) => total + (code.redemptionCount ?? (code.redeemed ? 1 : 0)),
+    0
+  );
 
   const setEffectivePrimaryModel = (key: ModelKey, value: string) => {
     if (settings.useFallbackAsPrimary) {
@@ -1655,23 +1662,31 @@ export default function AdminPage() {
         </div>
       )}
       {/* Header */}
-      <div className="sticky top-0 z-50 bg-[#0d0d0d]/95 backdrop-blur-xl border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div className="sticky top-0 z-50 bg-[#0b0c0f]/95 backdrop-blur-xl border-b border-white/10">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20">
+            <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20 shadow-[0_0_24px_rgba(244,63,94,0.08)]">
               <Shield className="w-5 h-5 text-rose-400" />
             </div>
             <div>
-              <h1 className="text-base font-semibold text-white">Admin Panel</h1>
-              <p className="text-[11px] text-[#8c8f9c]">Manage codes & global settings</p>
+              <div className="flex items-center gap-2">
+                <h1 className="text-base font-semibold tracking-tight text-white">NOVA Control Room</h1>
+                <span className="rounded-md border border-emerald-400/20 bg-emerald-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-emerald-300">Admin</span>
+              </div>
+              <p className="text-[11px] text-[#8c8f9c]">Runtime configuration and access management</p>
             </div>
           </div>
-          <div className="flex items-center gap-2">
+          <nav className="hidden md:flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1" aria-label="Admin sections">
+            <a href="#runtime" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">Runtime</a>
+            <a href="#paid-codes" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">Paid codes</a>
+            <Link href="/gihreheiedjvdkvhdkjpp1/history" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">History</Link>
+          </nav>
+          <div className="flex items-center gap-1.5">
             <button
               type="button"
               onClick={loadCodes}
               disabled={refreshingCodes}
-              className="p-2 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
+              className="rounded-lg p-2 text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
               title="Refresh code list"
               aria-label="Refresh code list"
             >
@@ -1680,7 +1695,7 @@ export default function AdminPage() {
             <button
               type="button"
               onClick={handleLogout}
-              className="px-3 py-1.5 rounded-lg bg-rose-500/10 text-rose-400 text-xs font-medium hover:bg-rose-500/20 transition-colors"
+              className="rounded-lg border border-rose-400/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20"
             >
               Logout
             </button>
@@ -1737,15 +1752,38 @@ export default function AdminPage() {
         </>
       )}
 
-      <div className="max-w-6xl mx-auto px-4 py-6 space-y-8">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Active codes</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight text-white">{activeCodeCount}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Redemptions</p>
+            <p className="mt-1 text-xl font-semibold tracking-tight text-white">{redeemedCodeCount}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Storage</p>
+            <p className={cn("mt-1 text-sm font-semibold", storageStatus?.persisting || (storageStatus?.mode as string | undefined) === "local" ? "text-emerald-300" : "text-rose-300")}>
+              {(storageStatus?.mode as string | undefined) === "local" ? "Local" : storageStatus?.persisting ? "Persistent" : "Check connection"}
+            </p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
+            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Maintenance</p>
+            <p className={cn("mt-1 text-sm font-semibold", settings.maintenanceMode ? "text-amber-300" : "text-emerald-300")}>
+              {settings.maintenanceMode ? "Enabled" : "Operational"}
+            </p>
+          </div>
+        </div>
+
         {/* Global Settings Section */}
-        <section>
+        <section id="runtime" className="scroll-mt-24">
           <div className="flex flex-wrap items-center gap-2.5 mb-4">
             <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
               <Key className="w-4 h-4 text-[#8c8f9c]" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold">Global Server Settings</h2>
+              <h2 className="text-base font-semibold tracking-tight">Runtime Configuration</h2>
               <p className="text-[10px] text-[#8c8f9c]">Edit the active runtime configuration values and audit previous changes.</p>
             </div>
             <Link
@@ -1778,7 +1816,7 @@ export default function AdminPage() {
               </div>
 
               <div>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">System Prompt</p>
+                <p className="text-xs font-semibold tracking-tight text-white">System Prompt</p>
                 <p className="text-[11px] text-[#6d7288]">Live runtime editor — changes apply on the next chat request. Use Expand Screen for find &amp; replace and line jumps.</p>
               </div>
 
@@ -1814,7 +1852,7 @@ export default function AdminPage() {
             {/* Initial Chat Prompt (live, runtime-editable) */}
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Initial Chat Prompt</p>
+                <p className="text-xs font-semibold tracking-tight text-white">Initial Chat Prompt</p>
                 <p className="text-[11px] text-[#6d7288]">Appended to the system prompt on every message (or chat start). Live runtime editor — changes apply on the next chat request. Clear the field to fall back to the default.</p>
               </div>
 
@@ -1859,7 +1897,7 @@ export default function AdminPage() {
             <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5">
               <div className="flex items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Apply Initial Prompt to Every Message</p>
+                  <p className="text-xs font-semibold tracking-tight text-white">Apply Initial Prompt to Every Message</p>
                 </div>
                 <button
                   type="button"
@@ -1905,7 +1943,7 @@ export default function AdminPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Current Environment Values</p>
+                    <p className="text-xs font-semibold tracking-tight text-white">Environment &amp; Provider Access</p>
                     <p className="text-[11px] text-[#6d7288]">These values are used by the runtime when paid access is not active.</p>
                   </div>
                   <button
@@ -2080,7 +2118,7 @@ export default function AdminPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Model mappings</p>
+                    <p className="text-xs font-semibold tracking-tight text-white">Model Routing</p>
                     <p className="text-[11px] text-[#6d7288]">Configure primary and fallback model IDs used by the provider layer.</p>
                   </div>
                   <button
@@ -2154,7 +2192,7 @@ export default function AdminPage() {
             <div className="space-y-4 pt-4 border-t border-white/10">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Free Tier</p>
+                  <p className="text-xs font-semibold tracking-tight text-white">Free Tier &amp; Experience</p>
                   <p className="text-[11px] text-[#6d7288]">Messages per chat before the free limit blocks the user.</p>
                 </div>
                 <button
@@ -2214,7 +2252,7 @@ export default function AdminPage() {
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Welcome Subtitle</p>
+                    <p className="text-xs font-semibold tracking-tight text-white">Welcome Screen</p>
                     <p className="text-[11px] text-[#6d7288]">Optional text under "Start chatting with NOVA".</p>
                   </div>
                   <button
@@ -2279,7 +2317,7 @@ export default function AdminPage() {
               <div className="space-y-3 pt-2">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Thinking Context</p>
+                    <p className="text-xs font-semibold tracking-tight text-white">Thinking Display</p>
                     <p className="text-[11px] text-[#6d7288]">Show the model's reasoning text under the "Thinking…" timer. Off shows only the timer.</p>
                   </div>
                   <button
@@ -2333,7 +2371,7 @@ export default function AdminPage() {
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Maintenance Mode</p>
+                  <p className="text-xs font-semibold tracking-tight text-white">Maintenance Mode</p>
                   <p className="text-[11px] text-[#6d7288]">Show a "site under fixes" page to all visitors. The admin page stays accessible so you can turn it off.</p>
                 </div>
                 <button
@@ -2447,7 +2485,7 @@ export default function AdminPage() {
               <div className="space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Thinking Effort (per model)</p>
+                    <p className="text-xs font-semibold tracking-tight text-white">Thinking Effort by Model</p>
                     <p className="text-[11px] text-[#6d7288]">Default reasoning depth when DeepThink is enabled. Blank = built-in default.</p>
                   </div>
                   {allDefaultSnapshot ? (
@@ -2517,7 +2555,7 @@ export default function AdminPage() {
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
-                  <p className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Test Connection</p>
+                  <p className="text-xs font-semibold tracking-tight text-white">Connection Diagnostics</p>
                   <p className="text-[11px] text-[#6d7288]">Ping the configured endpoint with a chosen model + thinking effort to verify wiring.</p>
                 </div>
               </div>
@@ -2598,7 +2636,7 @@ export default function AdminPage() {
             {/* Global Reset */}
             <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-[10px] uppercase tracking-[0.18em] text-red-300/80">Global Reset</p>
+                <p className="text-xs font-semibold tracking-tight text-red-300/90">Global Reset</p>
                 <p className="text-[11px] text-[#6d7288] mt-0.5">Wipe every setting back to factory defaults. Requires confirmation and a 10s cancelable countdown.</p>
               </div>
               <button
@@ -2673,12 +2711,15 @@ export default function AdminPage() {
         </section>
 
         {/* Paid Codes Section */}
-        <section>
+        <section id="paid-codes" className="scroll-mt-24">
           <div className="flex items-center gap-2.5 mb-4">
             <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
               <Crown className="w-4 h-4 text-amber-400" />
             </div>
-            <h2 className="text-sm font-semibold">Paid Tier Codes</h2>
+            <div>
+              <h2 className="text-base font-semibold tracking-tight">Paid Tier Codes</h2>
+              <p className="text-[10px] text-[#8c8f9c]">Create, monitor, and revoke access codes.</p>
+            </div>
             <span className="text-[10px] text-[#5e616e] bg-white/[0.04] px-2 py-0.5 rounded-md">{codes.length} codes</span>
             <button
               type="button"
@@ -3023,7 +3064,7 @@ export default function AdminPage() {
             </div>
           )}
         </section>
-      </div>
+      </main>
     </div>
   );
 }

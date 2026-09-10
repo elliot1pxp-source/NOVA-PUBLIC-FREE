@@ -34,6 +34,7 @@ type Props = {
   modelSettings?: ModelParams;
   onModelChange: (m: Model) => void;
   onFirstMessage: (title: string) => void;
+  temporaryMode?: boolean;
   isActive?: boolean;
   sidebarOpen?: boolean;
 };
@@ -174,7 +175,7 @@ function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
   }
 }
 
-export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, isActive = true, sidebarOpen = false }: Props) {
+export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, temporaryMode = false, isActive = true, sidebarOpen = false }: Props) {
   const isMobile = useIsMobile();
 
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -1318,15 +1319,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const isEmpty = messages.length === 0;
 
   return (
-    <div className="relative flex flex-col h-full w-full bg-[#09090b] text-slate-100 overflow-hidden antialiased selection:bg-red-500/30">
+    <div className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-700", temporaryMode ? "bg-[#17191d] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
       {/* Background Subtle Gradient Overlay */}
-      <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent pointer-events-none" />
+      <div className={cn("absolute inset-0 pointer-events-none transition-colors duration-700", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/16 via-slate-300/[0.04] to-transparent" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent")} />
 
       {/* Empty State / Welcome Screen */}
       {isEmpty ? (
         <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10">
           {/* Subtle Ambient Glow Effect */}
-          <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] bg-red-500/15 rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-700 delay-75 fill-mode-both" />
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-700 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-200/20" : "bg-red-500/15")} />
 
           {/* Logo + title */}
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
@@ -1335,7 +1336,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           </div>
 
           {/* Subtitle */}
-          {showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
+          {temporaryMode ? (
+            <p className="max-w-xl text-center text-xs sm:text-sm text-slate-300/85 px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-700">
+              You are in temporary mode. The entire chat will be deleted once you leave the browser, change the tab or start a new chat.
+            </p>
+          ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
             <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-500">
               {welcomeSubtitle}
             </p>
@@ -1451,7 +1456,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           {/* Top Fading Mask Overlay */}
-          <div className="absolute top-0 left-0 right-0 h-16 bg-gradient-to-b from-[#09090b] via-[#09090b]/80 to-transparent z-10 pointer-events-none" />
+          <div className={cn("absolute top-0 left-0 right-0 h-16 bg-gradient-to-b z-10 pointer-events-none", temporaryMode ? "from-[#17191d] via-[#17191d]/80 to-transparent" : "from-[#09090b] via-[#09090b]/80 to-transparent")} />
 
           {/* Messages Container */}
           <div
@@ -1516,7 +1521,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           {/* Floating Bottom Input Bar with Gradient Mask */}
-          <div className="absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t from-[#09090b] via-[#09090b]/95 to-transparent pt-10 pb-3 sm:pb-5 px-2 sm:px-4">
+          <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "from-[#17191d] via-[#17191d]/95 to-transparent" : "from-[#09090b] via-[#09090b]/95 to-transparent")}>
             <div className="pointer-events-auto max-w-3xl mx-auto">
               <ChatInput
                 input={input}
