@@ -1493,7 +1493,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
-            {telegramPanelVisible && (
+            {telegramPanelVisible && !hasPaidAccess && (
               <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
                   JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES LIMIT
