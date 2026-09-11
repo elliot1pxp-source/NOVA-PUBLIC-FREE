@@ -9,25 +9,25 @@ export type SearchResult = {
   title: string;
   snippet: string;
   url?: string;
-  /** Readable text retrieved from the result page for the model only. */
+  
   content?: string;
 };
 
-// Every outbound request from the server is made with credentials: "omit" so
-// the server never forwards the caller's cookies, session tokens, or any other
-// ambient auth to a third-party (or attacker-controlled) URL. We also only send
-// the minimal headers needed to fetch page content.
+
+
+
+
 const SERVER_FETCH_INIT: RequestInit = {
   redirect: "follow",
   credentials: "omit",
 };
 
-// Guard against Server-Side Request Forgery: the web-search page fetcher is
-// handed URLs that originated from search results (and can be influenced by
-// model/hostile input). Reject anything that isn't a public, routable http/https
-// target — no loopback, no link-local (cloud metadata), no private ranges,
-// no non-http(s) schemes. Without this a malicious result could pivot the
-// server into internal services (admin API, KV, cloud credentials).
+
+
+
+
+
+
 function isPublicHttpUrl(url: string): boolean {
   let parsed: URL;
   try {
@@ -39,20 +39,20 @@ function isPublicHttpUrl(url: string): boolean {
 
   const hostname = parsed.hostname.toLowerCase();
 
-  // Block explicit and obfuscated localhost / loopback. Hostnames only.
+  
   if (hostname === "localhost" || hostname.endsWith(".localhost")) return false;
   if (hostname === "0.0.0.0" || hostname === "[::]" || hostname === "[::1]") return false;
 
-  // Reject any hostname containing characters that aren't valid for a
-  // registered domain name. This blocks IP-literal obfuscations the simple
-  // checks below might miss (decimal/hex/octal IPv4 like 2130706433,
-  // 0x7f000001; bracketed IPv6; etc.). A normal public hostname is only
-  // [a-z0-9-.] and may contain a trailing dot — anything else is rejected.
+  
+  
+  
+  
+  
   if (!/^[a-z0-9.-]+$/.test(hostname)) return false;
 
-  // Block IPv6 link-local / unique-local / loopback ranges. Bracketed IPv6
-  // hostnames keep their brackets (e.g. "[fe80::1]"), so check the raw and
-  // the de-bracketed form.
+  
+  
+  
   const ipv6Raw = hostname.replace(/^\[|\]$/g, "");
   if (
     ipv6Raw.startsWith("fe80:") ||
@@ -64,35 +64,35 @@ function isPublicHttpUrl(url: string): boolean {
     return false;
   }
 
-  // Block IPv4 private / reserved ranges. Accept dotted-decimal only; all
-  // other numeric forms (decimal/hex/octal) were already rejected above
-  // because they contain non-[a-z0-9.-] characters.
+  
+  
+  
   const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
     const octets = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
-    // Reject invalid octets (e.g. 999, leading-zero-hex) outright.
+    
     if (octets.some((o) => o > 255)) return false;
     const [a, b] = octets;
-    // 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 127.0.0.0/8, 169.254.0.0/16
+    
     if (a === 10) return false;
     if (a === 127) return false;
     if (a === 172 && b >= 16 && b <= 31) return false;
     if (a === 192 && b === 168) return false;
-    if (a === 169 && b === 254) return false; // cloud metadata (169.254.169.254)
+    if (a === 169 && b === 254) return false; 
   }
   return true;
 }
 
 const MAX_RESULTS = 4;
 const MAX_PAGE_TEXT_LENGTH = 100_000;
-// Hard cap on the per-result page text we return to the model. Web-search
-// results are injected as a tool result; free-tier models (e.g. nemotron-3)
-// have very small context windows and return an EMPTY completion when the
-// prompt is oversized. Capping content keeps the tool result within budget
-// so the model actually answers instead of yielding "no text token".
+
+
+
+
+
 const MAX_RESULT_CONTENT_LENGTH = 4_000;
 
-// --- HTML stripping (unchanged) ---
+
 function stripHtml(input: string): string {
   return input
     .replace(/<[^>]*>/g, "")
@@ -144,7 +144,7 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
   }
 }
 
-// --- NEW: Serper Scrape API for fetching full page content ---
+
 async function scrapeSerperPage(url: string, apiKey: string): Promise<string | undefined> {
   try {
     const response = await fetch("https://scrape.serper.dev", {
@@ -156,7 +156,7 @@ async function scrapeSerperPage(url: string, apiKey: string): Promise<string | u
       },
       body: JSON.stringify({
         url,
-        includeMarkdown: false, // we just want the plain text
+        includeMarkdown: false, 
       }),
       signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
     });
@@ -167,7 +167,7 @@ async function scrapeSerperPage(url: string, apiKey: string): Promise<string | u
     }
 
     const data = await response.json();
-    // API returns { text, markdown, metadata, jsonld }
+    
     const text = data.text || data.markdown;
     return text ? text.slice(0, MAX_PAGE_TEXT_LENGTH) : undefined;
   } catch {
@@ -175,9 +175,9 @@ async function scrapeSerperPage(url: string, apiKey: string): Promise<string | u
   }
 }
 
-// --- NEW: Batch scrape top 3 results using Serper Scrape API ---
+
 async function scrapeTopResultsWithSerper(results: SearchResult[], apiKey: string): Promise<SearchResult[]> {
-  const topResults = results.slice(0, 3); // top 3 only
+  const topResults = results.slice(0, 3); 
   const scraped = await Promise.all(
     topResults.map(async (result) => {
       if (!result.url) return { ...result, content: undefined };
@@ -185,11 +185,11 @@ async function scrapeTopResultsWithSerper(results: SearchResult[], apiKey: strin
       return { ...result, content };
     })
   );
-  // Return merged: scraped top 3 + untouched rest
+  
   return [...scraped, ...results.slice(3)];
 }
 
-// --- Serper Search ---
+
 async function searchSerper(query: string, customApiKey?: string): Promise<SearchResult[]> {
   const apiKey = customApiKey || process.env.SERPER_API_KEY;
   if (!apiKey) {
@@ -219,7 +219,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
         const parsed = JSON.parse(detail) as { message?: string };
         if (parsed.message) message = parsed.message;
       } catch {
-        // Keep the status-only message when Serper does not return JSON.
+        
       }
       throw new Error(message);
     }
@@ -237,10 +237,7 @@ async function searchSerper(query: string, customApiKey?: string): Promise<Searc
   }
 }
 
-/**
- * Finds the best search results and retrieves their readable page text.
- * Uses Serper Scrape API for top 3 results, falls back to raw HTML fetch for the rest.
- */
+
 export async function searchWithPageContent(query: string, serperApiKey?: string): Promise<SearchResult[]> {
   const apiKey = serperApiKey || process.env.SERPER_API_KEY;
   const results = await searchSerper(query, serperApiKey);
@@ -253,9 +250,9 @@ export async function searchWithPageContent(query: string, serperApiKey?: string
   });
 
   if (apiKey && results.some(r => r.url)) {
-    // Use Serper Scrape for top 3 results with URLs
+    
     const withSerperScraped = await scrapeTopResultsWithSerper(results, apiKey);
-    // For remaining results with URLs (beyond top 3), fall back to raw fetch
+    
     const remaining = withSerperScraped.slice(3);
     const remainingWithContent = await Promise.all(
       remaining.map((result) =>
@@ -271,7 +268,7 @@ export async function searchWithPageContent(query: string, serperApiKey?: string
     ];
   }
 
-  // No Serper API key or no URLs - fall back to raw HTML fetch for all
+  
   const content = await Promise.all(
     results.map((result) =>
       result.url ? fetchPageContent(result.url) : Promise.resolve(undefined)

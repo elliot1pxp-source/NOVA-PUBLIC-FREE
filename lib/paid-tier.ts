@@ -1,24 +1,24 @@
 "use client";
 import { getClientId } from "@/lib/storage";
 
-// Keys for localStorage
+
 const PAID_TIER_KEY = "nova_paid_tier_v1";
 const ADMIN_AUTH_KEY = "nova_admin_auth_v1";
 const SERVER_MODE_KEY = "nova_server_mode_v1";
-// The admin key is the credential for the admin API. It lives in sessionStorage
-// (never localStorage) so it is dropped when the browser tab closes.
+
+
 const ADMIN_KEY_SESSION_KEY = "nova_admin_key_session";
 
 export type ServerMode = "global" | "paid";
 
-// Types for paid tier data
+
 export type PaidTierData = {
   code: string;
-  expiresAt: string; // ISO string - server-controlled expiry
+  expiresAt: string; 
   verified: boolean;
 };
 
-// Admin auth
+
 export function isAdminAuthenticated(): boolean {
   if (typeof window === "undefined") return false;
   return window.localStorage.getItem(ADMIN_AUTH_KEY) === "true";
@@ -33,7 +33,7 @@ export function setAdminAuthenticated(value: boolean) {
   }
 }
 
-/** The admin key as entered by the admin (session-scoped, cleared on tab close). */
+
 export function getAdminKey(): string {
   if (typeof window === "undefined") return "";
   try {
@@ -48,7 +48,7 @@ export function setAdminKey(key: string) {
   try {
     window.sessionStorage.setItem(ADMIN_KEY_SESSION_KEY, key);
   } catch {
-    // fail silently
+    
   }
 }
 
@@ -57,7 +57,7 @@ export function clearAdminKey() {
   try {
     window.sessionStorage.removeItem(ADMIN_KEY_SESSION_KEY);
   } catch {
-    // fail silently
+    
   }
 }
 
@@ -66,14 +66,14 @@ export function logoutAdmin() {
   clearAdminKey();
 }
 
-// Paid tier management
+
 export function getPaidTierData(): PaidTierData | null {
   if (typeof window === "undefined") return null;
   try {
     const raw = window.localStorage.getItem(PAID_TIER_KEY);
     if (!raw) return null;
     const data = JSON.parse(raw) as PaidTierData;
-    // Check if expired based on server-controlled expiry
+    
     if (new Date(data.expiresAt) <= new Date()) {
       clearPaidTierData();
       return null;
@@ -89,7 +89,7 @@ export function setPaidTierData(data: PaidTierData) {
   try {
     window.localStorage.setItem(PAID_TIER_KEY, JSON.stringify(data));
   } catch {
-    // storage full / disabled — fail silently
+    
   }
 }
 
@@ -98,14 +98,14 @@ export function clearPaidTierData() {
   try {
     window.localStorage.removeItem(PAID_TIER_KEY);
   } catch {
-    // fail silently
+    
   }
 }
 
 export function getPaidTierClientId(): string {
-  // One stable, cookie-backed id for the whole app (history backup, free-tier
-  // quota, paid-tier redemptions) so a localStorage wipe cannot orphan any of
-  // them.
+  
+  
+  
   return getClientId();
 }
 
@@ -119,8 +119,8 @@ export function isPaidUser(): boolean {
   return getPaidTierData() !== null;
 }
 
-// Global event used to ask any mounted PaidTierDialog to open — fired when a
-// free user taps a paid-gated feature (e.g. High/Extra High reasoning).
+
+
 export const PAID_TIER_DIALOG_EVENT = "nova:open-paid-tier-dialog";
 
 export function openPaidTierDialog() {
@@ -175,7 +175,7 @@ export async function refreshPaidTierStatus(): Promise<boolean> {
   }
 }
 
-// Server mode (global vs paid)
+
 export function getServerMode(): ServerMode {
   if (typeof window === "undefined") return "global";
   try {
@@ -192,6 +192,6 @@ export function setServerMode(mode: ServerMode) {
   try {
     window.localStorage.setItem(SERVER_MODE_KEY, mode);
   } catch {
-    // fail silently
+    
   }
 }

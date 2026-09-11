@@ -53,7 +53,7 @@ export async function POST(req: Request) {
 
     const codes = await readCodes();
     
-    // Check if code already exists
+    
     if (codes.find((c) => c.code === code)) {
       return NextResponse.json({ error: "Code already exists" }, { status: 409 });
     }

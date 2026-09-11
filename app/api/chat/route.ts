@@ -33,16 +33,16 @@ import { enforceFreeTierLimit } from "@/lib/free-tier";
 
 
 export const maxDuration = 300;
-// Sub-calls (search query generation, file extraction) run
-// before the main response stream and have no client-side watchdog once
-// progress parts are sent, so bound their internal retries to avoid very long
-// server hangs.
+
+
+
+
 const SUBCALL_MAX_RETRIES = 3;
 const APPLY_INITIAL_PROMPT_TO_EVERY_MESSAGE = false;
-// The models on these endpoints reason BY DEFAULT even when no reasoning
-// parameter is sent, so "none" must be sent explicitly to disable it. Used
-// for web-search query generation, file analysis, and chat when Deep Think
-// is off — none of them may ever carry hidden reasoning effort.
+
+
+
+
 const NO_REASONING = "none" as const;
 const FILE_ANALYSIS_INPUT_LIMIT = 80_000;
 const FILE_ANALYSIS_OUTPUT_LIMIT = 20_000;
@@ -103,23 +103,20 @@ type GlobalSettings = {
   useFallbackAsPrimary?: boolean;
   PRIMARY_MODELS?: Record<string, string>;
   FALLBACK_MODELS?: Record<string, string>;
-  /** When true, chat history is converted to a single string and injected into the system prompt instead of being sent as a messages array. Useful for web-cookie models that don't support message arrays. */
+  
   stringBasedChatHistory?: boolean;
-  /** When true, automatically detect web-cookie models (containing "web" in model name) and apply string-based chat history. */
+  
   autoDetectWebCookieModels?: boolean;
-  /** Live-editable initial chat prompt. Appended to the system prompt on every message (or chat start). */
+  
   INITIAL_CHAT_PROMPT?: string;
-  /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
+  
   applyInitialPromptToEveryMessage?: boolean;
-  /** Per-model default thinking effort when DeepThink is enabled. */
+  
   thinkEffort?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
-  /**
-   * Admin-configured built-in defaults per model key — replaces
-   * DEFAULT_THINKING_EFFORT for users who never customized their own setting.
-   */
+  
   thinkEffortDefaults?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
@@ -137,8 +134,8 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
 async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promise<PaidCode | null> {
   try {
     const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-    // Must be both redeemed by THIS client AND not expired — an expired code
-    // must not keep granting paid-only models or bypass free-tier limits.
+    
+    
     return (
       codes.find(
         (c) => c.code === code && hasRedeemedCode(c, clientId) && !isCodeExpired(c)
@@ -189,8 +186,8 @@ export async function POST(req: Request) {
     const normalizedClientId = clientId || paidTierClientId || "";
     const normalizedChatId = chatId || "default";
 
-    // Read the redeemed paid code once and reuse it for both the access check
-    // and the token resolution below.
+    
+    
     const paidCode =
       paidTierCode && paidTierClientId
         ? await readPaidCodeByRedeemedCode(paidTierCode, paidTierClientId)
@@ -198,11 +195,11 @@ export async function POST(req: Request) {
 
     const hasPaidAccess = Boolean(paidCode);
 
-    // SERVER-SIDE paywall enforcement. The client UI hides paid-only models,
-    // but that is NOT a security boundary — a free user can call this endpoint
-    // directly (DevTools, curl) with model: "expert"/"coding" and get the paid
-    // model. Enforce it here: deny paid-only models unless the redemption
-    // record actually exists server-side (hasPaidAccess already verified that).
+    
+    
+    
+    
+    
     if (!hasPaidAccess && isPaidOnlyModel(modelKey)) {
       return Response.json(
         { error: "This model requires an active Paid Tier code." },
@@ -210,12 +207,12 @@ export async function POST(req: Request) {
       );
     }
 
-    // Reasoning is ONLY active when the user explicitly enables Deep Think
-    // and picks a level. Deep Think off = explicit "none" (these endpoints
-    // think by default otherwise). Deep Think on = the validated level.
-    // High and xhigh are restricted to paid users only.
+    
+    
+    
+    
     const modelId = MODELS[modelKey] ?? MODELS.instant;
-    // The browser supplies its local date and time, avoiding a server-timezone mismatch.
+    
     const browserDateIsValid =
       typeof browserDate === "string" && /^\d{2}\/\d{2}\/\d{4}$/.test(browserDate);
     const browserTimeIsValid =
@@ -229,12 +226,12 @@ export async function POST(req: Request) {
       .filter(Boolean)
       .join("\n\n");
 
-    // Determine which API keys to use:
-    // 1. Global settings (admin-controlled) are the runtime baseline for
-    //    EVERYONE — endpoints, models, and keys.
-    // 2. A redeemed paid tier code overrides API keys only (its dedicated
-    //    tokens); it never replaces the endpoint/model configuration.
-    // 3. Environment variables are the final fallback for anything unset.
+    
+    
+    
+    
+    
+    
     let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
     let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
     let serperApiKey = getServerEnvValue("SERPER_API_KEY");
@@ -245,10 +242,10 @@ export async function POST(req: Request) {
     let runtimeFallbackModels: Record<string, string> | undefined;
 
     const globalSettings = await readGlobalSettings();
-    // Admin-configurable per-model thinking efforts (runtime overridable):
-    // - thinkEffortDefaults: the "built-in default" for users who never chose
-    //   their own level in settings.
-    // - thinkEffort: a hard fallback applied when no client value exists at all.
+    
+    
+    
+    
     const globalThinkEffort = globalSettings.thinkEffort;
     const globalThinkEffortDefaults =
       globalSettings.thinkEffortDefaults ?? DEFAULT_THINKING_EFFORT;
@@ -295,11 +292,11 @@ export async function POST(req: Request) {
       );
     }
 
-    // Resolve reasoning effort: if DeepThink is on, use the model's configured
-    // thinkEffort. Precedence:
-    //   client setting > admin override (thinkEffort) > admin default
-    //   (thinkEffortDefaults, replaces the built-in DEFAULT_THINKING_EFFORT)
-    // otherwise "none". High/xhigh/max are gated to paid users.
+    
+    
+    
+    
+    
     const effortMap: Record<
       string,
       "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
@@ -324,8 +321,8 @@ export async function POST(req: Request) {
       ? (isRestrictedEffort && !hasPaidAccess ? "medium" : rawEffort)
       : "none";
     console.info(`[chat] reasoning: ${resolvedReasoning}`);
-    // INITIAL_CHAT_PROMPT: runtime-overridable preamble appended to every
-    // system prompt. Resolved live from KV → initial_prompt.txt → default.
+    
+    
     const INITIAL_CHAT_PROMPT = await getEffectiveInitialPrompt();
 
     if (paidCode?.expiresAt && new Date(paidCode.expiresAt) > new Date()) {
@@ -342,9 +339,9 @@ export async function POST(req: Request) {
       [runtimePrimaryModels, runtimeFallbackModels] = [runtimeFallbackModels, runtimePrimaryModels];
     }
 
-    // Resolve the actual model ID that will be used and detect web-cookie models
-    // (e.g. "ds-web/deepseek-v4-flash"). When autoDetect is on, a model whose id
-    // contains "web" forces string-based chat history automatically.
+    
+    
+    
     const resolvedModelId =
       (useFallbackAsPrimary ? runtimeFallbackModels : runtimePrimaryModels)?.[modelKey] ??
       runtimePrimaryModels?.[modelKey] ??
@@ -360,8 +357,8 @@ export async function POST(req: Request) {
       fallbackApiKey,
     });
 
-    // Normalize any file attachment MIME types before sending them to the model provider so
-    // browser-reported variants like text/x-go are converted to a supported type.
+    
+    
     function decodeDataUrlToText(dataUrl: string) {
       const match = dataUrl.match(/^data:[^;]+;base64,(.*)$/);
       if (!match) return dataUrl;
@@ -376,27 +373,27 @@ export async function POST(req: Request) {
 
         if (mimeType === "application/pdf") {
           const { PDFParse } = await import("pdf-parse");
-          // pdf-parse v2 internally uses pdfjs-dist v5, which sets up a web
-          // worker for PDF rendering. In the Next.js dev (Turbopack) environment
-          // `isNodeJS` is not detected correctly, so `#isWorkerDisabled` stays
-          // false and pdfjs-dist tries to construct a real `Worker` from
-          // `"./pdf.worker.mjs"` — a chunk that Turbopack doesn't bundle as a
-          // standalone worker module, causing:
-          //   "Setting up fake worker failed: Cannot find module ...pdf.worker.mjs"
-          //
-          // Fix: register the worker module via globalThis.pdfjsWorker so
-          // pdfjs-dist's #mainThreadWorkerMessageHandler getter finds
-          // WorkerMessageHandler and skips worker construction entirely
-          // (in-thread processing, sufficient for text extraction).
+          
+          
+          
+          
+          
+          
+          
+          
+          
+          
+          
+          
           try {
             const workerModule = await import(
               "pdfjs-dist/legacy/build/pdf.worker.mjs"
             );
             (globalThis as any).pdfjsWorker = workerModule;
           } catch {
-            // If the worker module can't be imported, fall through — the
-            // #setupFakeWorker path will be used and text extraction may still
-            // work (with a non-fatal warning).
+            
+            
+            
           }
           const instance = new PDFParse({ data: buffer });
           const data = await instance.getText();
@@ -426,11 +423,11 @@ export async function POST(req: Request) {
         parts: (await Promise.all(
           message.parts.map(async (part) => {
             if (part.type !== "file") {
-              // Drop UI-only progress parts (data-thought / data-search / data-file)
-              // so a prior turn's reasoning / search / file-scan results are never
-              // re-fed to the model as conversation history. Otherwise a model like
-              // tencent/hy3 sees the earlier thinking and suppresses re-reasoning on
-              // follow-up turns, making Deep Think only fire on the first message.
+              
+              
+              
+              
+              
               if ((part.type as string).startsWith("data-")) return [];
               return [part];
             }
@@ -453,7 +450,7 @@ export async function POST(req: Request) {
               ];
             }
 
-            // PDF and DOCX: extract text server-side and ignore embedded images.
+            
             if (
               mimeType === "application/pdf" ||
               mimeType ===
@@ -476,9 +473,9 @@ export async function POST(req: Request) {
               } catch (error) {
                 console.error(`[chat] text extraction failed for ${filename}:`, error);
               }
-              // Extraction failed or returned no text — don't forward the raw
-              // file. The gateway would return unsupported `file`-type annotations
-              // that the provider SDK can't parse (Type validation failed).
+              
+              
+              
               return [
                 {
                   type: "text" as const,
@@ -493,11 +490,11 @@ export async function POST(req: Request) {
       }))
     );
 
-    // Convert messages once so they can be reused for search query
-    // generation, file analysis and the final response.
+    
+    
     let modelMessages = await convertToModelMessages(normalizedMessages);
 
-    // Diagnostic: confirm the message roles being sent to the model.
+    
     console.info(
       `[chat] history: ${modelMessages.length} message(s) -> ` +
         modelMessages.map((m) => m.role).join(", ")
@@ -512,11 +509,11 @@ export async function POST(req: Request) {
         return typeof error === "string" ? error : "An error occurred while processing your request.";
       },
       execute: async ({ writer }) => {
-        // --- Per-file sequential scanning (runs FIRST) ---
-        // Extract file attachments from the last user message and process each
-        // file through a focused sub-agent call, one at a time. This avoids
-        // sending all raw file content in one request (which causes "structurally
-        // heavy" / long-context errors) and instead injects compact summaries.
+        
+        
+        
+        
+        
         let fileContext = "";
         let responseModelMessages = modelMessages;
 
@@ -534,9 +531,9 @@ export async function POST(req: Request) {
           const extractedContexts: string[] = [];
           const fileCount = fileTextParts.length;
 
-          // NOTE: data parts with the same type+id REPLACE each other in the
-          // AI SDK stream, so every event gets a unique id and the client
-          // aggregates the full state from the accumulated parts.
+          
+          
+          
           let eventSeq = 0;
           const nextEventId = () => `file-scan-${eventSeq++}`;
 
@@ -585,14 +582,14 @@ export async function POST(req: Request) {
                   },
                 ],
                 maxRetries: SUBCALL_MAX_RETRIES,
-                // File extraction is a utility sub-call — never reason.
+                
                 reasoning: NO_REASONING,
-                // Hard deadline: a single slow/free provider call must not hang
-                // the entire chat response forever (it blocks the stream until
-                // the main model can begin). Abort after 45s and limit to 2
-                // endpoint attempts per file so a batch of N files can't stall
-                // indefinitely — the per-file error handler then skips the file
-                // gracefully and the main answer still streams.
+                
+                
+                
+                
+                
+                
                 abortSignal: AbortSignal.timeout(45_000),
                 maxAttempts: 2,
                 primaryModels: runtimePrimaryModels,
@@ -634,9 +631,9 @@ export async function POST(req: Request) {
             .join("\n\n")
             .slice(0, FILE_CONTEXT_LIMIT);
 
-          // File text is already analyzed above. Replace it in every message,
-          // including older turns, so attachment history cannot grow without
-          // bound and overflow the final model context window.
+          
+          
+          
           const strippedMessages = normalizedMessages.map((message) => ({
             ...message,
             parts: message.parts.map((part) => {
@@ -663,16 +660,16 @@ export async function POST(req: Request) {
           responseModelMessages = await convertToModelMessages(strippedMessages);
         }
 
-        // --- Web search (disabled when files are attached) ---
-        // Web search runs as a NATIVE tool call: the model decides when to
-        // invoke the tool and generates the query itself; the results come
-        // back as a tool result. Progress is streamed through data-search
-        // parts (kept for the typing-indicator logic), while the tool's own
-        // part (tool-webSearch) drives the visible "searching" UI.
-        // Per-turn memory that stops the model looping on web search: it
-        // remembers every query it has already run and refuses to re-run an
-        // identical one, returning the cached results instead. A hard cap on
-        // the total number of searches per turn prevents runaway re-searching.
+        
+        
+        
+        
+        
+        
+        
+        
+        
+        
         const webSearchMemory: { queries: string[]; cache: Map<string, any[]>; count: number } = {
           queries: [],
           cache: new Map(),
@@ -702,8 +699,8 @@ export async function POST(req: Request) {
                     const query = input.query;
                     const normalized = query?.trim().toLowerCase() ?? "";
 
-                    // Loop guard: identical or already-searched query → return
-                    // the cached results and tell the model it already searched.
+                    
+                    
                     if (
                       normalized &&
                       (webSearchMemory.queries.includes(normalized) ||
@@ -725,7 +722,7 @@ export async function POST(req: Request) {
                       };
                     }
 
-                    // Hard cap to break any remaining loop.
+                    
                     if (webSearchMemory.count >= MAX_WEB_SEARCHES_PER_TURN) {
                       writer.write({
                         type: "data-search",
@@ -772,7 +769,7 @@ export async function POST(req: Request) {
               }
             : undefined;
 
-        // --- Build final system prompt with structured sections ---
+        
         let finalSystemPrompt = baseSystemPrompt;
         const shouldApplyInitialPrompt = applyInitialPromptToEveryMessage
           ? true
@@ -789,7 +786,7 @@ export async function POST(req: Request) {
           finalSystemPrompt += `\n\n---FILE CONTEXT---\n\nBelow are focused summaries of the files the user attached. Each file was read and analysed individually to extract only the information relevant to the user's question:\n\n${fileContext}\n\n---END---`;
         }
 
-        // Sanitize streamed text to avoid leaking the system/initial prompts
+        
         function sanitizeStreamText(text: string) {
           let t = filterResponseText(text);
           try {
@@ -801,20 +798,20 @@ export async function POST(req: Request) {
           return t;
         }
 
-        // --- Final streaming response (with silent provider fail-over) ---
-        // DeepThink now uses the chat model's NATIVE reasoning instead of a
-        // separate planner sub-call: we request a higher reasoning effort and
-        // surface the model's own thinking text (reasoning_content SSE deltas)
-        // through the "thought" progress block. The AI SDK's chat-completions
-        // parser discards reasoning_content, so a dedicated client pair tees
-        // the raw SSE stream for the final response only.
+        
+        
+        
+        
+        
+        
+        
         const thought = { startedAt: 0, accumulated: "", lastWrite: 0, done: false };
         const responseClients = deepThink
           ? createProviderClients(apiKey, {
-              // Must mirror the resolved endpoint/key configuration of
-              // providerClients (including the useFallbackAsPrimary swap and
-              // global-settings endpoints), or the final answer would hit the
-              // raw env endpoints with swapped keys/models.
+              
+              
+              
+              
               primaryBaseURL,
               fallbackBaseURL,
               fallbackApiKey,
@@ -841,9 +838,9 @@ export async function POST(req: Request) {
             writer.write({ type: "data-thought", id: "thought", data: { status: "thinking" } });
           }
 
-          // String-based chat history: inject formatted history into system prompt
-          // and only send the last user message. For web-cookie models that don't
-          // support message arrays (e.g., ds-web/deepseek-v4-flash).
+          
+          
+          
           if (effectiveStringBasedChatHistory && normalizedMessages.length > 1) {
             const lastUserMsg = [...normalizedMessages].reverse().find((m) => m.role === "user");
             const historyMessages = normalizedMessages.slice(0, -1);
@@ -873,12 +870,12 @@ export async function POST(req: Request) {
             system: finalSystemPrompt,
             messages: responseModelMessages,
             modelSettings,
-            // "none" when Deep Think is off (these endpoints think by default
-            // otherwise), or the user-selected low/medium/high level.
+            
+            
             reasoning: reasoningValue,
-            // Native tool calling: the model can invoke webSearch and gets the
-            // results fed back to answer. stopWhen lets the SDK loop run the
-            // tool result through before producing the final answer.
+            
+            
+            
             tools: webSearchTool,
             stopWhen: webSearchTool
               ? [
@@ -892,8 +889,8 @@ export async function POST(req: Request) {
             fallbackModels: runtimeFallbackModels,
             onTextDelta: (text) => sanitizeStreamText(text),
             onAttemptStart: () => {
-              // A failed attempt is retried on the other endpoint — discard
-              // any reasoning text it produced before the switchover.
+              
+              
               thought.accumulated = "";
               thought.lastWrite = 0;
             },
@@ -936,8 +933,8 @@ export async function POST(req: Request) {
             sendFinish: false,
             onError: (error) => {
               console.error("[chat] ui stream error", error);
-              // Don't leave the thought block stuck in "Thinking…" when the
-              // whole response failed.
+              
+              
               if (deepThink && !thought.done) {
                 thought.done = true;
                 writer.write({

@@ -75,7 +75,7 @@ export async function DELETE(req: Request) {
     const filtered = history.filter((entry) => entry.id !== id);
 
     if (filtered.length === history.length) {
-      // No entry matched the id — not found.
+      
       return NextResponse.json({ error: "History entry not found" }, { status: 404 });
     }
 

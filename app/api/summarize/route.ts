@@ -11,8 +11,8 @@ import {
 
 export const maxDuration = 60;
 
-// The provider can report transient "capacity busy" errors; retry internally
-// so a summarization call does not fail on the first hiccup.
+
+
 const MODEL_MAX_RETRIES = 3;
 
 type GlobalSettings = {
@@ -60,9 +60,9 @@ export async function POST(req: Request) {
     return Response.json({ error: "Messages are required." }, { status: 400 });
   }
 
-  // Resolve the API key and endpoint mapping the same way the chat route does:
-  // Global settings (admin-controlled) are the runtime baseline for everyone;
-  // redeemed paid code tokens override API keys only; env vars fill the rest.
+  
+  
+  
   let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
   let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
   let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
@@ -78,9 +78,9 @@ export async function POST(req: Request) {
 
   const hasPaidAccess = Boolean(paidCode);
 
-  // SERVER-SIDE paywall enforcement (mirrors the chat route): the client UI
-  // hides paid-only models but is not a security boundary. Deny paid-only
-  // models unless the server-verified redemption record exists.
+  
+  
+  
   if (!hasPaidAccess && isPaidOnlyModel(modelKey)) {
     return Response.json(
       { error: "This model requires an active Paid Tier code." },
@@ -110,17 +110,17 @@ export async function POST(req: Request) {
     [runtimePrimaryModels, runtimeFallbackModels] = [runtimeFallbackModels, runtimePrimaryModels];
   }
 
-  // Primary + fallback endpoint clients with silent fail-over between them.
+  
   const providerClients = createProviderClients(apiKey, {
     primaryBaseURL,
     fallbackBaseURL,
     fallbackApiKey,
   });
 
-  // This provider always returns SSE streaming, even without stream: true,
-  // so the text stream is consumed directly. Fails over silently:
-  // default -> fallback -> default -> fallback.
-  // Summarization is a background utility call — never reason.
+  
+  
+  
+  
   const summary = await runSubcallWithFallback(providerClients, {
     modelId: MODELS[modelKey] ?? MODELS.instant,
     system: "You maintain long-running conversation memory for NOVA. Summarize the supplied conversation so it can replace older messages as private context. Preserve the user's goals, relevant background, decisions, constraints, unresolved questions, and important facts. Do not address the user, add new information, or mention that a summary was made. Be concise but specific.",

@@ -1,6 +1,6 @@
-// Pure helpers shared by the history backup route and (indirectly) the client
-// backup logic. No Next.js or browser imports — kept dependency-free so the
-// data-shaping rules are unit-testable in plain Node.
+
+
+
 
 export const CLIENT_ID_PATTERN = /^[A-Za-z0-9_-]{8,128}$/;
 
@@ -35,7 +35,7 @@ export function sanitizeMessages(messages: unknown[]): unknown[] {
         )
       : m?.parts,
   }));
-  // KV values are size-limited; shrink the window until the payload fits.
+  
   for (const limit of [300, 200, 100, 50]) {
     const candidate = sanitized.slice(-limit);
     if (JSON.stringify(candidate).length <= MAX_CHAT_JSON_BYTES) return candidate;

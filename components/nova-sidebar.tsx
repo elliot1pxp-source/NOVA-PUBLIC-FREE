@@ -32,9 +32,9 @@ export type Chat = {
   pinned?: boolean;
 };
 
-// Module-level flag that survives component remounts. Navigation between chat
-// URLs remounts the page, so keeping the sidebar open state here prevents the
-// sidebar from closing when creating/switching chats.
+
+
+
 export let sidebarHistoryOpenPersist = false;
 
 type Props = {
@@ -50,8 +50,7 @@ type Props = {
   onDeleteAllChats: () => void;
   modelSettings: ModelSettings;
   onUpdateModelSettings: (settings: ModelSettings) => void;
-  /** Controlled sidebar (history) open state, lifted to the page so other
-      components (e.g. the floating model selector) can react to it. */
+  
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
 };
@@ -139,7 +138,7 @@ function ChatItem({
             </span>
           </span>
         )}
-        {/* left active indicator removed to avoid white line in sidebar */}
+        {}
 
         <span className="truncate flex-1 leading-snug">{chat.title}</span>
 
@@ -259,24 +258,24 @@ export function NovaSidebar({
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
   const isMobile = useIsMobile();
 
-  // Keep the module-level flag in sync so the open state survives remounts
-  // caused by navigation between chat URLs.
+  
+  
   useEffect(() => {
     sidebarHistoryOpenPersist = historyOpen;
   }, [historyOpen]);
 
-  // NOTE: The Paid Tier dialog is owned solely by app/page.tsx. This sidebar
-  // must NOT mount its own copy or listen for PAID_TIER_DIALOG_EVENT — doing
-  // so stacks a second dialog and forces users to click Close twice.
+  
+  
+  
 
   const groups = groupChats(chats);
-  // Gate paid-tier detection behind a mount flag: the values are read from
-  // localStorage, which is unavailable during SSR. Without this, the server
-  // render (always "Free Tier") diverges from the client's first render
-  // (possibly "Paid Tier") and React throws a hydration mismatch. Both the
-  // server and the client's first render use the SSR-safe default; after mount
-  // the real value is computed. Kept as a derived value so later re-renders
-  // (e.g. after redeeming a code) still reflect the current state.
+  
+  
+  
+  
+  
+  
+  
   const [sidebarMounted, setSidebarMounted] = useState(false);
   useEffect(() => setSidebarMounted(true), []);
   const isPaidTierActive = sidebarMounted && getServerMode() === "paid" && getPaidTierData() !== null;
@@ -382,8 +381,8 @@ export function NovaSidebar({
     return () => window.removeEventListener("click", close);
   }, [menuOpenId]);
 
-  // Lock background scrolling while the mobile sidebar overlay is open so the
-  // page behind it can't scroll or rubber-band on touch devices.
+  
+  
   useEffect(() => {
     if (!historyOpen) return;
     const mq = window.matchMedia("(max-width: 767px)");
@@ -438,7 +437,7 @@ export function NovaSidebar({
 
   return (
     <>
-      {/* Persistent Floating Controls Button (Always rendered outside sidebar container when closed) */}
+      {}
       {!historyOpen && (
         <div className="fixed left-4 top-4 z-40 flex items-center gap-1 animate-in fade-in duration-200">
           <div className="relative flex items-center gap-1 rounded-full bg-[#0a0a0c]/90 border border-white/15 p-1 shadow-2xl backdrop-blur-2xl">
@@ -477,7 +476,7 @@ export function NovaSidebar({
         </div>
       )}
 
-      {/* Mobile Backdrop Overlay when sidebar is open */}
+      {}
       {historyOpen && (
         <div
           className="fixed inset-0 bg-black/60 backdrop-blur-sm z-30 md:hidden animate-in fade-in duration-200"
@@ -485,7 +484,7 @@ export function NovaSidebar({
         />
       )}
 
-      {/* Main Sidebar Element */}
+      {}
       <aside
         className={cn(
           "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full bg-[#0a0a0c]/95 md:bg-[#0a0a0c]/90 border-r border-white/10 backdrop-blur-xl transition-all duration-300 ease-in-out select-none transform-gpu",
@@ -500,7 +499,7 @@ export function NovaSidebar({
             historyOpen ? "opacity-100 delay-100" : "opacity-0 pointer-events-none"
           )}
         >
-          {/* Header */}
+          {}
           {selectionMode ? (
             <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
               <div className="flex items-center gap-2.5">
@@ -586,7 +585,7 @@ export function NovaSidebar({
             </div>
           )}
 
-          {/* Action Buttons */}
+          {}
           <div className="px-3 pt-1 pb-2 space-y-1 flex-shrink-0">
             <button
               onClick={() => {
@@ -626,7 +625,7 @@ export function NovaSidebar({
             </button>
           </div>
 
-          {/* Search Input Bar */}
+          {}
           {searchOpen && (
             <div className="px-3 pb-2 pt-1 flex-shrink-0 animate-in fade-in slide-in-from-top-1 duration-150">
               <div className="relative flex items-center">
@@ -650,7 +649,7 @@ export function NovaSidebar({
             </div>
           )}
 
-          {/* Chat List */}
+          {}
           <nav className="flex-1 overflow-y-auto px-1 py-1 space-y-0.5 scrollbar-thin scrollbar-thumb-white/10">
             {filtered ? (
               filtered.length > 0 ? (
@@ -700,7 +699,7 @@ export function NovaSidebar({
             )}
           </nav>
 
-          {/* Footer: bulk actions in selection mode, otherwise Paid Tier & Settings */}
+          {}
           <div className="p-3 flex-shrink-0">
             {selectionMode ? (
               <div className="flex items-center justify-center gap-0 rounded-xl bg-white/[0.04] border border-white/5 px-1 py-1">
@@ -748,7 +747,7 @@ export function NovaSidebar({
         </div>
       </aside>
 
-      {/* Settings Dialog Modal */}
+      {}
       <SettingsDialog
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -758,7 +757,7 @@ export function NovaSidebar({
         onDeleteAllFiles={() => clearAllChatFiles()}
       />
 
-      {/* Bulk Delete Modal */}
+      {}
       {bulkDeletePending && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-in fade-in duration-200"
@@ -796,7 +795,7 @@ export function NovaSidebar({
         </div>
       )}
 
-      {/* Delete Chat Modal */}
+      {}
       {deletePendingChatId && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-in fade-in duration-200"

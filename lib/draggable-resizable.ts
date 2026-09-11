@@ -42,7 +42,7 @@ export function useDraggableResizable({
     sizeRef.current = size;
   }, [size]);
 
-  // Center the dialog within the viewport on first mount (client-side only).
+  
   useEffect(() => {
     if (typeof window === "undefined") return;
     const w = initialSize.width;
@@ -51,7 +51,7 @@ export function useDraggableResizable({
       x: Math.max(0, Math.round((window.innerWidth - w) / 2)),
       y: Math.max(0, Math.round((window.innerHeight - h) / 2)),
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    
   }, []);
 
   const clampPos = (x: number, y: number, w: number, h: number): Position => ({

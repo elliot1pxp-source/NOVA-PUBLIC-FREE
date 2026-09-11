@@ -32,13 +32,7 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
 const VALID_MODELS = Object.keys(MODELS);
 const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
 
-/**
- * Admin-only endpoint that pings the configured provider(s) with a tiny prompt
- * using the chosen model + thinking effort, so the operator can verify the
- * endpoint/key/model wiring without opening the public chat. Honors the same
- * global-settings resolution (endpoints, keys, models, useFallbackAsPrimary)
- * as the real chat route.
- */
+
 export async function POST(req: Request) {
   if (!isAdminAuthorized(req)) {
     return Response.json({ error: "Unauthorized" }, { status: 401 });
@@ -78,7 +72,7 @@ export async function POST(req: Request) {
   runtimePrimaryModels = globalSettings.PRIMARY_MODELS;
   runtimeFallbackModels = globalSettings.FALLBACK_MODELS;
 
-  // Swap endpoints/keys when useFallbackAsPrimary is on (mirrors chat route).
+  
   const effectivePrimaryBaseURL = useFallbackAsPrimary ? fallbackBaseURL : primaryBaseURL;
   const effectiveFallbackBaseURL = useFallbackAsPrimary ? primaryBaseURL : fallbackBaseURL;
   const effectivePrimaryKey = useFallbackAsPrimary ? fallbackApiKey : apiKey;

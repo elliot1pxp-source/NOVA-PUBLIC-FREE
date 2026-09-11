@@ -1,17 +1,4 @@
-/**
- * Shared LLM provider layer with a silent fail-over chain.
- *
- * Two OpenAI-compatible endpoints are supported:
- *   1. The primary endpoint (MAIN_BASED_URL / MAIN_BASED_URL_KEY).
- *   2. A fallback endpoint (FALLBACK_BASED_URL / FALLBACK_API_KEY).
- *
- * When a request to the primary endpoint fails (network error, retryable
- * server error, or a rejected request) BEFORE any response text has been
- * delivered, the call is transparently retried against the fallback endpoint,
- * then back to the primary, alternating (primary -> fallback -> primary ->
- * fallback). The switchover is silent: no user-visible changes, only server
- * logs.
- */
+
 import {
   streamText,
   type TextStreamPart,
@@ -19,9 +6,9 @@ import {
 } from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
 
-// Per-provider model mappings. The primary endpoint (MAIN_BASED_URL) uses "oc/"
-// prefixed model IDs; the fallback endpoint (FALLBACK_BASED_URL) uses 
-// unprefixed IDs. Both expose the same logical models.
+
+
+
 
 export const PRIMARY_MODELS: Record<string, string> = {
   instant: "nvidia/nemotron-3-super-120b-a12b:free",
@@ -39,21 +26,21 @@ export const FALLBACK_MODELS: Record<string, string> = {
   coding: "nvidia/nemotron-3-super-120b-a12b:free"
 };
 
-// Model role keys used by call sites. The fallback functions resolve each key
-// to the correct per-provider model ID (PRIMARY_MODELS vs FALLBACK_MODELS).
+
+
 export const MODELS: Record<string, string> = {
   instant: "instant",
   expert: "expert",
   coding: "coding",
   websearch: "websearch",
-  // Dedicated model used for per-file analysis sub-calls, decoupled from
-  // whichever chat model the user has selected.
+  
+  
   fileAnalysis: "fileAnalysis",
 };
 
-// Default native thinking effort per logical model. When DeepThink is on,
-// this is the effort the model uses unless the user overrides it per-model in
-// the settings dialog. Values follow the effort tiers the endpoints advertise.
+
+
+
 export type ThinkingEffort = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export const DEFAULT_THINKING_EFFORT: Record<string, ThinkingEffort> = {
   instant: "low",
@@ -63,16 +50,16 @@ export const DEFAULT_THINKING_EFFORT: Record<string, ThinkingEffort> = {
   coding: "medium",
 };
 
-// Models that require an active paid tier to use.
+
 export const PAID_ONLY_MODELS: ReadonlyArray<string> = ["expert", "coding"];
 
 export function isPaidOnlyModel(model: string): boolean {
   return PAID_ONLY_MODELS.includes(model);
 }
 
-// Which endpoint the file-analysis sub-calls should try first. Defaults to
-// "primary"; set FILE_ANALYSIS_PROVIDER=fallback in the environment to flip
-// it. The alternating fail-over chain still applies after the first attempt.
+
+
+
 export type ProviderPreference = "primary" | "fallback";
 
 export function getFileAnalysisProviderPreference(): ProviderPreference {
@@ -80,13 +67,13 @@ export function getFileAnalysisProviderPreference(): ProviderPreference {
   return raw === "fallback" ? "fallback" : "primary";
 }
 
-// How many alternating provider attempts to make before giving up:
-//   default -> fallback -> default -> fallback  (4 attempts total)
+
+
 export const MAX_FALLBACK_ATTEMPTS = 4;
 
-// Internal retries per single provider attempt. The provider can report
-// transient "capacity busy" errors; the AI SDK retries with exponential
-// backoff inside each request.
+
+
+
 export const MODEL_MAX_RETRIES = 3;
 
 export function getServerEnvValue(...names: string[]): string | undefined {
@@ -117,13 +104,7 @@ function parseAuthHeaderTemplate(
   return { [name]: value };
 }
 
-/**
- * Extracts `reasoning_content` deltas from an SSE chat-completions stream so
- * the caller can surface the model's native reasoning text. The AI SDK's
- * chat-completions parser discards that field entirely, so the tee taps the
- * raw response body while the original bytes still flow through untouched.
- * Non-SSE bodies (e.g. JSON errors) pass through unchanged.
- */
+
 function teeSseEvents(
   response: Response,
   onReasoningDelta: (text: string) => void
@@ -131,8 +112,8 @@ function teeSseEvents(
   return stripFileAnnotations(
     response,
     (parsed) => {
-      // OpenRouter/kilo gateways may emit thinking in either field: DeepSeek-style
-      // uses `reasoning_content`, while OpenAI/OpenRouter-style uses `reasoning`.
+      
+      
       const delta = parsed?.choices?.[0]?.delta;
       const reasoningText = delta?.reasoning_content ?? delta?.reasoning;
       if (typeof reasoningText === "string" && reasoningText.length > 0) {
@@ -142,20 +123,7 @@ function teeSseEvents(
   );
 }
 
-/**
- * Transforms an SSE chat-completions response stream to strip non-url_citation
- * annotations before they reach @ai-sdk/openai's Zod schema validation.
- *
- * Why: @ai-sdk/openai@4.0.22's delta annotation schema only accepts
- * `type: "url_citation"`. When the Kilo.ai gateway emits other annotation
- * types (e.g. `type: "file"`), the strict Zod validation rejects the entire
- * chunk, silently killing the stream.
- *
- * This wrapper intercepts the raw SSE stream line by line, and for each
- * `data: {json}` line that contains annotations, removes any annotation whose
- * `type` is not `"url_citation"` and re-serializes the cleaned payload.
- * Non-data lines (e.g. `: ping`) pass through unchanged.
- */
+
 function stripFileAnnotations(
   response: Response,
   onDelta?: (parsed: any) => void
@@ -164,11 +132,11 @@ function stripFileAnnotations(
 
   const decoder = new TextDecoder();
   const encoder = new TextEncoder();
-  // SSE lines end with \n; we buffer partial lines across chunk boundaries.
+  
   let buffer = "";
 
   const transformLine = (line: string): string => {
-    // Pass through non-data lines unchanged (comments, event types, IDs, etc.)
+    
     if (!line.startsWith("data:")) return line;
 
     const prefix = "data:";
@@ -180,7 +148,7 @@ function stripFileAnnotations(
       const parsed = JSON.parse(trimmed);
       if (onDelta) onDelta(parsed);
 
-      // Clean url_citation-only annotations in choice deltas
+      
       if (
         parsed &&
         typeof parsed === "object" &&
@@ -205,7 +173,7 @@ function stripFileAnnotations(
         ? line
         : `data: ${reserialized}`;
     } catch {
-      // Not JSON — pass through unchanged
+      
       return line;
     }
   };
@@ -220,7 +188,7 @@ function stripFileAnnotations(
         if (line.length > 0) {
           controller.enqueue(encoder.encode(transformLine(line) + "\n"));
         } else {
-          // Preserve blank lines as SSE event separators
+          
           controller.enqueue(encoder.encode("\n"));
         }
       }
@@ -230,7 +198,7 @@ function stripFileAnnotations(
         if (!buffer.endsWith("\n")) {
           controller.enqueue(encoder.encode(transformLine(buffer) + "\n"));
         } else {
-          // Buffer ends with newline, transform any remaining content
+          
           controller.enqueue(
             encoder.encode(transformLine(buffer.slice(0, -1)) + "\n")
           );
@@ -246,10 +214,10 @@ function stripFileAnnotations(
   });
 }
 
-// Per-client reasoning context. Stored on the ProviderClients instance (not
-// module globals) so concurrent requests can't leak one request's reasoning
-// level/delta into another. The fetch factories close over this object and
-// read it at request time.
+
+
+
+
 type ReasoningState = {
   level?: string | undefined;
   delta?: ((text: string) => void) | undefined;
@@ -274,8 +242,8 @@ function createCustomFetch(
       body: request.body,
       method: request.method,
       signal: request.signal,
-      // request.body is always a ReadableStream; Node's fetch requires the
-      // duplex option when re-sending a streamed body.
+      
+      
       duplex: "half",
     };
 
@@ -299,16 +267,14 @@ function normalizeEffort(level: string): "low" | "medium" | "high" | null {
     case "high":
     case "xhigh":
     case "max":
-      // These endpoints only advertise low/medium/high; clamp the top tiers.
+      
       return "high";
     default:
       return null;
   }
 }
 
-/** Fetch wrapper that rewrites request body for OpenRouter-compatible gateways
- *  (injecting reasoning: { effort } and removing reasoning_effort) and
- *  optionally tees SSE events for reasoning_content deltas. */
+
 function createOpenRouterAwareFetch(
   baseURL: string,
   innerFetch: typeof fetch,
@@ -317,17 +283,17 @@ function createOpenRouterAwareFetch(
   const isOpenRouter = isOpenRouterCompatibleBaseURL(baseURL);
 
   return async (input: string | Request | URL, init?: RequestInit): Promise<Response> => {
-    // For OpenRouter-compatible endpoints, rewrite the request body
+    
     if (isOpenRouter && init?.body && typeof init.body === "string") {
       try {
         const body = JSON.parse(init.body);
-        // Remove OpenAI-style reasoning_effort; inject OpenRouter-style reasoning object
+        
         if (body.reasoning_effort !== undefined || body.reasoning !== undefined) {
           delete body.reasoning_effort;
           const effort = normalizeEffort(reasoningState.level ?? "");
           if (effort) {
             body.reasoning = { effort, exclude: false };
-            // Ensure the gateway returns the thinking tokens in the stream.
+            
             body.include_reasoning = true;
           } else {
             delete body.reasoning;
@@ -336,7 +302,7 @@ function createOpenRouterAwareFetch(
           init = { ...init, body: JSON.stringify(body) };
         }
       } catch {
-        // ignore parse errors
+        
       }
     }
 
@@ -349,46 +315,35 @@ function createOpenRouterAwareFetch(
       duplex: "half",
     } as NodeFetchRequestInit as RequestInit);
 
-    // Always strip file-type annotations and tee reasoning deltas from SSE
-    // chat-completions responses. The @ai-sdk/openai parser enforces a strict
-    // Zod schema that only accepts `type: "url_citation"` annotations; file
-    // annotations cause the whole chunk to fail validation, silently killing
-    // the stream.
+    
+    
+    
+    
+    
     if (reasoningState.delta) {
       return teeSseEvents(response, reasoningState.delta);
     }
-    // Even without reasoning tee, strip file annotations to prevent Zod errors
+    
     return stripFileAnnotations(response);
   };
 }
 
 export type ProviderClients = {
-  /** Primary endpoint client (MAIN_BASED_URL). */
+  
   primary: ReturnType<typeof createOpenAI>;
-  /** Fallback endpoint client (FALLBACK_BASED_URL). May be the primary if no fallback is configured. */
+  
   fallback: ReturnType<typeof createOpenAI>;
-  /** True when a distinct fallback endpoint + key is configured. */
+  
   hasFallback: boolean;
-  /** Per-client reasoning state (level + delta). Stored on the instance to
-   *  avoid cross-request leakage of module-level globals. */
+  
   reasoningState: ReasoningState;
 };
 
-// Node's fetch (undici) requires `duplex: "half"` when re-sending a streamed
-// request body; the DOM RequestInit type doesn't include it.
+
+
 type NodeFetchRequestInit = RequestInit & { duplex?: "half" };
 
-/**
- * Builds both provider clients from environment configuration.
- *
- * AUTH_HEADER templates like "Authorization: Bearer {API_KEY}" are supported
- * for the primary endpoint; the fallback always uses a plain Bearer token.
- *
- * Pass `onReasoningDelta` to receive the model's native reasoning text
- * (`reasoning_content` SSE deltas) as it streams — the AI SDK discards it.
- * Only enable it on the client(s) serving the main response so progress parts
- * are not flooded by sub-calls.
- */
+
 export function createProviderClients(
   apiKey?: string,
   options?: {
@@ -399,8 +354,8 @@ export function createProviderClients(
   }
 ): ProviderClients {
   const onReasoningDelta = options?.onReasoningDelta;
-  // Per-client reasoning state — NOT a module global — so concurrent requests
-  // don't leak thinking effort / deltas across requests.
+  
+  
   const reasoningState: ReasoningState = { delta: onReasoningDelta };
   const primaryBaseURL =
     options?.primaryBaseURL ||
@@ -413,8 +368,8 @@ export function createProviderClients(
     primaryAuthHeader && apiKey
       ? parseAuthHeaderTemplate(primaryAuthHeader, apiKey)
       : undefined;
-  // When no real key is configured, strip the Authorization header entirely
-  // instead of letting the SDK send an empty/placeholder bearer.
+  
+  
   let primaryFetch: ((input: string | Request | URL, init?: RequestInit) => Promise<Response>) | undefined;
   if (customPrimaryHeaders) {
     primaryFetch = createOpenRouterAwareFetch(
@@ -429,10 +384,10 @@ export function createProviderClients(
       reasoningState
     ) as typeof fetch;
   } else {
-    // Always wrap fetch to strip file-type annotations that would break
-    // @ai-sdk/openai's strict Zod delta schema. This applies even when
-    // onReasoningDelta is not set, since the gateway may emit file annotations
-    // during normal streaming responses (e.g. web search citations).
+    
+    
+    
+    
     primaryFetch = createOpenRouterAwareFetch(
       primaryBaseURL,
       fetch,
@@ -457,11 +412,11 @@ export function createProviderClients(
   if (!fallbackApiKey) {
     throw new Error("Missing required env: FALLBACK_API_KEY");
   }
-  // A fallback is meaningful when it differs from the primary in EITHER its
-  // base URL OR its API key. The previous check (`fallbackBaseURL !==
-  // primaryBaseURL`) silently disabled fail-over whenever both endpoints
-  // shared a host (e.g. the same gateway reached with a different token),
-  // which is a valid and common setup.
+  
+  
+  
+  
+  
   const hasFallback =
     Boolean(fallbackBaseURL && fallbackApiKey) &&
     (fallbackBaseURL !== primaryBaseURL || fallbackApiKey !== apiKey);
@@ -470,7 +425,7 @@ export function createProviderClients(
     ? createOpenAI({
         baseURL: fallbackBaseURL,
         apiKey: fallbackApiKey,
-        // Always strip file annotations from the fallback endpoint too
+        
         fetch: createOpenRouterAwareFetch(fallbackBaseURL, fetch, reasoningState) as typeof fetch,
       })
     : primary;
@@ -483,14 +438,14 @@ export type StreamingModelOptions = {
   maxOutputTokens?: number;
 };
 
-// PRIMARY_MODELS / FALLBACK_MODELS point at two aggregator/proxy endpoints
-// whose advertised max-output-tokens figures do not reliably match what the
-// backend actually enforces (confirmed: a request above the real ceiling is
-// rejected with a 400 rather than being clamped upstream). Every resolved
-// model id currently in use here has been verified to top out at 131072 —
-// list them explicitly for clarity, and fall back to that same conservative
-// value for anything not listed rather than trusting an unverified
-// advertised limit or an unbounded client-supplied maxTokens.
+
+
+
+
+
+
+
+
 const DEFAULT_MAX_OUTPUT_TOKENS = 131_072;
 
 const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
@@ -501,13 +456,7 @@ const MODEL_MAX_OUTPUT_TOKENS: Record<string, number> = {
   "nemotron-3-ultra-free": 131_072,
 };
 
-/**
- * Clamps a requested max-output-tokens value to the known-safe ceiling for
- * the resolved model. Returns `undefined` unchanged when no value was
- * requested — this only guards against asking for MORE than a model
- * supports; it never invents a cap where the caller (or the provider's own
- * default) didn't ask for one.
- */
+
 function clampMaxOutputTokens(
   resolvedModelId: string | undefined,
   requested: number | undefined
@@ -549,52 +498,30 @@ type StreamWithFallbackOptions = {
   system?: string;
   messages: NonNullable<Parameters<typeof streamText>[0]["messages"]>;
   modelSettings?: { temperature?: number; topK?: number; maxTokens?: number };
-  /** Per-attempt internal retries (AI SDK maxRetries). */
+  
   maxRetries?: number;
-  /**
-   * Native reasoning effort for the model. Maps to the standard
-   * `reasoning_effort` body parameter on OpenAI-compatible endpoints (which
-   * this provider layer targets). When set to a value other than "none", the
-   * model uses its own built-in thinking instead of an external planner
-   * sub-call. Accepted values follow the effort tiers the endpoints advertise.
-   */
+  
   reasoning?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
-  /**
-   * Tools exposed to the model for native tool calling. Executed server-side
-   * by the AI SDK and fed back to the model; the resulting tool-call /
-   * tool-result parts flow through the stream to the client.
-   */
+  
   tools?: ToolSet;
-  /** Force (or forbid) a tool call. Defaults to the model's choice. */
+  
   toolChoice?: "auto" | "required" | "none" | { type: "tool"; toolName: string };
-  /**
-   * Stop conditions for the tool-calling loop. Required when `tools` is set,
-   * otherwise the SDK stops after a single generation step and never runs the
-   * tool result. Accepts any condition the AI SDK's `streamText` supports.
-   */
+  
   stopWhen?: any;
-  /** Called for every text delta so the caller can filter content. */
+  
   onTextDelta?: (text: string) => string;
-  /** Optional runtime model map overrides for admin-configurable models. */
+  
   primaryModels?: Record<string, string>;
   fallbackModels?: Record<string, string>;
-  /**
-   * Called exactly once, when the first non-empty text delta of the final
-   * answer arrives (after any reasoning phase). Lets callers flip progress
-   * parts from "thinking" to "done" at the right moment.
-   */
+  
   onFirstText?: () => void;
-  /** Called with an Error whenever an attempt fails (for diagnostics only). */
+  
   onAttemptError?: (error: unknown, attempt: number) => void;
-  /** Called when the provider switches over (diagnostics only). */
+  
   onProviderSwitch?: (from: "primary" | "fallback", attempt: number) => void;
-  /** Called before each provider attempt so callers can reset accumulators. */
+  
   onAttemptStart?: (attempt: number) => void;
-  /**
-   * Which endpoint the FIRST attempt should use. Defaults to "primary". The
-   * alternating primary/fallback pattern still applies on retries, it's just
-   * shifted to start on whichever endpoint is preferred.
-   */
+  
   startProvider?: ProviderPreference;
   abortSignal?: AbortSignal;
 };
@@ -625,13 +552,13 @@ export function streamTextWithFallback(
   const attempts = MAX_FALLBACK_ATTEMPTS;
   const primaryModelMap = options.primaryModels ?? PRIMARY_MODELS;
   const fallbackModelMap = options.fallbackModels ?? FALLBACK_MODELS;
-  // When startProvider is "fallback", flip which parity of attempt uses the
-  // fallback endpoint so the very first attempt goes to fallback instead of
-  // primary, while attempts still alternate afterwards.
+  
+  
+  
   const fallbackParity = startProvider === "fallback" ? 0 : 1;
 
-  // Chain of provider streams; each attempt appends its stream (or an error
-  // part) to the output stream controller.
+  
+  
   const outputStream = new ReadableStream<TextStreamPart<any>>({
     async start(controller) {
       let attempt = 0;
@@ -649,9 +576,9 @@ export function streamTextWithFallback(
         if (onAttemptStart) onAttemptStart(attempt);
 
         try {
-          // Set the per-client reasoning level so the gateway-aware fetch can
-          // inject OpenRouter-compatible reasoning: { effort } instead of
-          // reasoning_effort. Scoped to this client — not a module global.
+          
+          
+          
           clients.reasoningState.level = reasoning;
           const result = streamText({
             model: client.chat(resolvedModelId),
@@ -691,25 +618,25 @@ export function streamTextWithFallback(
             controller.enqueue(value);
           }
 
-          // The attempt ended but produced no text token at all (an empty
-          // completion). On free-tier models this is usually a transient empty
-          // generation, so re-hit the SAME endpoint rather than burning the
-          // fallback — a second try on the same provider typically succeeds.
-          // (Genuine errors below still alternate primary<->fallback.)
+          
+          
+          
+          
+          
           if (!receivedText) {
             if (onAttemptError) onAttemptError(new Error("empty response (no text token)"), attempt);
             if (attempt < attempts - 1) {
               if (onProviderSwitch) {
-                // Stay on the current provider: empty completions are transient.
+                
                 onProviderSwitch(useFallback ? "fallback" : "primary", attempt);
               }
               attempt++;
               continue;
             }
-            // Every attempt came back empty — surface an explicit error part
-            // (instead of silently closing an empty stream) so the client can
-            // show a message and let the user retry, rather than appearing to
-            // succeed with a blank answer.
+            
+            
+            
+            
             controller.enqueue({
               type: "error",
               error: new Error("The model returned an empty response. Please try again."),
@@ -718,18 +645,18 @@ export function streamTextWithFallback(
             return;
           }
 
-          // Successfully finished this attempt with text — close the stream.
+          
           controller.close();
           return;
         } catch (error) {
           if (onAttemptError) onAttemptError(error, attempt);
-          // A mid-stream failure after text has started cannot be retried
-          // seamlessly — propagate it to the caller.
+          
+          
           if (receivedText) throw error;
           if (!clients.hasFallback) throw error;
           if (attempt < attempts - 1) {
             if (onProviderSwitch) {
-              // Report the provider the next attempt will use.
+              
               const nextAttempt = attempt + 1;
               const nextProvider =
                 clients.hasFallback && nextAttempt % 2 === fallbackParity ? "fallback" : "primary";
@@ -747,15 +674,7 @@ export function streamTextWithFallback(
   return outputStream;
 }
 
-/**
- * Runs a sub-call (search query generation, file extraction, planner) with the
- * same alternating fallback chain. Returns the accumulated text, or "" when
- * every attempt failed.
- *
- * Reads the raw stream parts (not `textStream`, which silently swallows
- * provider errors) so a failed attempt is detected and retried on the other
- * endpoint.
- */
+
 export async function runSubcallWithFallback(
   clients: ProviderClients,
   options: StreamWithFallbackOptions & { system?: string; maxAttempts?: number }

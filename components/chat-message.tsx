@@ -37,21 +37,19 @@ type Props = {
   message: UIMessage;
   onRegenerate?: () => void;
   onEdit?: (messageId: string, newText: string) => void;
-  /** true while this specific assistant message is still being generated */
+  
   isStreaming?: boolean;
-  /** how this reply was interrupted:
-      - "text": stopped/cut off mid-answer — red "You stopped the response"
-        hint next to the retry button. The Continue flow was removed. */
+  
   interrupted?: "text";
-  /** true while any response is in flight (disables edit/retry to avoid overlap) */
+  
   disableActions?: boolean;
-  /** false for messages already present when the chat loaded, so history doesn't replay its entrance animation */
+  
   animateIn?: boolean;
-  /** edit/regenerate version info — when present with total > 1, renders the < n / m > branch switcher */
+  
   branchInfo?: { current: number; total: number };
-  /** navigate between edit/regenerate versions */
+  
   onBranchNav?: (direction: "prev" | "next") => void;
-  /** when true, the reasoning/thinking context is shown under the timer; when false only "Thinking… Ns" is rendered */
+  
   showThinkingContext?: boolean;
 };
 
@@ -62,15 +60,7 @@ function messageText(message: UIMessage) {
     .join("");
 }
 
-/**
- * Throttles a fast-changing value (e.g. a streaming message that updates every
- * ~30ms) so the expensive render that depends on it only runs at most once per
- * `intervalMs`. Without this, a large streaming reply with many code blocks
- * re-renders its entire markdown tree on every chunk, and the resulting render
- * storm trips React's "Maximum update depth exceeded" guard (#185) mid-
- * generation. When `active` is false the value is passed through verbatim so
- * non-streaming renders (edit/copy/regenerate) always see the exact latest.
- */
+
 function useThrottledValue<T>(value: T, active: boolean, intervalMs = 200): T {
   const [displayed, setDisplayed] = useState<T>(value);
   const latestRef = useRef(value);
@@ -109,34 +99,34 @@ function useThrottledValue<T>(value: T, active: boolean, intervalMs = 200): T {
 
 const SCROLL_BOTTOM_THRESHOLD = 24;
 
-// Streaming state flows through context (instead of being baked into the
-// per-stream components object) so the components map can be created once and
-// memoized segments never re-parse when the stream starts/stops.
-// Exported so child components (e.g. MermaidDiagram) can read the same flag.
+
+
+
+
 export const StreamingContext = createContext(false);
 
-// Citation results (from the web-search tool) flow through context for the
-// same reason: markdownComponents is built once at module scope, so the `a`
-// renderer can't take the current message's results as a prop. Keyed by
-// citation number (1-based, matching the "[1]", "[2]"… markers the model is
-// instructed to emit).
+
+
+
+
+
 type CitationEntry = { url?: string; title?: string };
 const CitationsContext = createContext<Record<number, CitationEntry>>({});
 
-// Turns a bare "[2]" citation marker in the model's raw markdown into a real
-// link the `a` component below can recognize, without disturbing genuine
-// markdown links ("[text](url)") or reference-style definitions. Runs before
-// the text is handed to react-markdown, so it only ever sees valid syntax.
-// Skips fenced/inline code so citation-shaped text inside a code sample is
-// never rewritten.
+
+
+
+
+
+
 const CITATION_MARKER = /\[(\d{1,3})\](?!\()/g;
 function linkifyCitations(text: string): string {
   if (!text.includes("[")) return text;
   const chunks = text.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
   return chunks
     .map((chunk, i) =>
-      // Odd indices are the code chunks captured by the split regex above —
-      // leave those untouched.
+      
+      
       i % 2 === 1 ? chunk : chunk.replace(CITATION_MARKER, (_m, n) => `[[${n}]](#cite-${n})`)
     )
     .join("");
@@ -178,7 +168,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   };
 
   const handleCodeWheel = (event: WheelEvent<HTMLDivElement>) => {
-    // Pause before the next streamed update has a chance to scroll this pane.
+    
     if (event.deltaY < 0) {
       shouldFollowCodeRef.current = false;
     }
@@ -202,7 +192,6 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
       setCopied(true);
       setTimeout(() => setCopied(false), 2000);
     } catch {
-      // clipboard fallback
     }
   };
 
@@ -274,7 +263,7 @@ function createMarkdownComponents() {
       );
     }
 
-    // Render visual diagrams for language-diagram-* code blocks
+    
     if (match) {
       const lang = match[1];
       if (lang === "diagram" || lang === "diagram-nn") {
@@ -291,9 +280,9 @@ function createMarkdownComponents() {
     return <CodeBlock className={className}>{children}</CodeBlock>;
   },
   p({ children }: any) {
-    // No `last:mb-0` — the message is rendered as several adjacent markdown
-    // trees (segments), and a zeroed bottom margin on the last paragraph of a
-    // tree would collapse the paragraph spacing at every segment seam.
+    
+    
+    
     return <p className="mb-2 sm:mb-3 text-[#ccc] leading-relaxed">{children}</p>;
   },
   ul({ children }: any) {
@@ -322,7 +311,7 @@ function createMarkdownComponents() {
     return <strong className="font-semibold text-white">{children}</strong>;
   },
   a({ href, children }: any) {
-    // eslint-disable-next-line react-hooks/rules-of-hooks
+    
     const citations = useContext(CitationsContext);
     const citationMatch = typeof href === "string" && href.match(/^#cite-(\d+)$/);
 
@@ -344,9 +333,9 @@ function createMarkdownComponents() {
         );
       }
 
-      // Model emitted a citation before results are known (or the number
-      // doesn't match anything returned) — show it as plain text instead of
-      // a dead link.
+      
+      
+      
       return (
         <span className="inline-flex items-center justify-center align-super mx-0.5 h-3.5 min-w-[1.1rem] px-1 rounded-full bg-white/5 text-[#777] text-[9px] sm:text-[10px] font-medium leading-none">
           {num}
@@ -396,31 +385,31 @@ function createMarkdownComponents() {
   };
 }
 
-// Static for the lifetime of the module — CodeBlock reads the streaming flag
-// from context, so this map never needs to change and memoized segments never
-// re-parse when a stream starts or stops.
+
+
+
 const markdownComponents = createMarkdownComponents();
 
-// ---------------------------------------------------------------------------
-// Incremental markdown rendering
-//
-// react-markdown re-parses its whole input synchronously on the main thread
-// and memoizes nothing internally. Streaming a long answer into a single
-// <ReactMarkdown> therefore re-runs a full micromark parse on every stream
-// chunk — with a lot of context that freezes the page.
-//
-// Instead the message is split into fence-aware segments of a bounded size,
-// each rendered by its own memoized <ReactMarkdown>. Only the segment that
-// actually grew is re-parsed per chunk; older segments are never touched
-// again. While streaming, the last ~1k chars are kept as a small markdown
-// tail so the parse work per chunk stays constant no matter how long the
-// message becomes.
-// ---------------------------------------------------------------------------
 
-// Maximum size of one settled markdown segment.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const MARKDOWN_SEGMENT_CHARS = 1400;
-// While streaming, keep roughly this many trailing chars out of the settled
-// segments (they render as a small markdown tail instead).
+
+
 const MARKDOWN_TAIL_TARGET = 1000;
 
 const FENCE_LINE = /^(`{3,}|~{3,})/;
@@ -437,9 +426,9 @@ function countFenceLines(text: string) {
   return count;
 }
 
-// Split `text` into segments of at most MARKDOWN_SEGMENT_CHARS, breaking at
-// line boundaries and never inside a ``` code fence (a fence opener starts a
-// fresh segment, so every fence lives in exactly one segment).
+
+
+
 function splitMarkdownSegments(text: string): string[] {
   if (text.length <= MARKDOWN_SEGMENT_CHARS) return [text];
 
@@ -482,8 +471,8 @@ function splitMarkdownSegments(text: string): string[] {
       continue;
     }
 
-    // Pathological over-long line outside a fence: hard-split at whitespace so
-    // a wall of text can't pin the whole message to the streaming tail forever.
+    
+    
     flush();
     let rest = line;
     while (rest.length > MARKDOWN_SEGMENT_CHARS) {
@@ -500,15 +489,15 @@ function splitMarkdownSegments(text: string): string[] {
   return segments;
 }
 
-// One settled segment — memoized on its exact text, so a segment is parsed
-// once and never again, no matter how many times the message above it
-// re-renders.
+
+
+
 const MarkdownSegment = memo(function MarkdownSegment({
   text,
   components,
 }: {
   text: string;
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  
   components: any;
 }) {
   return (
@@ -526,8 +515,8 @@ const StreamingMarkdown = memo(
     text: string;
     isStreaming: boolean;
   }) {
-  // Fully derived from props (no state, no effects — nothing to sync after
-  // paint, so streaming can't double-render or fall behind).
+  
+  
   const { segments, tail, tailIsPlainText } = useMemo(() => {
     const all = splitMarkdownSegments(text);
 
@@ -535,9 +524,9 @@ const StreamingMarkdown = memo(
       return { segments: all, tail: "", tailIsPlainText: false };
     }
 
-    // Short messages render fully as markdown (the parse is bounded); once the
-    // message is long enough, keep the trailing ~TAIL_TARGET chars as a
-    // separate tail so a chunk only ever re-parses the segment that grew.
+    
+    
+    
     let end = 0;
     let count = 0;
     if (text.length > MARKDOWN_TAIL_TARGET + MARKDOWN_SEGMENT_CHARS) {
@@ -555,10 +544,10 @@ const StreamingMarkdown = memo(
     const committed = count > 0 ? all.slice(0, count) : [];
     const tailText = text.slice(end);
 
-    // A fence opened in the settled region means the tail starts inside a code
-    // block → render it as plain text (markdown would mis-format it).
-    // (Segments are fence-contained, so scanning the committed region once is
-    // equivalent to XOR-ing every segment's parity.)
+    
+    
+    
+    
     const settledFenceOpen = countFenceLines(text.slice(0, end)) % 2 === 1;
 
     return {
@@ -584,21 +573,21 @@ const StreamingMarkdown = memo(
     </StreamingContext.Provider>
   );
 },
-// Compare by value, not reference: the parent passes linkifyCitations(part.text)
-// which returns a fresh string each render even when the content is identical.
-// A reference comparator would defeat the throttling of the streaming message
-// and re-parse markdown on every chunk, recreating the #185 render storm.
+
+
+
+
 (prev: { text: string; isStreaming: boolean }, next: { text: string; isStreaming: boolean }) =>
   prev.text === next.text && prev.isStreaming === next.isStreaming
 );
 
-// StreamingTail animates only the last N new characters as they arrive.
-// Renders the settled prefix as plain text for performance.
+
+
 function StreamingTail({ text, isStreaming }: { text: string; isStreaming: boolean }) {
   const prevLengthRef = useRef(0);
-  const ANIMATED_CHARS = 200; // animate up to 200 new chars (covers multiple batches)
+  const ANIMATED_CHARS = 200; 
 
-  // Track only the new characters since last render
+  
   const newChars = useMemo(() => {
     if (!isStreaming) return [];
     const prevLen = prevLengthRef.current;
@@ -608,7 +597,7 @@ function StreamingTail({ text, isStreaming }: { text: string; isStreaming: boole
     return text.slice(start, newLen).split("").map((ch, i) => ({ ch, index: start + i }));
   }, [text, isStreaming]);
 
-  // Prefix text (already settled, no animation)
+  
   const prefixText = useMemo(() => {
     if (!isStreaming) return text;
     const prevLen = prevLengthRef.current;
@@ -618,7 +607,7 @@ function StreamingTail({ text, isStreaming }: { text: string; isStreaming: boole
     return text.slice(0, animStart);
   }, [text, isStreaming]);
 
-  // Update ref after render
+  
   useEffect(() => {
     prevLengthRef.current = text.length;
   }, [text]);
@@ -646,7 +635,7 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
   const [open, setOpen] = useState(isThinking);
   const thoughtText = data?.text ?? "";
 
-  // While thinking, show a live elapsed timer counting up each second.
+  
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef<number | null>(null);
 
@@ -668,8 +657,8 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
     }
   }, [isThinking]);
 
-  // Only the label + timer is shown by default — the reasoning context itself
-  // is only rendered when the admin enables showThinkingContext.
+  
+  
   const displaySeconds = isThinking ? elapsed : seconds ?? 1;
 
   const headerContent = (
@@ -718,7 +707,7 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
         </div>
       )}
 
-      {/* Reasoning context — expandable/collapsible, only rendered when the admin toggle is on AND user opens it. */}
+      
       {open && showContext && (
         <div className="mt-2 sm:mt-2.5 border-l-2 border-white/30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs text-[#999] leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
           {thoughtText ? (
@@ -808,7 +797,7 @@ function SearchBlock({ data }: { data: any }) {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 function isWebSearchToolPart(part: any): boolean {
   if (!part || typeof part.type !== "string") return false;
   return (
@@ -817,11 +806,11 @@ function isWebSearchToolPart(part: any): boolean {
   );
 }
 
-// Renders the live state of the native `webSearch` tool call: the model
-// streaming the query, the search running, and the final results. Mirrors the
-// look of SearchBlock so "tool calling" and "web searching" are visible
-// without duplicating the results list.
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
+
+
+
+
 function ToolSearchBlock({ part }: { part: any }) {
   const state = part?.state;
   const input = part?.input ?? {};
@@ -895,10 +884,10 @@ function ToolSearchBlock({ part }: { part: any }) {
   );
 }
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
+
 function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boolean }) {
-  // Derive the full file chain state from all accumulated data-file parts.
-  // Each event has a unique id so they all accumulate in message.parts.
+  
+  
   const { files, total, hasError, isDone, isReady } = useMemo(() => {
     let total = 0;
     let isDone = false;
@@ -926,13 +915,13 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
     return { files, total, hasError, isDone, isReady };
   }, [parts]);
 
-  // For a single file, the server skips the analysis sub-call and sends
-  // a "ready" event immediately. Don't show the analysis UI in that case.
+  
+  
   if (total === 1 && isReady) return null;
   if (total === 0) return null;
 
-  // The scan is "active" while streaming AND the final "done" event hasn't
-  // arrived yet. Once done (or the stream finished), animations freeze.
+  
+  
   const isScanning = isStreaming && !isDone && !hasError && !isReady;
   const isComplete = !isScanning && !hasError && (isDone || !isStreaming);
 
@@ -944,7 +933,7 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
 
   return (
     <div className="mb-2.5 sm:mb-3 rounded-xl bg-[#141414] border border-[#2a2a2a] p-2.5 sm:p-3 shadow-sm">
-      {/* Header */}
+      
       <div className="flex items-center gap-1.5 text-[11px] sm:text-xs select-none">
         <FileSearch
           className={cn(
@@ -974,7 +963,7 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
         )}
       </div>
 
-      {/* Animated chain */}
+      
       <div className="flex items-center mt-2 overflow-x-auto pb-1 no-scrollbar">
         {files.map((file, i) => {
           const isReading = file.status === "reading";
@@ -984,7 +973,7 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
 
           return (
             <div key={i} className="flex items-center shrink-0">
-              {/* File chip */}
+              
               <div
                 className={cn(
                   "flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] border transition-all duration-300 whitespace-nowrap",
@@ -1006,7 +995,7 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
                 <span className="truncate max-w-[110px]">{file.name}</span>
               </div>
 
-              {/* Chain link */}
+              
               {i < files.length - 1 && (
                 <div
                   className={cn(
@@ -1026,7 +1015,7 @@ function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boo
         })}
       </div>
 
-      {/* Progress bar */}
+      
       {isScanning && (
         <div className="mt-2.5">
           <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
@@ -1048,7 +1037,7 @@ function Attachment({ part }: { part: any }) {
   const isImage = typeof part.mediaType === "string" && part.mediaType.startsWith("image/");
   if (isImage) {
     return (
-      // eslint-disable-next-line @next/next/no-img-element
+      
       <img
         src={part.url}
         alt={part.filename || "attachment"}
@@ -1084,19 +1073,19 @@ function ChatMessageInner({
   useEffect(() => {
     if (!isEditing) {
       const next = messageText(message);
-      // Avoid a state update (and the resulting re-render) when the derived
-      // text is identical. During streaming the parent re-renders on every
-      // chunk; for non-streaming messages this guard prevents redundant
-      // setEditValue calls that contribute to render-storm pressure (#185).
+      
+      
+      
+      
       setEditValue((prev) => (prev === next ? prev : next));
     }
   }, [message, isEditing]);
 
-  // Throttle the rendered message while streaming so a large reply (many code
-  // blocks) does not re-render its whole markdown tree on every ~30ms chunk.
-  // This is the main guard against React #185 mid-generation. When streaming
-  // stops, `renderedMessage` snaps to the exact `message` so edits/copies see
-  // the final content.
+  
+  
+  
+  
+  
   const renderedMessage = useThrottledValue(message, Boolean(isStreaming), 200);
 
   const fileParts = renderedMessage.parts.filter((p) => p.type === "file");
@@ -1105,9 +1094,9 @@ function ChatMessageInner({
   const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search").slice(-1);
   const toolParts = renderedMessage.parts.filter(isWebSearchToolPart);
 
-  // Which "search" representation is live for this message — the native
-  // tool part when webSearch ran as a tool call, otherwise the legacy
-  // data-search progress part. Used to build the citation map below.
+  
+  
+  
   const activeToolPart = toolParts[toolParts.length - 1] as any;
   const activeSearchPart = searchParts[searchParts.length - 1] as any;
 
@@ -1128,7 +1117,7 @@ function ChatMessageInner({
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {
-      // clipboard unavailable
+      
     }
   };
 
@@ -1155,7 +1144,7 @@ function ChatMessageInner({
         isUser ? "flex-row-reverse" : "flex-row"
       )}
     >
-      {/* Content */}
+      
       <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0", isUser ? "items-end max-w-[70%] ml-auto" : "flex-1")}>
         {fileParts.length > 0 && (
           <div className={cn("flex flex-wrap gap-1.5 sm:gap-2", isUser && "justify-end")}>
@@ -1172,9 +1161,9 @@ function ChatMessageInner({
           <div className="flex flex-col gap-2.5 sm:gap-3">
             {toolParts.length > 0
               ? toolParts
-                  // Render each web-search tool call as its own block, but skip
-                  // calls that are neither actively searching nor produced any
-                  // results — those are the empty "no context" duplicates.
+                  
+                  
+                  
                   .filter(
                     (p: any) =>
                       p?.state === "input-streaming" ||
@@ -1258,7 +1247,7 @@ function ChatMessageInner({
           </div>
         )}
 
-        {/* Action row */}
+        
         {!isEditing && showActions && (
           <div className={cn("flex items-center gap-1 text-[#666] animate-in fade-in duration-200", isUser ? "justify-end" : "justify-start")}>
             <button
@@ -1327,20 +1316,20 @@ function ChatMessageInner({
   );
 }
 
-// Memoize so that during streaming — when `useChat` pushes a fresh `messages`
-// array on every chunk — only the actively streaming message (whose `message`
-// reference actually changes) re-renders. Non-streaming messages keep their
-// object identity across chunks, so they are skipped entirely. Without this,
-// every chunk re-rendered ALL messages, and with a long conversation history
-// that render storm tripped React's "Maximum update depth exceeded" guard
-// (#185) mid-generation.
-//
-// The comparator intentionally ignores the function props (onRegenerate /
-// onEdit / onBranchNav): they are recreated inline on every parent render, so
-// comparing them would defeat memoization. We compare only the data that
-// affects what is drawn: the message object, streaming flag, and a few
-// booleans. branchInfo is compared by its primitive fields rather than by
-// reference because getBranchInfo() returns a fresh object each render.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 const ChatMessage = memo(ChatMessageInner, (prev, next) => {
   const biPrev = prev.branchInfo;
   const biNext = next.branchInfo;

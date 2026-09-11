@@ -27,7 +27,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ valid: false, error: "Code not found" }, { status: 200 });
     }
 
-    // A reset removes the user's redemption record, revoking the prior session.
+    
     if (!hasRedeemedCode(found, clientId)) {
       return NextResponse.json({
         valid: false,
@@ -36,7 +36,7 @@ export async function POST(req: Request) {
       }, { status: 200 });
     }
 
-    // Check if expired
+    
     if (isCodeExpired(found)) {
       return NextResponse.json({ valid: false, expired: true, error: "Code has expired" }, { status: 200 });
     }

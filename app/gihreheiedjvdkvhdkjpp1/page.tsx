@@ -18,10 +18,10 @@ import {
   broadcastMaintenanceChange,
 } from "@/lib/maintenance-client";
 
-// Renders text with `find` occurrences wrapped in a <mark>, used as a backdrop
-// layer behind a transparent <textarea> to highlight matches. The active match
-// (the one Find Next/Prev is currently on) is highlighted more strongly. Text
-// is emitted as React nodes (never HTML), so there is no injection risk.
+
+
+
+
 function HighlightedText({ text, find, activeIndex }: { text: string; find: string; activeIndex?: number }) {
   if (!find) return <>{text}</>;
   const segments: ReactNode[] = [];
@@ -80,51 +80,47 @@ type GlobalSettings = {
   useFallbackAsPrimary?: boolean;
   PRIMARY_MODELS?: Record<string, string>;
   FALLBACK_MODELS?: Record<string, string>;
-  /** When true, chat history is converted to a single string and injected into the system prompt instead of being sent as a messages array. Useful for web-cookie models that don't support message arrays. */
+  
   stringBasedChatHistory?: boolean;
-  /** When true, automatically detect web-cookie models (containing "web" in model name) and apply string-based chat history. */
+  
   autoDetectWebCookieModels?: boolean;
-  /** Live-editable system prompt. Non-empty overrides the bundled systemprompt.txt. */
+  
   SYSTEM_PROMPT?: string;
-  /** Live-editable initial chat prompt. Non-empty overrides the bundled initial_prompt.txt. */
+  
   INITIAL_CHAT_PROMPT?: string;
-  /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
+  
   applyInitialPromptToEveryMessage?: boolean;
-  /** Per-model default thinking effort when DeepThink is enabled. */
+  
   thinkEffort?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
-  /**
-   * Admin-configured built-in defaults per model key. These replace
-   * DEFAULT_THINKING_EFFORT for users who never picked their own level in
-   * the app's settings dialog.
-   */
+  
   thinkEffortDefaults?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
-  /** Free-tier per-chat message limit (default 20). */
+  
   freeTierMessageLimit?: number;
-  /** Optional subtitle under "Start chatting with NOVA". */
+  
   welcomeSubtitle?: string;
-  /** Toggle controlling whether the welcome subtitle is displayed. */
+  
   showWelcomeSubtitle?: boolean;
-  /** When true, the public site shows a maintenance page instead of the app. */
+  
   maintenanceMode?: boolean;
-  /** Custom message shown on the maintenance page when maintenanceMode is on. */
+  
   maintenanceMessage?: string;
-  /** When true, the reasoning/thinking context is shown under the "Thinking…" label. */
+  
   showThinkingContext?: boolean;
 };
 
-// Valid thinking-effort tiers shared by the admin effort controls.
+
 const THINKING_EFFORTS: ReadonlyArray<string> = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
-// Text input + dark-themed dropdown in one control. Native <select> renders
-// white-on-white option lists on this page, so the option list is custom.
-// Typing is free-form (normalized to lowercase); picking from the list snaps
-// to a valid tier. Click-outside closes the popup.
+
+
+
+
 function EffortCombo({
   value,
   onChange,
@@ -204,9 +200,9 @@ function EffortCombo({
   );
 }
 
-// A dark-themed, custom dropdown matching the page's aesthetic. Native <select>
-// renders white-on-white option lists on this dark theme, so we render our own
-// popup. Click-outside and Escape close it; the selected value gets a check.
+
+
+
 function SelectDropdown({
   value,
   options,
@@ -315,7 +311,7 @@ export default function AdminPage() {
     FALLBACK_BASED_URL: "",
   });
 
-  // --- Test connection (model + effort) ---
+  
   const TEST_MODELS = ["instant", "expert", "coding", "websearch", "fileAnalysis"];
   const [testModel, setTestModel] = useState<string>("instant");
   const [testEffort, setTestEffort] = useState<string>("none");
@@ -330,7 +326,7 @@ export default function AdminPage() {
   } | null>(null);
   const [testLoading, setTestLoading] = useState(false);
 
-  // --- Global reset (confirm + 10s cancelable countdown) ---
+  
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
   const [resetCountdown, setResetCountdown] = useState(10);
   const resetTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -348,11 +344,11 @@ export default function AdminPage() {
   const [refreshingCodes, setRefreshingCodes] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
   const [changeReason, setChangeReason] = useState<string>("");
-  // Free-text mirror of the numeric message limit so the input can be
-  // temporarily empty/invalid while typing.
+  
+  
   const [freeLimitText, setFreeLimitText] = useState("20");
 
-  // System prompt editor (live runtime)
+  
   const [fileInitialPrompt, setFileInitialPrompt] = useState("");
   const [expandScreen, setExpandScreen] = useState(false);
   const [findText, setFindText] = useState("");
@@ -361,8 +357,8 @@ export default function AdminPage() {
   const [goToLineValue, setGoToLineValue] = useState("");
   const [showLineNumbers, setShowLineNumbers] = useState(true);
   const [wrapLines, setWrapLines] = useState(true);
-  // Loud storage-status indicator: warns when admin edits aren't actually
-  // persisting (no configured/persistent store, or degraded backend).
+  
+  
   const [storageStatus, setStorageStatus] = useState<{
     mode: "redis-tcp" | "redis-rest" | "memory" | "local";
     configured: boolean;
@@ -375,7 +371,7 @@ export default function AdminPage() {
   const backdropRef = useRef<HTMLDivElement>(null);
   const lineNumbersRef = useRef<HTMLDivElement>(null);
 
-  // Keep the highlight backdrop scrolled in lockstep with the textarea.
+  
   const syncBackdropScroll = () => {
     const ta = expandedTextareaRef.current;
     const bd = backdropRef.current;
@@ -389,9 +385,9 @@ export default function AdminPage() {
     }
   };
 
-  // Handle keyboard shortcuts in the expanded editor
+  
   const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    // Tab key for indentation
+    
     if (e.key === "Tab") {
       e.preventDefault();
       const ta = e.currentTarget;
@@ -399,39 +395,39 @@ export default function AdminPage() {
       const newText = ta.value.slice(0, selectionStart) + "  " + ta.value.slice(selectionEnd);
       ta.value = newText;
       ta.setSelectionRange(selectionStart + 2, selectionStart + 2);
-      // Trigger onChange to update state
+      
       const event = new Event("change", { bubbles: true });
       ta.dispatchEvent(event);
     }
-    // Ctrl+F - Find
+    
     if (e.ctrlKey && e.key === "f") {
       e.preventDefault();
-      // Focus find input
+      
       setTimeout(() => {
         const findInput = document.querySelector('input[placeholder="Text to find"]') as HTMLInputElement;
         if (findInput) findInput.focus();
       }, 0);
     }
-    // Ctrl+H - Replace
+    
     if (e.ctrlKey && e.key === "h") {
       e.preventDefault();
       const findInput = document.querySelector('input[placeholder="Text to find"]') as HTMLInputElement;
       if (findInput) findInput.focus();
     }
-    // Ctrl+G - Go to line
+    
     if (e.ctrlKey && e.key === "g") {
       e.preventDefault();
       const lineInput = document.querySelector('input[placeholder="Line number"]') as HTMLInputElement;
       if (lineInput) lineInput.focus();
     }
-    // Escape - clear selection
+    
     if (e.key === "Escape") {
       const ta = e.currentTarget;
       ta.setSelectionRange(ta.selectionStart, ta.selectionStart);
     }
   };
 
-  // Get the active line number based on cursor position
+  
   const getActiveLineNumber = () => {
     const ta = expandedTextareaRef.current;
     if (!ta) return undefined;
@@ -439,7 +435,7 @@ export default function AdminPage() {
     return ta.value.slice(0, selectionStart).split("\n").length;
   };
 
-  // Go to specific line number
+  
   const handleGoToLine = () => {
     if (!goToLineValue.trim()) return;
     const ta = expandedTextareaRef.current;
@@ -455,7 +451,7 @@ export default function AdminPage() {
     ta.focus();
   };
 
-  // All non-overlapping start offsets of the current find term.
+  
   const promptText = settings.SYSTEM_PROMPT ?? "";
   const findMatches: number[] = (() => {
     if (!findText) return [];
@@ -470,8 +466,8 @@ export default function AdminPage() {
     return out;
   })();
 
-  // Step through matches one by one (Find Next / Previous), selecting the match
-  // and scrolling its line into view. `raw` may go out of range — it wraps.
+  
+  
   const goToMatch = (raw: number) => {
     if (findMatches.length === 0) return;
     const idx = ((raw % findMatches.length) + findMatches.length) % findMatches.length;
@@ -488,17 +484,17 @@ export default function AdminPage() {
     setMatchIndex(idx);
   };
 
-  // Reset the active match whenever the find term changes.
+  
   useEffect(() => {
     setMatchIndex(-1);
   }, [findText]);
 
-  // Re-sync the highlight layer after open / content changes.
+  
   useEffect(() => {
     if (expandScreen) requestAnimationFrame(syncBackdropScroll);
   }, [expandScreen, settings.SYSTEM_PROMPT]);
 
-  // Lock body scroll when expanded editor is open
+  
   useEffect(() => {
     if (expandScreen) {
       const originalOverflow = document.body.style.overflow;
@@ -509,10 +505,10 @@ export default function AdminPage() {
     }
   }, [expandScreen]);
 
-  // Generate line numbers for the gutter
+  
   const generateLineNumbers = (text: string, activeLine?: number) => {
-    // Normalize line count — split by \n preserves empty lines correctly
-    // e.g., "a\n\nb" -> ["a", "", "b"] (3 lines), "a\n" -> ["a", ""] (2 lines)
+    
+    
     const lines = text.length > 0 ? text.split("\n") : [""];
     const numLines = lines.length;
     return Array.from({ length: numLines }, (_, i) => {
@@ -522,8 +518,8 @@ export default function AdminPage() {
           key={i}
           className={cn(
             "select-none text-right pr-2 text-sm leading-relaxed border-r border-white/5",
-            // Only first line gets pt-4 to match textarea's p-4 top padding.
-            // Subsequent lines use leading-relaxed only to match textarea's line-height spacing.
+            
+            
             i === 0 ? "pt-4" : "",
             activeLine === lineNum ? "text-amber-400 font-medium" : "text-[#4a4d5a]"
           )}
@@ -534,21 +530,21 @@ export default function AdminPage() {
     });
   };
 
-  // New code form
+  
   const [newCode, setNewCode] = useState("");
   const [newDurationHours, setNewDurationHours] = useState("24");
 
   const generateRandomCode = () => {
     const duration = newDurationHours || "24";
-    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; // excluding I, O for clarity
-    const numbers = '23456789'; // excluding 0, 1 for clarity
+    const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; 
+    const numbers = '23456789'; 
 
     let randomPart = '';
-    // 3 random letters
+    
     for (let i = 0; i < 3; i++) {
       randomPart += letters[Math.floor(Math.random() * letters.length)];
     }
-    // 3 random numbers
+    
     for (let i = 0; i < 3; i++) {
       randomPart += numbers[Math.floor(Math.random() * numbers.length)];
     }
@@ -562,7 +558,7 @@ export default function AdminPage() {
   const [newBaseUrl, setNewBaseUrl] = useState("");
   const [newFallbackBaseUrl, setNewFallbackBaseUrl] = useState("");
 
-  // Editing
+  
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [editTokens, setEditTokens] = useState<{ MAIN_BASED_URL_KEY?: string; FALLBACK_API_KEY?: string; SERPER_API_KEY: string; MAIN_BASED_URL?: string; FALLBACK_BASED_URL?: string } | null>(null);
   const [editExpiry, setEditExpiry] = useState("");
@@ -621,10 +617,10 @@ export default function AdminPage() {
       : settings.FALLBACK_BASED_URL || env.FALLBACK_BASED_URL || "",
   });
 
-  // Reset the displayed "Current Environment Values" back to the source of
-  // truth: the live global settings plus the server-supplied env values
-  // (which are read from the environment at request time). Discards any manual
-  // edits the admin made directly in the input fields.
+  
+  
+  
+  
   const handleResetEnvironmentValues = useCallback(() => {
     setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(settings, envValues));
   }, [settings, envValues]);
@@ -657,7 +653,7 @@ export default function AdminPage() {
           useFallbackAsPrimary: Boolean(settingsData.settings.useFallbackAsPrimary),
           PRIMARY_MODELS: settingsData.settings.PRIMARY_MODELS ?? PRIMARY_MODELS,
           FALLBACK_MODELS: settingsData.settings.FALLBACK_MODELS ?? FALLBACK_MODELS,
-          // Prefill the editor with whatever is currently active at runtime.
+          
           SYSTEM_PROMPT: settingsData.effectiveSystemPrompt ?? settingsData.settings.SYSTEM_PROMPT ?? "",
           INITIAL_CHAT_PROMPT: settingsData.settings.INITIAL_CHAT_PROMPT ?? "",
           freeTierMessageLimit:
@@ -697,9 +693,9 @@ export default function AdminPage() {
   }, []);
 
   useEffect(() => {
-    // Require both the auth flag and a session-scoped key. If the key is
-    // missing (e.g. restored localStorage flag after a tab restart), clear the
-    // flag and force a fresh login.
+    
+    
+    
     if (isAdminAuthenticated() && getAdminKey()) {
       setAuthenticated(true);
     } else {
@@ -713,8 +709,8 @@ export default function AdminPage() {
     void loadData();
   }, [authenticated, loadData]);
 
-  // Probes the storage backend so a non-persisting config (the silent failure
-  // that previously looked like "empty settings") is shown as a red banner.
+  
+  
   const loadStorageStatus = useCallback(async () => {
     try {
       const res = await fetch("/api/admin/storage-status", {
@@ -723,7 +719,7 @@ export default function AdminPage() {
       });
       if (res.ok) setStorageStatus(await res.json());
     } catch {
-      // non-fatal; banner simply stays hidden
+      
     }
   }, []);
 
@@ -758,7 +754,7 @@ export default function AdminPage() {
     setAuthenticated(false);
   };
 
-  /** Keys whose presence in a patch triggers endpoint/URL validation. */
+  
   const ENDPOINT_PATCH_KEYS = [
     "MAIN_BASED_URL_KEY",
     "FALLBACK_API_KEY",
@@ -769,9 +765,9 @@ export default function AdminPage() {
   ];
 
   const validateSettingsFor = (candidate: GlobalSettings, patch: Record<string, unknown>): string | null => {
-    // Only validate what this save actually touches.
+    
     if (ENDPOINT_PATCH_KEYS.some((k) => k in patch)) {
-      // Use effective URLs based on useFallbackAsPrimary toggle
+      
       const effectivePrimaryURL = candidate.useFallbackAsPrimary
         ? candidate.FALLBACK_BASED_URL
         : candidate.MAIN_BASED_URL;
@@ -810,11 +806,7 @@ export default function AdminPage() {
     return null;
   };
 
-  /**
-   * Saves ONLY the given patch. The server merges the patch over its stored
-   * settings, so fields omitted here stay untouched — letting each section
-   * apply independently without committing unrelated in-progress edits.
-   */
+  
   const saveGlobalSettings = async (
     patch: Partial<GlobalSettings> & Record<string, unknown>,
     opts?: { label?: string; successText?: string }
@@ -846,14 +838,14 @@ export default function AdminPage() {
         ok = true;
         setMessage({ type: "success", text: opts?.successText ?? "Settings updated successfully!" });
         setChangeReason("");
-        // Keep local state in sync with exactly what was persisted; leave
-        // unsaved edits in other sections alone.
+        
+        
         setSettings((s) => ({ ...s, ...patch }));
-        // Notify any open public tabs instantly when the maintenance flag or
-        // message changes, so the gate flips without waiting for its poll.
+        
+        
         if ("maintenanceMode" in patch || "maintenanceMessage" in patch) {
-          // Keep the authoritative local mirror in sync too, so a backend that
-          // reverts the saved value can't undo the toggle for this browser.
+          
+          
           if (Boolean(patch.maintenanceMode)) {
             writeLocalMaintenance({ mode: true, message: String(patch.maintenanceMessage ?? "") });
           } else {
@@ -975,7 +967,7 @@ export default function AdminPage() {
     }));
   };
 
-  // --- Test connection handler ---
+  
   const handleRunTest = async () => {
     setTestLoading(true);
     setTestResult(null);
@@ -1002,7 +994,7 @@ export default function AdminPage() {
     }
   };
 
-  // --- Global reset: confirm modal -> 10s cancelable countdown -> wipe ---
+  
   const startResetCountdown = () => {
     setResetCountdown(10);
     setResetConfirmOpen(true);
@@ -1031,7 +1023,7 @@ export default function AdminPage() {
     setResetConfirmOpen(false);
     setLoading(true);
     try {
-      // Send explicit empty values so the server clears each persisted field.
+      
       const res = await fetch("/api/admin/global-settings", {
         method: "PUT",
         headers: { "Content-Type": "application/json", ...adminHeaders() },
@@ -1063,7 +1055,7 @@ export default function AdminPage() {
       const data = await res.json();
       if (data.success) {
         setMessage({ type: "success", text: "All settings reset to factory defaults." });
-        // Re-sync local state to factory defaults.
+        
         setSettings((s) => ({
           ...s,
           MAIN_BASED_URL_KEY: "",
@@ -1108,11 +1100,11 @@ export default function AdminPage() {
   const MODEL_KEYS = ["instant", "expert", "websearch", "fileAnalysis", "coding"] as const;
   type ModelKey = (typeof MODEL_KEYS)[number];
 
-  // --- Thinking effort (per model): one unified control per model. ---
-  // Display value = explicit admin override, else the effective built-in
-  // default (admin-configured, else factory). Empty input clears the override.
-  // "Set all as default" copies every model's current value into
-  // thinkEffortDefaults; Undo restores what was there before the click.
+  
+  
+  
+  
+  
   type EffortValue = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   const [allDefaultSnapshot, setAllDefaultSnapshot] = useState<Record<string, EffortValue> | null>(null);
 
@@ -1400,7 +1392,7 @@ export default function AdminPage() {
     }
   };
 
-  // Login page
+  
   if (!authenticated) {
     return (
       <div className="min-h-screen bg-[#0d0d0d] flex items-center justify-center p-4">
@@ -1448,7 +1440,7 @@ export default function AdminPage() {
 
   return (
     <div className="min-h-screen bg-[#0d0d0d] text-white">
-      {/* Expanded modal - rendered at page root level for true full-screen coverage */}
+      
       {expandScreen && (
         <div
           className="fixed inset-0 z-[100] flex flex-col bg-[#0d0d11]"
@@ -1462,7 +1454,7 @@ export default function AdminPage() {
             className="relative flex h-screen flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
+            
             <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 flex-shrink-0">
               <div className="flex items-center gap-2">
                 <p className="text-sm font-semibold text-white">System Prompt — Expanded Editor</p>
@@ -1483,7 +1475,7 @@ export default function AdminPage() {
               </button>
             </div>
 
-            {/* Toolbar: Find/Replace, Go to Line, Options */}
+            
             <div className="space-y-3 border-b border-white/10 px-5 py-3 flex-shrink-0">
               <div className="flex flex-wrap items-center gap-2.5">
                 <div className="flex flex-1 gap-2">
@@ -1589,9 +1581,9 @@ export default function AdminPage() {
               </div>
             </div>
 
-            {/* Editor with line numbers, highlight overlay */}
+            
             <div className="relative flex-1 overflow-hidden min-h-0">
-              {/* Line numbers gutter */}
+              
               {showLineNumbers && (
                 <div
                   ref={lineNumbersRef}
@@ -1623,7 +1615,7 @@ export default function AdminPage() {
               />
             </div>
 
-            {/* Footer */}
+            
             <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-3 flex-shrink-0">
               <div className="flex items-center gap-3">
                 <button
@@ -1661,7 +1653,7 @@ export default function AdminPage() {
           </div>
         </div>
       )}
-      {/* Header */}
+      
       <div className="sticky top-0 z-50 bg-[#0b0c0f]/95 backdrop-blur-xl border-b border-white/10">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -1703,7 +1695,7 @@ export default function AdminPage() {
         </div>
       </div>
 
-      {/* Toast Message */}
+      
       {message && (
         <div className={cn(
           "fixed top-4 right-4 z-50 px-4 py-2.5 rounded-2xl text-xs font-medium shadow-lg animate-in slide-in-from-top-2 duration-200",
@@ -1716,7 +1708,7 @@ export default function AdminPage() {
         </div>
       )}
 
-      {/* Storage status banner — info for local mode, loud warning when data is NOT persisting. */}
+      
       {storageStatus && (
         <>
           {storageStatus.mode === "local" && (
@@ -2230,7 +2222,7 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    // Commit the free-text limit before saving. 0 = unlimited.
+                    
                     const parsed = Number(freeLimitText);
                     const limit =
                       freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 0
@@ -2367,7 +2359,7 @@ export default function AdminPage() {
               </div>
             </div>
 
-            {/* Maintenance mode */}
+            
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
               <div className="flex items-center justify-between gap-3 mb-4">
                 <div>
@@ -2381,17 +2373,17 @@ export default function AdminPage() {
                   disabled={maintenanceSaving}
                   onClick={async () => {
                     const next = !settings.maintenanceMode;
-                    // Optimistic flip so the switch feels instant...
+                    
                     setSettings((s) => ({ ...s, maintenanceMode: next }));
                     setMaintenanceSaving(true);
                     try {
-                      // Persist directly to this browser's localStorage so the
-                      // toggle survives refreshes even if the backend store
-                      // (KV/Upstash) is unavailable or reverts. This is the
-                      // authoritative client-side mirror that the public gate
-                      // trusts; the server PUT below keeps the backend in sync
-                      // when it works, but is no longer the only thing that
-                      // decides whether the banner shows.
+                      
+                      
+                      
+                      
+                      
+                      
+                      
                       if (next) {
                         writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
                       } else {
@@ -2408,8 +2400,8 @@ export default function AdminPage() {
                           successText: `Maintenance ${next ? "enabled" : "disabled"}!`,
                         }
                       );
-                      // Revert the optimistic flip (and the local mirror) if the
-                      // save didn't make it through.
+                      
+                      
                       if (!ok) {
                         setSettings((s) => ({ ...s, maintenanceMode: !next }));
                         if (next) clearLocalMaintenance();
@@ -2457,8 +2449,8 @@ export default function AdminPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    // Keep the authoritative local mirror in sync on every
-                    // Apply (e.g. when only the message changed).
+                    
+                    
                     if (Boolean(settings.maintenanceMode)) {
                       writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
                     } else {
@@ -2551,7 +2543,7 @@ export default function AdminPage() {
                 </div>
             </div>
 
-            {/* Test Connection (model + thinking effort) */}
+            
             <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
               <div className="flex items-center justify-between gap-3">
                 <div>
@@ -2633,7 +2625,7 @@ export default function AdminPage() {
               )}
             </div>
 
-            {/* Global Reset */}
+            
             <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold tracking-tight text-red-300/90">Global Reset</p>
@@ -2650,7 +2642,7 @@ export default function AdminPage() {
               </button>
             </div>
 
-            {/* Confirm + countdown modal */}
+            
             {resetConfirmOpen && (
               <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
                 <div className="w-full max-w-sm rounded-2xl border border-red-500/30 bg-[#15161c] p-6 space-y-4 shadow-2xl shadow-black/50">
@@ -2710,7 +2702,7 @@ export default function AdminPage() {
           </div>
         </section>
 
-        {/* Paid Codes Section */}
+        
         <section id="paid-codes" className="scroll-mt-24">
           <div className="flex items-center gap-2.5 mb-4">
             <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
@@ -2733,7 +2725,7 @@ export default function AdminPage() {
             </button>
           </div>
 
-          {/* Add new code form */}
+          
           <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-5 mb-4">
             <h3 className="text-xs font-semibold text-[#ccc] mb-3 flex items-center gap-1.5">
               <Plus className="w-3.5 h-3.5" />
@@ -2857,7 +2849,7 @@ export default function AdminPage() {
             </div>
           </div>
 
-          {/* Codes list */}
+          
           {codes.length === 0 ? (
             <div className="text-center py-8 text-xs text-[#5e616e] bg-white/[0.02] border border-white/5 rounded-2xl">
               No codes created yet
@@ -2935,7 +2927,7 @@ export default function AdminPage() {
                       Redemptions: {redemptionCount} / {maxRedemptions}
                     </div>
 
-                    {/* Edit code button */}
+                    
                     {editingCode === code.code ? (
                       <div className="space-y-2 mt-2 p-3 rounded-xl bg-white/[0.03] border border-white/10">
                         <div>

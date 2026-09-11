@@ -51,7 +51,7 @@ function isCopyableTarget(target: EventTarget | null) {
   return Boolean(target.closest("[data-chat-message]"));
 }
 
-// --- Chat URL helpers (client-side, no full page reload) ---
+
 const CHAT_URL_PREFIX = "/chat/";
 
 function getChatIdFromUrl(): string | null {
@@ -91,9 +91,9 @@ export default function Home() {
     let cancelled = false;
 
     (async () => {
-      // Free up any quota still held by orphaned version snapshots from the
-      // previous implementation BEFORE the first save happens, otherwise an
-      // already-full store keeps silently dropping assistant replies.
+      
+      
+      
       reclaimOrphanedBranchSnapshots();
       const staleTemporaryChatId = getTemporaryChatId();
       if (staleTemporaryChatId) {
@@ -109,10 +109,10 @@ export default function Home() {
           saveChats(uniqueChats.map(toStored));
         }
       }
-      // If the URL points to a chat, open it; otherwise restore the last active
-      // chat id — which may be an EMPTY, not-yet-committed chat (an empty chat
-      // is still a real conversation and must survive a refresh). Never fall
-      // back to an older chat just because the current one has no messages.
+      
+      
+      
+      
       const urlChatId = getChatIdFromUrl();
       const lastChatId = loadLastChatId();
 
@@ -122,25 +122,25 @@ export default function Home() {
           saveLastChatId(urlChatId);
         } else if (lastChatId) {
           if (uniqueChats.some((chat) => chat.id === lastChatId)) {
-            // The last active chat exists in the list (even with zero messages).
+            
             setActiveChatId(lastChatId);
             updateChatUrl(lastChatId, true);
           } else {
-            // The last active chat was a fresh, empty chat that never received a
-            // message — restore it as the pending chat so the user stays on it.
+            
+            
             pendingChatIdRef.current = lastChatId;
             setPendingChatId(lastChatId);
           }
         }
       }
 
-      // Ensure async runtime preloads complete (paid tier status and admin
-      // status) before revealing the full UI to avoid partial state flashes.
+      
+      
       try {
         await refreshPaidTierStatus();
         await fetchStatus("", "", undefined);
       } catch (e) {
-        // Ignore: we'll still render but log for diagnostics
+        
         console.warn("Initial status fetch failed:", e);
       }
 
@@ -155,7 +155,7 @@ export default function Home() {
     };
   }, []);
 
-  // Keep the URL in sync when the user navigates with the browser back/forward.
+  
   useEffect(() => {
     const handlePopState = () => {
       const urlChatId = getChatIdFromUrl();
@@ -171,10 +171,10 @@ export default function Home() {
 
   useEffect(() => {
     void refreshPaidTierStatus();
-    // Pull admin-configured per-model default thinking efforts and apply them
-    // to any model whose effort still sits at the factory default. Uses the
-    // batched /api/status endpoint with ETag validation — only refetches when
-    // admin actually changed something.
+    
+    
+    
+    
     void fetchStatus("", "", (status) => {
       if (!status?.thinkEffortDefaults) return;
       const defaults = status.thinkEffortDefaults;
@@ -198,18 +198,18 @@ export default function Home() {
     saveChats(dedupeChats(chats).map(toStored));
   }, [chats]);
 
-  // Push the chat list + message history to the server backup whenever it
-  // changes (debounced), and flush immediately when the page is hidden or
-  // about to be unloaded (user switches to Telegram, tab gets killed, etc.).
+  
+  
+  
   useEffect(() => {
     if (!hydratedRef.current) return;
-    // backupNow() removed - chat history backup disabled
+    
   }, [chats]);
 
   useEffect(() => {
     if (typeof window === "undefined") return;
     const handleHide = () => {
-      // flushBackup() removed - chat history backup disabled
+      
     };
     document.addEventListener("visibilitychange", handleHide);
     window.addEventListener("pagehide", handleHide);
@@ -226,10 +226,10 @@ export default function Home() {
     saveModelSettings(newSettings);
   }, []);
 
-  // Paid tier dialog state
+  
   const [paidTierOpen, setPaidTierOpen] = useState(false);
 
-  // Listen for paid tier dialog open events from anywhere in the app
+  
   useEffect(() => {
     const openDialog = () => setPaidTierOpen(true);
     window.addEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
@@ -237,9 +237,9 @@ export default function Home() {
   }, []);
 
   const handleNewChat = useCallback(() => {
-    // If already on an empty pending chat, do nothing — prevents users from
-    // flooding the server by clicking "new chat" repeatedly (each click would
-    // otherwise remount ChatView and trigger API calls).
+    
+    
+    
     if (activeChatId === null && !temporaryMode) return;
 
     if (temporaryMode) {
@@ -251,8 +251,8 @@ export default function Home() {
     const nextId = generateId();
     pendingChatIdRef.current = nextId;
     setPendingChatId(nextId);
-    // Persist the active chat id IMMEDIATELY so a refresh restores this new
-    // (possibly empty) chat instead of an older one.
+    
+    
     saveLastChatId(nextId);
     setActiveChatId(null);
     updateChatUrl(null);
@@ -336,7 +336,7 @@ export default function Home() {
       });
       setActiveChatId(chatId);
       saveLastChatId(chatId);
-      // The chat URL is only generated once a message is sent in a new chat.
+      
       updateChatUrl(chatId);
     },
     []
@@ -358,12 +358,12 @@ export default function Home() {
 
   const handleDeleteChat = useCallback((chatId: string) => {
     deleteChat(chatId);
-    // clearBackup(chatId) removed - chat history backup disabled
+    
     setChats((prev) => prev.filter((chat) => chat.id !== chatId));
     setActiveChatId((current) => {
       if (current === chatId) {
-        // The deleted chat was active — start a fresh pending chat and persist
-        // its id so a refresh stays on the new empty chat.
+        
+        
         const nextId = generateId();
         pendingChatIdRef.current = nextId;
         setPendingChatId(nextId);
@@ -377,7 +377,7 @@ export default function Home() {
 
   const handleDeleteAllChats = useCallback(() => {
     clearAllChats();
-    // clearBackup() removed - chat history backup disabled
+    
     setChats([]);
     setActiveChatId(null);
     const nextId = generateId();
@@ -389,11 +389,11 @@ export default function Home() {
 
   const currentChatId = activeChatId ?? pendingChatIdRef.current;
 
-  // Every chat's ChatView stays MOUNTED (hidden when not active) so that
-  // in-flight assistant generations keep running in the background while the
-  // user views another chat — switching chats is a display change, never a
-  // cancellation. The pending (new) chat is mounted too; it only enters
-  // `chats` after its first message is sent.
+  
+  
+  
+  
+  
   const mountedChatIds = useMemo(() => {
     const ids = new Set(chats.map((c) => c.id));
     if (activeChatId === null) {

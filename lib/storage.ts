@@ -1,34 +1,34 @@
 "use client";
 
-// Simple localStorage-backed persistence. No login / backend required —
-// everything (chat list, pin state, model settings, message history, and chat files) lives in the browser.
+
+
 
 export type StoredChat = {
   id: string;
   title: string;
-  createdAt: string; // ISO string
+  createdAt: string; 
   pinned?: boolean;
 };
 
-// --- CHAT FILE TYPES ---
+
 export type ChatFile = {
   id: string;
   name: string;
   mimeType: string;
   size: number;
   dataUrl: string;
-  createdAt: string; // ISO string
+  createdAt: string; 
 };
 
-// --- MODEL SETTINGS TYPES & DEFAULTS ---
-// Imported lazily to avoid a circular dependency with lib/llm-providers.
+
+
 import { DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
 
 export type ModelParams = {
   temperature: number;
   topK: number;
   maxTokens: number;
-  /** Default native thinking effort for this model (used when DeepThink is on). */
+  
   thinkEffort: ThinkingEffort;
 };
 
@@ -59,17 +59,17 @@ export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
   },
 };
 
-// --- STORAGE KEYS ---
+
 const CHATS_KEY = "nova_chats_v1";
 const MESSAGES_PREFIX = "nova_messages_v1_";
 const FILES_PREFIX = "nova_files_v1_";
 const SETTINGS_KEY = "nova_model_settings_v1";
 const SETTINGS_MIGRATION_KEY = "nova_model_settings_migrated_v2";
 const LAST_CHAT_KEY = "nova_last_chat_v1";
-// Edit/regenerate version snapshots (written by components/chat-view.tsx).
-// Declared here so chat deletion can clean them up too — otherwise every
-// deleted chat leaks its snapshots forever and eventually exhausts the quota,
-// which makes saveMessages() fail and silently drop assistant replies.
+
+
+
+
 export const BRANCHES_PREFIX = "nova-edit-branches:";
 export const TEMPORARY_CHAT_KEY = "nova_temporary_chat_v1";
 const deletedChatIds = new Set<string>();
@@ -78,21 +78,21 @@ const messagesKey = (chatId: string) => `${MESSAGES_PREFIX}${chatId}`;
 const filesKey = (chatId: string) => `${FILES_PREFIX}${chatId}`;
 export const branchesKey = (chatId: string) => `${BRANCHES_PREFIX}${chatId}`;
 
-// Stable, device-scoped identifier used for server-side history backup. It is
-// written to BOTH a long-lived cookie and localStorage so that a WebView
-// (e.g. Telegram's in-app browser) clearing localStorage cannot orphan the
-// user's backup: the cookie usually survives, and even a full site-data wipe
-// only costs a fresh id for genuinely brand-new visitors.
+
+
+
+
+
 const CLIENT_ID_KEY = "nova_client_id_v1";
 const CLIENT_ID_COOKIE = "nova_client_id_v1";
 
 function cookieName(): string {
   if (!isBrowser()) return CLIENT_ID_COOKIE;
-  // The __Host- prefix is the strongest host-only cookie hardening: it
-  // requires Secure + Path=/ and forbids a Domain attribute, so the cookie
-  // can never be scoped to a parent domain or set over plain HTTP. We only
-  // apply it on HTTPS; over plain HTTP (e.g. local dev) we keep the
-  // unprefixed name so the id still persists.
+  
+  
+  
+  
+  
   const secure = window.location.protocol === "https:";
   return secure ? `__Host-${CLIENT_ID_COOKIE}` : CLIENT_ID_COOKIE;
 }
@@ -105,11 +105,11 @@ function readCookie(name: string): string | null {
 
 function writeCookie(name: string, value: string) {
   if (!isBrowser()) return;
-  // Host-scoped (no Domain attr) + Path=/ + SameSite=Lax. Secure is added
-  // only when the page is served over HTTPS so it keeps working in plain-HTTP
-  // dev. NOTE: the cookie is intentionally NOT HttpOnly because client code
-  // reads it via document.cookie; __Host- + Secure + SameSite is the strongest
-  // protection possible for a client-readable cookie.
+  
+  
+  
+  
+  
   const secure = window.location.protocol === "https:";
   const flags = ["path=/"];
   if (secure) flags.push("Secure");
@@ -122,14 +122,14 @@ export function getClientId(): string {
 
   const fromCookie = readCookie(cookieName());
   if (fromCookie) {
-    // Keep localStorage in sync so the server-mode logic that reads the id
-    // from storage still works even if the cookie is ever stripped.
+    
+    
     try {
       if (window.localStorage.getItem(CLIENT_ID_KEY) !== fromCookie) {
         window.localStorage.setItem(CLIENT_ID_KEY, fromCookie);
       }
     } catch {
-      // storage unavailable — the cookie alone is enough
+      
     }
     return fromCookie;
   }
@@ -144,7 +144,7 @@ export function getClientId(): string {
   try {
     window.localStorage.setItem(CLIENT_ID_KEY, generated);
   } catch {
-    // storage full / disabled — the cookie still carries the id
+    
   }
   writeCookie(cookieName(), generated);
   return generated;
@@ -166,7 +166,7 @@ function dedupeById<T extends { id?: string }>(items: T[]): T[] {
   });
 }
 
-// --- CHATS ---
+
 export function loadChats(): StoredChat[] {
   if (!isBrowser()) return [];
   try {
@@ -184,7 +184,7 @@ export function saveChats(chats: StoredChat[]) {
   try {
     window.localStorage.setItem(CHATS_KEY, JSON.stringify(dedupeById(chats)));
   } catch {
-    // storage full / disabled — fail silently
+    
   }
 }
 
@@ -203,7 +203,7 @@ export function saveLastChatId(chatId: string) {
   try {
     window.localStorage.setItem(LAST_CHAT_KEY, chatId);
   } catch {
-    // storage full / disabled — fail silently
+    
   }
 }
 
@@ -212,7 +212,7 @@ export function deleteLastChatId() {
   window.localStorage.removeItem(LAST_CHAT_KEY);
 }
 
-// --- MESSAGES ---
+
 export function loadMessages<T = unknown>(chatId: string): T[] {
   if (!isBrowser()) return [];
   try {
@@ -226,9 +226,7 @@ export function loadMessages<T = unknown>(chatId: string): T[] {
   }
 }
 
-/**
- * Strips heavy base64 file data URLs — the single biggest quota hog.
- */
+
 function stripDataUrls(messages: Array<{ id?: string }>) {
   return messages.map((m: any) => ({
     ...m,
@@ -242,11 +240,7 @@ function stripDataUrls(messages: Array<{ id?: string }>) {
   }));
 }
 
-/**
- * Drops UI-only progress parts (reasoning transcripts, search results, file
- * scan chips). These can be tens of KB per message and are pure decoration —
- * losing them is always preferable to losing the assistant's actual answer.
- */
+
 function stripProgressParts(messages: Array<{ id?: string }>) {
   return messages.map((m: any) => ({
     ...m,
@@ -256,11 +250,7 @@ function stripProgressParts(messages: Array<{ id?: string }>) {
   }));
 }
 
-/**
- * Frees quota by deleting the version-snapshot blobs of OTHER chats. They are
- * a nice-to-have (the "< 2/3 >" switcher) and are stored redundantly, so they
- * are the correct thing to sacrifice to keep real conversations intact.
- */
+
 function evictOtherChatBranchSnapshots(keepChatId: string): boolean {
   let evicted = false;
   try {
@@ -276,20 +266,12 @@ function evictOtherChatBranchSnapshots(keepChatId: string): boolean {
       evicted = true;
     }
   } catch {
-    // ignore — best effort
+    
   }
   return evicted;
 }
 
-/**
- * Persists a chat's messages, degrading progressively rather than failing.
- *
- * A silent failure here was the cause of "NOVA's replies disappear": the last
- * write that fit was the one taken moments after the user hit send (containing
- * only their message), so the assistant's reply was never stored and the chat
- * reloaded as user-only. Every tier below is therefore attempted in order, and
- * the final tier keeps the most recent messages so SOMETHING survives.
- */
+
 export function saveMessages(chatId: string, messages: unknown[]) {
   if (!isBrowser()) return;
   if (deletedChatIds.has(chatId)) return;
@@ -306,24 +288,24 @@ export function saveMessages(chatId: string, messages: unknown[]) {
     }
   };
 
-  // Tier 1: everything.
+  
   if (write(deduped)) return;
-  // Tier 2: without base64 attachment payloads.
+  
   const slim = stripDataUrls(deduped);
   if (write(slim)) return;
-  // Tier 3: reclaim space from other chats' redundant version snapshots.
+  
   if (evictOtherChatBranchSnapshots(chatId) && write(slim)) return;
-  // Tier 4: without UI-only progress parts (thoughts / search / file scans).
+  
   const minimal = stripProgressParts(slim);
   if (write(minimal)) return;
-  // Tier 5: keep only the most recent messages. Never give up entirely —
-  // truncated history beats a conversation that looks like it never happened.
+  
+  
   for (const limit of [100, 50, 20, 10, 4]) {
     if (minimal.length <= limit) continue;
     if (write(minimal.slice(-limit))) return;
   }
-  // Storage is genuinely unusable (private mode / disabled). The server-side
-  // backup remains the safety net.
+  
+  
   console.warn(`[storage] unable to persist messages for chat ${chatId}`);
 }
 
@@ -337,19 +319,13 @@ export function deleteBranchSnapshots(chatId: string) {
   try {
     window.localStorage.removeItem(branchesKey(chatId));
   } catch {
-    // storage disabled — nothing to clean
+    
   }
 }
 
 const BRANCH_GC_KEY = "nova_branch_gc_v1";
 
-/**
- * One-time reclaim for users whose quota is ALREADY full of orphaned version
- * snapshots written by the previous (leaking) implementation. Without this,
- * existing users stay wedged — every save keeps failing until they manually
- * clear site data. Deletes snapshot blobs belonging to chats that no longer
- * exist, then marks itself done.
- */
+
 export function reclaimOrphanedBranchSnapshots() {
   if (!isBrowser()) return;
   try {
@@ -368,7 +344,7 @@ export function reclaimOrphanedBranchSnapshots() {
       console.info(`[storage] reclaimed ${orphaned.length} orphaned branch snapshot(s)`);
     }
   } catch {
-    // best effort
+    
   }
 }
 
@@ -379,8 +355,8 @@ export function deleteChat(chatId: string) {
   saveChats(chats);
   deleteMessages(chatId);
   deleteChatFiles(chatId);
-  // Without this the version snapshots (which duplicate message content)
-  // outlive the chat forever and slowly consume the whole quota.
+  
+  
   deleteBranchSnapshots(chatId);
 }
 
@@ -389,7 +365,7 @@ export function setTemporaryChatId(chatId: string) {
   try {
     window.localStorage.setItem(TEMPORARY_CHAT_KEY, chatId);
   } catch {
-    // storage unavailable — the current session can still be cleaned up in memory
+    
   }
 }
 
@@ -407,11 +383,11 @@ export function clearTemporaryChatId() {
   try {
     window.localStorage.removeItem(TEMPORARY_CHAT_KEY);
   } catch {
-    // ignore
+    
   }
 }
 
-/** Wipes every chat and every chat's message history and files from localStorage. */
+
 export function exportAllHistory(): { chats: StoredChat[]; messages: Record<string, unknown[]> } {
   const chats = loadChats();
   const messages: Record<string, unknown[]> = {};
@@ -436,12 +412,12 @@ export function importAllHistory(history: { chats: StoredChat[]; messages?: Reco
   for (const chatId of Object.keys(remoteMessages)) {
     const msgs = remoteMessages[chatId];
     if (!Array.isArray(msgs) || msgs.length === 0) continue;
-    if (loadMessages(chatId).length > 0) continue; // local copy wins
+    if (loadMessages(chatId).length > 0) continue; 
     try {
       window.localStorage.setItem(messagesKey(chatId), JSON.stringify(dedupeById(msgs as Array<{ id?: string }>)));
       changed = true;
     } catch {
-      // skip — server copy stays available for the next restore attempt
+      
     }
   }
   return changed;
@@ -465,11 +441,11 @@ export function clearAllChats() {
     }
     keysToRemove.forEach((k) => window.localStorage.removeItem(k));
   } catch {
-    // storage disabled — fail silently
+    
   }
 }
 
-// --- CHAT FILES ---
+
 export function loadChatFiles(chatId: string): ChatFile[] {
   if (!isBrowser()) return [];
   try {
@@ -487,7 +463,7 @@ export function saveChatFiles(chatId: string, files: ChatFile[]) {
   try {
     window.localStorage.setItem(filesKey(chatId), JSON.stringify(files));
   } catch {
-    // storage full — fail silently
+    
   }
 }
 
@@ -519,11 +495,11 @@ export function clearAllChatFiles() {
     }
     keysToRemove.forEach((k) => window.localStorage.removeItem(k));
   } catch {
-    // storage disabled — fail silently
+    
   }
 }
 
-// --- MODEL SETTINGS ---
+
 export function loadModelSettings(): ModelSettings {
   if (!isBrowser()) return DEFAULT_MODEL_SETTINGS;
   try {
@@ -535,8 +511,8 @@ export function loadModelSettings(): ModelSettings {
       expert: { ...DEFAULT_MODEL_SETTINGS.expert, ...stored.expert },
       coding: { ...DEFAULT_MODEL_SETTINGS.coding, ...stored.coding },
     };
-    // One-time migration: bump old maxTokens values up to the new default max.
-    // After this runs once, the user can lower maxTokens and it will stick.
+    
+    
     if (!window.localStorage.getItem(SETTINGS_MIGRATION_KEY)) {
       merged.instant.maxTokens = DEFAULT_MODEL_SETTINGS.instant.maxTokens;
       merged.expert.maxTokens = DEFAULT_MODEL_SETTINGS.expert.maxTokens;
@@ -555,18 +531,11 @@ export function saveModelSettings(settings: ModelSettings) {
   try {
     window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
   } catch {
-    // storage full / disabled — fail silently
+    
   }
 }
 
-/**
- * Align each stored per-model thinkEffort that still equals its factory
- * default with the admin-configured default (fetched from /api/think-efforts).
- *
- * Users who explicitly picked a level in settings keep their choice; users who
- * never touched it silently follow whatever the admin configured. Safe to call
- * repeatedly — it's a no-op once everything is aligned.
- */
+
 export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
   if (!isBrowser()) return;
   try {
@@ -583,8 +552,8 @@ export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
     (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
       const adminDefault = defaults[key];
       if (!adminDefault || next[key].thinkEffort === adminDefault) return;
-      // Only override when the user never customized this model's effort —
-      // i.e. it still equals its factory default.
+      
+      
       if (next[key].thinkEffort === DEFAULT_MODEL_SETTINGS[key].thinkEffort) {
         next[key] = { ...next[key], thinkEffort: adminDefault as ModelParams["thinkEffort"] };
         changed = true;
@@ -593,6 +562,6 @@ export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
 
     if (changed) saveModelSettings(next);
   } catch {
-    // Network or storage failure — leave local settings untouched.
+    
   }
 }

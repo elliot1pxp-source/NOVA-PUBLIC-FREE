@@ -28,7 +28,7 @@ type FreeTierStatus = {
   blockedUntil?: string;
 };
 
-// ThinkingEffort type is now sourced from lib/llm-providers
+
 import { type ThinkingEffort } from "@/lib/llm-providers";
 
 type ChatInputProps = {
@@ -40,12 +40,12 @@ type ChatInputProps = {
   model: "instant" | "expert" | "coding";
   deepThink: boolean;
   onToggleDeepThink: () => void;
-  /** Default thinking effort for the active model — only meaningful while DeepThink is on. */
+  
   thinkEffort: ThinkingEffort;
-  // No onReasoningLevelChange needed — effort is per-model config in settings
+  
   webSearch: boolean;
   onToggleWebSearch: () => void;
-  /** Web search is unavailable while files are attached (files + search cannot run together). */
+  
   webSearchDisabled?: boolean;
   attachments: PendingAttachment[];
   attachmentError?: string;
@@ -55,9 +55,9 @@ type ChatInputProps = {
   onAttachExistingFile?: (file: ChatFile) => void;
   freeTierStatus?: FreeTierStatus | null;
   showFreeTierUsage?: boolean;
-  /** Whether the user has an active paid tier (for gating high/xhigh reasoning). */
+  
   isPaidUser?: boolean;
-  /** True when the chat has no messages yet — shows the risk disclaimer. */
+  
   isEmpty?: boolean;
 };
 
@@ -90,7 +90,7 @@ export function ChatInput({
   const [isExistingFilesOpen, setIsExistingFilesOpen] = useState(false);
   
 
-  // Auto-resize textarea height
+  
   useEffect(() => {
     const textarea = textareaRef.current;
     if (!textarea) return;
@@ -113,7 +113,7 @@ export function ChatInput({
 
   return (
     <div className="w-full max-w-3xl mx-auto flex flex-col gap-1.5 sm:gap-2">
-      {/* Attachment Error Banner */}
+      
       {attachmentError && (
         <div className="flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs text-rose-400 bg-rose-950/40 border border-rose-800/50 rounded-xl">
           <AlertCircle className="w-3.5 h-3.5 sm:w-4 sm:h-4 flex-shrink-0" />
@@ -121,12 +121,12 @@ export function ChatInput({
         </div>
       )}
 
-      {/* Main Dynamic Input Container */}
+      
       <div className="relative w-full">
-        {/* Floating Capsule Body */}
+        
         <div className="relative flex flex-col bg-[#0a0a0c]/95 border border-white/10 focus-within:border-white/30 rounded-[20px] sm:rounded-[26px] p-2 sm:p-3 transition-all duration-300">
           
-          {/* Pending Attachments List */}
+          
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5 sm:gap-2 px-1.5 pt-0.5 pb-2 sm:px-2 sm:pt-1 sm:pb-3 border-b border-white/10 mb-1.5 sm:mb-2">
               {attachments.map((att) => {
@@ -158,7 +158,7 @@ export function ChatInput({
             </div>
           )}
 
-          {/* Text Area Input */}
+          
           <textarea
             ref={textareaRef}
             value={input}
@@ -169,12 +169,11 @@ export function ChatInput({
             className="w-full min-h-[40px] bg-transparent text-white placeholder-[#787a85] text-sm px-2 sm:px-3 py-2 sm:py-2.5 focus:outline-none resize-none max-h-[150px] sm:max-h-[180px] leading-relaxed"
           />
 
-          {/* Toolbar row — sits directly under the textarea, no separator line */}
+          
           <div className="flex items-center justify-between gap-2 pt-1 px-0.5 sm:px-1">
-            {/* Left: feature controls */}
+            
             <div className="flex items-center gap-1 sm:gap-1.5 flex-wrap">
-              {/* Think control: body toggles DeepThink, ▽ opens the effort selector.
-                  Required (locked on) while the Expert model is selected. */}
+              
               <button
                 type="button"
                 disabled={model === "expert"}
@@ -196,7 +195,7 @@ export function ChatInput({
                 )}
               </button>
 
-              {/* Web Search Pill */}
+              
               <button
                 type="button"
                 onClick={webSearchDisabled ? undefined : onToggleWebSearch}
@@ -219,7 +218,7 @@ export function ChatInput({
                 <span>Search</span>
               </button>
 
-              {/* Attach File Button */}
+              
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
@@ -240,7 +239,7 @@ export function ChatInput({
                 }}
               />
 
-              {/* Reuse Storage Files Dropdown/Pill */}
+              
               {existingFiles.length > 0 && onAttachExistingFile && model === "instant" && (
                 <div className="relative group/files">
                   <button
@@ -255,7 +254,7 @@ export function ChatInput({
                     <FolderOpen className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
 
-                  {/* Context menu for existing files */}
+                  
                   <div
                     className={cn(
                       "absolute left-0 bottom-full flex-col bg-[#141418] border border-white/15 rounded-2xl p-2 z-50 min-w-[180px] sm:min-w-[200px] max-h-[180px] overflow-y-auto",
@@ -283,7 +282,7 @@ export function ChatInput({
               )}
             </div>
 
-            {/* Right: usage monitor + send/stop */}
+            
             <div className="flex items-center gap-2">
               {showFreeTierUsage && freeTierStatus && !isPaidUser && (
                 <span
@@ -294,7 +293,7 @@ export function ChatInput({
                 >
                   {(() => {
                     const lim = freeTierStatus.limit ?? 20;
-                    // Limit 0 = unlimited: show an infinity cap instead of numbers.
+                    
                     if (lim === 0) {
                       return freeTierStatus.blocked
                         ? "∞/∞ — wait 3 hours"
@@ -336,11 +335,11 @@ export function ChatInput({
             </div>
           </div>
 
-          {/* No per-message effort selector — uses per-model default from settings */}
+          
         </div>
       </div>
 
-      {/* Footer Disclaimer — hidden on empty/new chat */}
+      
       {!isEmpty && (
         <p className="text-[9px] sm:text-[11px] text-center text-[#6e717c] font-medium tracking-wide">
           NOVA can make mistakes. Consider checking important information.

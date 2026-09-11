@@ -1,7 +1,7 @@
-// Server-side history backup logic, injected with a storage adapter so it can
-// run against Vercel KV (via lib/server-storage), the dev in-memory store, or
-// a plain in-memory Map in tests. The route handler (app/api/history/route.ts)
-// is a thin Next.js wrapper around these functions.
+
+
+
+
 
 import {
   type HistoryMeta,
@@ -95,7 +95,7 @@ export async function loadHistory(
         messages[chat.id] = stored.messages;
       }
     } catch {
-      // skip a chat whose messages failed to read
+      
     }
   }
 

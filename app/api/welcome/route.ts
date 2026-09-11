@@ -5,11 +5,7 @@ import { DEFAULT_WELCOME } from "@/lib/welcome";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-/**
- * Public welcome-screen settings for unauthenticated visitors. Returns the
- * admin-configured subtitle text plus its visibility toggle so the chat UI
- * can decide whether to render it under "Start chatting with NOVA".
- */
+
 export async function GET() {
   try {
     const settings = await readData<{

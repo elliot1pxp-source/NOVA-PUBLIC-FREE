@@ -34,15 +34,15 @@ export function SettingsDialog({
 
   if (!isOpen) return null;
 
-  // Centered dialog without drag/resize capability — positioned and sized via
-  // CSS so the dialog can never be dragged or resized off-screen.
+  
+  
   const dialogClass = isMobile
     ? "inset-0 w-full h-full max-w-none"
     : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[512px] max-w-[90vw] max-h-[90vh]";
 
-  // When the dialog is shrunk below 560px wide, drop the larger "sm:" sizes so
-  // the internal items and buttons scale down with the dialog. The dialog width
-  // is fixed via CSS, so compact mode activates on narrow viewports.
+  
+  
+  
   const compact = isMobile || (typeof window !== "undefined" && window.innerWidth < 600);
   const sz = (small: string, large: string) => (compact ? small : `${small} ${large}`);
 
@@ -91,7 +91,7 @@ export function SettingsDialog({
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Modal Header */}
+        
         <div
           className={cn(
             "flex items-center justify-between",
@@ -110,9 +110,9 @@ export function SettingsDialog({
           </div>
         </div>
 
-        {/* Modal Body */}
+        
         <div className={sz("flex-1 overflow-y-auto px-4 py-2 space-y-4", "sm:px-6 sm:py-2 sm:space-y-6") + " scrollbar-thin scrollbar-thumb-white/10"}>
-          {/* Model Selection Tabs */}
+          
           <div>
             <label className={sz("block text-[10px] font-bold text-[#8c8f9c] uppercase tracking-wider mb-2", "sm:text-[11px] sm:mb-2.5")}>
               Select Model Configuration
@@ -160,9 +160,9 @@ export function SettingsDialog({
             </div>
           </div>
 
-          {/* Model Parameter Sliders */}
+          
           <div className={sz("space-y-4 rounded-xl bg-white/[0.03] border border-white/10 p-4", "sm:space-y-5 sm:rounded-2xl sm:p-5")}>
-            {/* Temperature */}
+            
             <div className={sz("space-y-2", "sm:space-y-2.5")}>
               <div className="flex items-center justify-between">
                 <div>
@@ -184,7 +184,7 @@ export function SettingsDialog({
               />
             </div>
 
-            {/* TOP_K */}
+            
             <div className={sz("space-y-2", "sm:space-y-2.5")}>
               <div className="flex items-center justify-between">
                 <div>
@@ -206,7 +206,7 @@ export function SettingsDialog({
               />
             </div>
 
-            {/* Max Tokens */}
+            
             <div className={sz("space-y-2", "sm:space-y-2.5")}>
               <div className="flex items-center justify-between">
                 <div>
@@ -229,7 +229,7 @@ export function SettingsDialog({
             </div>
           </div>
 
-          {/* DANGER ZONE */}
+          
           <div className={sz("pt-1", "sm:pt-2")}>
             <div className={sz("flex items-center gap-2 mb-2", "sm:mb-3")}>
               <span className={sz("px-2 py-0.5 rounded-md text-[9px]", "sm:px-2.5 sm:py-1 sm:text-[10px]") + " font-extrabold uppercase tracking-wider bg-rose-500/10 text-rose-400 border border-rose-500/20"}>
@@ -238,7 +238,7 @@ export function SettingsDialog({
             </div>
 
             <div className={sz("space-y-2", "sm:space-y-2.5")}>
-              {/* Reset model settings button */}
+              
               <button
                 type="button"
                 onClick={handleResetDefaults}
@@ -256,7 +256,7 @@ export function SettingsDialog({
                 )}
               </button>
 
-              {/* Delete all files button */}
+              
               {!showDeleteFilesConfirm ? (
                 <button
                   type="button"
@@ -293,7 +293,7 @@ export function SettingsDialog({
                 </div>
               )}
 
-              {/* Delete all chat history button */}
+              
               {!showDeleteConfirm ? (
                 <button
                   type="button"
@@ -333,7 +333,7 @@ export function SettingsDialog({
           </div>
         </div>
 
-        {/* Modal Footer */}
+        
         <div className={sz("flex items-center justify-end px-4 pt-2 pb-4", "sm:px-6 sm:pt-3 sm:pb-6") + " flex-shrink-0"}>
           <button
             type="button"
@@ -343,7 +343,7 @@ export function SettingsDialog({
             Close
           </button>
         </div>
-        {/* Resize handle removed — dialog is no longer resizable/draggable. */}
+        
       </div>
     </div>
   );

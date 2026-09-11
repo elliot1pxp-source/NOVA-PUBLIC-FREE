@@ -1,12 +1,12 @@
-// Client-side source of truth for the maintenance flag.
-//
-// The admin API persists settings to @vercel/kv (Upstash). When that write
-// fails silently (quota exceeded / creds / not configured) the storage layer
-// falls back to a per-serverless-instance in-memory store, so a request served
-// by a different instance returns the defaults — the maintenance toggle "reverts
-// after a few seconds". To make the toggle reliable we treat each browser's
-// localStorage as the authoritative mirror: the admin toggle writes it directly
-// and the public gate trusts it, so it survives refreshes and a broken backend.
+
+
+
+
+
+
+
+
+
 
 export const MAINTENANCE_LS_KEY = "nova_maintenance_v1";
 export const MAINTENANCE_CHANNEL = "nova-maintenance";
@@ -40,7 +40,7 @@ export function writeLocalMaintenance(s: MaintenanceState): void {
       window.localStorage.removeItem(MAINTENANCE_LS_KEY);
     }
   } catch {
-    /* storage unavailable — server is source of truth */
+    
   }
 }
 
@@ -49,7 +49,7 @@ export function clearLocalMaintenance(): void {
   try {
     window.localStorage.removeItem(MAINTENANCE_LS_KEY);
   } catch {
-    /* storage unavailable */
+    
   }
 }
 
@@ -57,6 +57,6 @@ export function broadcastMaintenanceChange(): void {
   try {
     new BroadcastChannel(MAINTENANCE_CHANNEL).postMessage("changed");
   } catch {
-    /* BroadcastChannel unavailable — poll fallback still covers it */
+    
   }
 }

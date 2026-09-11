@@ -29,7 +29,7 @@ export function MessageNavigator({
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >
-      {/* Collapsed State: Vertical Dash Ticks */}
+      {}
       {!isHovered && (
         <div className="flex flex-col items-end gap-2.5 sm:gap-3.5 py-2 sm:py-3 px-1 cursor-pointer">
           {items.map((item) => {
@@ -54,7 +54,7 @@ export function MessageNavigator({
         </div>
       )}
 
-      {/* Expanded Hover Card State */}
+      
       {isHovered && (
         <div className="w-[220px] sm:w-[280px] max-h-[70vh] sm:max-h-[75vh] overflow-y-auto no-scrollbar bg-[#1c1c1e]/95 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-2xl backdrop-blur-xl transition-all duration-200 flex flex-col gap-1.5 sm:gap-2">
           {items.map((item) => {
@@ -82,7 +82,7 @@ export function MessageNavigator({
                   </span>
                 </div>
 
-                {/* Horizontal Dash Pill */}
+                
                 <div
                   className={`h-[2px] sm:h-[2.5px] shrink-0 rounded-full transition-all duration-200 ${
                     isActive

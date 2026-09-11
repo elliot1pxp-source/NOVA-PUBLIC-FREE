@@ -17,42 +17,37 @@ export type GlobalSettings = {
   useFallbackAsPrimary?: boolean;
   PRIMARY_MODELS?: ModelMap;
   FALLBACK_MODELS?: ModelMap;
-  /** When true, chat history is converted to a single string and injected into the system prompt instead of being sent as a messages array. Useful for web-cookie models that don't support message arrays. */
+  
   stringBasedChatHistory?: boolean;
-  /** When true, automatically detect web-cookie models (containing "web" in model name) and apply string-based chat history. */
+  
   autoDetectWebCookieModels?: boolean;
-  /** Live-editable system prompt. When set (non-empty) it overrides the bundled systemprompt.txt at runtime. */
+  
   SYSTEM_PROMPT?: string;
-  /** Live-editable initial chat prompt. Appended to the system prompt on every message (or chat start). */
+  
   INITIAL_CHAT_PROMPT?: string;
-  /** When true, apply INITIAL_CHAT_PROMPT to every message. When false, only apply on chat start. */
+  
   applyInitialPromptToEveryMessage?: boolean;
-  /** Per-model default thinking effort when DeepThink is enabled. */
+  
   thinkEffort?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
-  /**
-   * Admin-configured built-in defaults per model key. These replace
-   * DEFAULT_THINKING_EFFORT for users who have never customized their own
-   * per-model effort in the settings dialog. Distinct from `thinkEffort`,
-   * which is a last-resort override applied when no client value exists.
-   */
+  
   thinkEffortDefaults?: Record<
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
-  /** Free-tier per-chat message limit. Falls back to FREE_TIER_MESSAGE_LIMIT (20) when unset/invalid. */
+  
   freeTierMessageLimit?: number;
-  /** Optional subtitle shown under "Start chatting with NOVA". Hidden when showWelcomeSubtitle is false or text is empty. */
+  
   welcomeSubtitle?: string;
-  /** Toggle controlling whether the welcome subtitle is displayed at all. */
+  
   showWelcomeSubtitle?: boolean;
-  /** When true, the public site shows a maintenance page instead of the app. The admin page is always exempt so it can be toggled off. */
+  
   maintenanceMode?: boolean;
-  /** Custom message shown on the maintenance page when maintenanceMode is on. Falls back to a default when empty. */
+  
   maintenanceMessage?: string;
-  /** When true, the reasoning/thinking context is shown under the "Thinking…" label. When false, only the "Thinking… Ns" timer is shown. */
+  
   showThinkingContext?: boolean;
 };
 
@@ -164,9 +159,9 @@ export async function GET(req: Request) {
   }
 
   const settings = await readSettings();
-  // The admin UI displays the real secret values so the operator can see and
-  // copy them. This endpoint is already gated by isAdminAuthorized, so only an
-  // authenticated admin receives them. Return the actual env bytes verbatim.
+  
+  
+  
   const env = {
     ADMIN_KEY: process.env.ADMIN_KEY ?? "",
     MAIN_BASED_URL_KEY: process.env.MAIN_BASED_URL_KEY ?? process.env.BLOCKRUN_TOKEN ?? process.env.OPENAI_API_KEY ?? "",
@@ -176,12 +171,12 @@ export async function GET(req: Request) {
     FALLBACK_BASED_URL: process.env.FALLBACK_BASED_URL ?? "",
   };
 
-  // The prompt that will actually be used at runtime. The admin-editable
-  // SYSTEM_PROMPT is the sole source of truth (there is no bundled-file
-  // fallback), so this simply surfaces the effective value for prefill.
+  
+  
+  
   const effectiveSystemPrompt = await getEffectiveSystemPrompt();
 
-  // The initial chat prompt that will actually be used at runtime.
+  
   const effectiveInitialPrompt = await getEffectiveInitialPrompt();
   const fileInitialPrompt = readInitialPromptFile();
 
@@ -229,10 +224,10 @@ export async function PUT(req: Request) {
       FALLBACK_MODELS: settings.FALLBACK_MODELS ? { ...settings.FALLBACK_MODELS } : undefined,
     };
 
-    // Merge semantics: only fields present in the request body are applied.
-    // The admin UI saves each section independently (per-section Apply
-    // buttons), so absent fields must keep their stored values untouched.
-    // To explicitly clear a field, send an explicit empty value (e.g. "").
+    
+    
+    
+    
     if (MAIN_BASED_URL_KEY !== undefined) settings.MAIN_BASED_URL_KEY = MAIN_BASED_URL_KEY;
     if (FALLBACK_API_KEY !== undefined) settings.FALLBACK_API_KEY = FALLBACK_API_KEY;
     if (SERPER_API_KEY !== undefined) settings.SERPER_API_KEY = SERPER_API_KEY;
@@ -247,8 +242,8 @@ export async function PUT(req: Request) {
     if (INITIAL_CHAT_PROMPT !== undefined) settings.INITIAL_CHAT_PROMPT = INITIAL_CHAT_PROMPT;
     if (applyInitialPromptToEveryMessage !== undefined) settings.applyInitialPromptToEveryMessage = Boolean(applyInitialPromptToEveryMessage);
     if (thinkEffort !== undefined) {
-      // Free-text admin input: validate each value against the allowed efforts,
-      // drop invalid/empty entries instead of persisting them.
+      
+      
       const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
       type Effort = (typeof VALID_EFFORTS)[number];
       const normalized: Record<string, Effort> = {};
@@ -259,8 +254,8 @@ export async function PUT(req: Request) {
       settings.thinkEffort = normalized;
     }
     if (thinkEffortDefaults !== undefined) {
-      // Same validation as thinkEffort. Empty value = clear the entry so the
-      // model falls back to the code-level DEFAULT_THINKING_EFFORT.
+      
+      
       const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
       type Effort = (typeof VALID_EFFORTS)[number];
       const normalizedDefaults: Record<string, Effort> = {};
@@ -271,15 +266,15 @@ export async function PUT(req: Request) {
       settings.thinkEffortDefaults = normalizedDefaults;
     }
     if (freeTierMessageLimit !== undefined) {
-      // Accept numeric strings from free-text admin input. Clamp to >= 0
-      // (0 = unlimited free tier); invalid values fall back to 20.
+      
+      
       const n = Number(freeTierMessageLimit);
       settings.freeTierMessageLimit =
         Number.isFinite(n) && n >= 0 ? Math.floor(n) : 20;
     }
     if (welcomeSubtitle !== undefined) {
       const text = String(welcomeSubtitle).trim();
-      // Empty string clears the subtitle entirely.
+      
       settings.welcomeSubtitle = text.length > 0 ? text : "";
     }
     if (showWelcomeSubtitle !== undefined) {
@@ -289,7 +284,7 @@ export async function PUT(req: Request) {
       settings.maintenanceMode = Boolean(maintenanceMode);
     }
     if (maintenanceMessage !== undefined) {
-      // Free-text, admin-controlled. No secret exposure; stored verbatim.
+      
       settings.maintenanceMessage = String(maintenanceMessage ?? "");
     }
     if (showThinkingContext !== undefined) {
@@ -307,7 +302,7 @@ export async function PUT(req: Request) {
     await writeSettings(settings);
     const changes = computeChanges(previousSettings, settings);
     if (Object.keys(changes).length > 0) {
-      // Bump the settings version so clients know to invalidate their cache
+      
       const newVersion = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
       await writeData(STORAGE_KEYS.SETTINGS_VERSION, newVersion);
       await appendSettingsHistory({

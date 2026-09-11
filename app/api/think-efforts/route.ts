@@ -5,12 +5,7 @@ import { DEFAULT_THINKING_EFFORT } from "@/lib/llm-providers";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-/**
- * Public (unauthenticated) endpoint exposing the admin-configured per-model
- * default thinking efforts so the client UI can honor them.
- *
- * Response: { thinkEffortDefaults: Record<modelKey, effort>, updatedAt?: string }
- */
+
 export async function GET() {
   try {
     const settings = await readData<{
@@ -18,7 +13,7 @@ export async function GET() {
     }>(STORAGE_KEYS.GLOBAL_SETTINGS, {});
 
     const raw = settings?.thinkEffortDefaults ?? {};
-    // Validate server-side too, so a hand-edited KV entry can't poison clients.
+    
     const VALID = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
     type Effort = (typeof VALID)[number];
     const out: Record<string, Effort> = {};

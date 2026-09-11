@@ -22,18 +22,7 @@ function Node({ active }: { active?: boolean }) {
   );
 }
 
-/**
- * Renders the ASCII neural-network diagram as real visual UI:
- *   [Input Layer]   [Hidden Layer]   [Output Layer]
- *    o   o   o        o   o   o         o   o
- *     \  |  /          \  |  /          \  |  /
- *      \ | /            \ | /            \| /
- *       \|/              \|/             \|
- *    [Weights]        [Weights]       [Weights]
- *
- * Each column is self-contained: nodes on top, weight lines converging
- * downward to a single point, then the [Weights] label.
- */
+
 export function NeuralNetworkDiagram() {
   const columns: Column[] = [
     { label: "[Input Layer]", nodeCount: 3 },
@@ -51,14 +40,14 @@ export function NeuralNetworkDiagram() {
               {col.label}
             </span>
 
-            {/* Nodes row */}
+            {}
             <div className="flex items-center justify-center gap-3 sm:gap-4">
               {Array.from({ length: col.nodeCount }).map((_, i) => (
                 <Node key={i} active={i === 1} />
               ))}
             </div>
 
-            {/* Weight lines converging downward */}
+            {}
             <WeightLines nodeCount={col.nodeCount} />
 
             <span className="mt-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#8c8f9c]">
@@ -71,10 +60,7 @@ export function NeuralNetworkDiagram() {
   );
 }
 
-/**
- * SVG weight lines: each node connects down to a single convergence point
- * at the bottom (the [Weights] label), matching the ASCII fan-out.
- */
+
 function WeightLines({ nodeCount }: { nodeCount: number }) {
   const width = 120;
   const height = 56;

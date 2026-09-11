@@ -14,7 +14,7 @@ type Props = {
   onClose: () => void;
 };
 
-// Marketing copy shown in the code-entry state (rendered as markdown).
+
 const PAID_TIER_MARKDOWN = `## Unlock NOVA Paid Tier
 
 *Unlimited chatting · Unlock All Models · one-time payment*
@@ -118,11 +118,11 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
   const [serverMode, setLocalServerMode] = useState<ServerMode>("global");
   const [verifyingServer, setVerifyingServer] = useState(false);
 
-  // Gate localStorage reads behind mount to avoid SSR hydration mismatch.
+  
   const [dialogMounted, setDialogMounted] = useState(false);
   useEffect(() => setDialogMounted(true), []);
 
-  // Initialize state based on paid tier data - re-verify with server
+  
   useEffect(() => {
     if (!isOpen) return;
 
@@ -154,7 +154,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
     }
   }, [isOpen]);
 
-  // Countdown timer for paid users
+  
   useEffect(() => {
     if (dialogState !== "paid-user" || !expiresAt) return;
 
@@ -205,14 +205,14 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
       const data = await response.json();
 
       if (data.valid) {
-        // Store paid tier data in localStorage
+        
         setPaidTierData({
           code: data.data.code,
           expiresAt: data.data.expiresAt,
           verified: true,
         });
 
-        // Auto-switch to paid server mode
+        
         setServerMode("paid");
         setLocalServerMode("paid");
 
@@ -242,7 +242,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
   const handleClose = useCallback(() => {
     onClose();
-    // Reset state after close animation
+    
     setTimeout(() => {
       setDialogState("enter-code");
       setCode("");
@@ -263,7 +263,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
         className="relative w-full max-w-2xl flex flex-col max-h-[88vh] overflow-hidden rounded-[28px] bg-[#0d0d11]/95 border border-white/10 p-6 sm:p-7 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl animate-in zoom-in-95 duration-200"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
+        
         <div className="flex items-center justify-between mb-5 flex-shrink-0">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-amber-500/10 border border-amber-500/20">
@@ -284,9 +284,9 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           </button>
         </div>
 
-        {/* Scrollable content */}
+        
         <div className="flex-1 min-h-0 overflow-y-auto space-y-4">
-        {/* Server Mode Toggle - always visible when paid user */}
+        
         {(dialogState === "paid-user" || (dialogMounted && getPaidTierData() !== null && getServerMode() === "global")) && (
           <div className="mb-4">
             <div className="flex items-center gap-1 bg-white/[0.03] border border-white/10 rounded-2xl p-1">
@@ -323,7 +323,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           </div>
         )}
 
-        {/* Content based on state */}
+        
         {verifyingServer ? (
           <div className="py-8 text-center">
             <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.05] border border-white/10">
@@ -333,7 +333,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           </div>
         ) : dialogState === "enter-code" && (
           <div className="space-y-4">
-            {/* Marketing copy */}
+            
             <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-4 sm:p-5">
               <ReactMarkdown remarkPlugins={[remarkGfm]} components={paidTierMarkdownComponents}>
                 {PAID_TIER_MARKDOWN}
@@ -391,7 +391,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 You have access to Paid Tier. Enjoy!
               </p>
               
-              {/* Timer */}
+              
               <div className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-white/[0.05] border border-white/10">
                 <Clock className="w-4 h-4 text-amber-400" />
                 <span className="text-sm font-mono font-semibold text-white tabular-nums">
@@ -431,7 +431,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
         )}
         </div>
 
-        {/* Footer */}
+        
         <div className="flex items-center justify-end mt-5 pt-4 border-t border-white/5 flex-shrink-0">
           <button
             type="button"
