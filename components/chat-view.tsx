@@ -5,7 +5,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { Zap, Shield, Code2, AlertTriangle } from "lucide-react";
+import { Zap, Shield, Code2, AlertTriangle, CheckCircle2, Send } from "lucide-react";
 import { ChatInput, PendingAttachment } from "./chat-input";
 import { ChatMessage, TypingIndicator } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
@@ -54,6 +54,30 @@ function hideModelIds(message: string): string {
     /\b[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+\b/g,
     "[model hidden]"
   );
+}
+
+function telegramBonusStorageKey(chatId: string) {
+  return `nova-telegram-bonus:${chatId}`;
+}
+
+function hasTelegramBonus(chatId: string) {
+  if (typeof window === "undefined") return false;
+  return window.localStorage.getItem(telegramBonusStorageKey(chatId)) === "true";
+}
+
+function applyTelegramBonus<T extends { count: number; limit?: number; remaining: number; blocked: boolean }>(
+  status: T,
+  granted: boolean
+): T {
+  const baseLimit = status.limit ?? 20;
+  if (!granted || baseLimit === 0) return status;
+  const limit = baseLimit + 20;
+  return {
+    ...status,
+    limit,
+    remaining: Math.max(limit - status.count, 0),
+    blocked: status.count >= limit && status.blocked,
+  };
 }
 
 function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> {
@@ -206,11 +230,68 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     blockedUntil?: string;
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
+  const [telegramCountdown, setTelegramCountdown] = useState<number | null>(null);
+  const [telegramUnlockStatus, setTelegramUnlockStatus] = useState<"idle" | "unlocking" | "unlocked" | "error">("idle");
+  const [telegramPanelVisible, setTelegramPanelVisible] = useState(() => !hasTelegramBonus(chatId));
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
   const regeneratingAssistantIdRef = useRef<string | null>(null);
+  const clientId = getPaidTierClientId();
+
+  useEffect(() => {
+    if (telegramCountdown === null) return;
+    if (telegramCountdown === 0) {
+      let cancelled = false;
+      setTelegramUnlockStatus("unlocking");
+      window.localStorage.setItem(telegramBonusStorageKey(chatId), "true");
+      void fetch(
+        `/api/free-tier?clientId=${encodeURIComponent(clientId)}&chatId=${encodeURIComponent(chatId)}`
+      )
+        .then(async (response) => {
+          if (!response.ok) throw new Error("Unable to unlock bonus messages");
+          return response.json();
+        })
+        .then((data) => {
+          if (cancelled) return;
+          setTelegramUnlockStatus("unlocked");
+          if (data) {
+            setFreeTierStatus(applyTelegramBonus(data, true));
+            setShowFreeTierUsage(true);
+          }
+        })
+        .catch(() => {
+          if (!cancelled) {
+            window.localStorage.removeItem(telegramBonusStorageKey(chatId));
+            setTelegramUnlockStatus("error");
+          }
+        });
+      return () => {
+        cancelled = true;
+      };
+    }
+    const timer = window.setTimeout(() => setTelegramCountdown((current) => (current ?? 1) - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [chatId, clientId, telegramCountdown]);
+
+  useEffect(() => {
+    setTelegramPanelVisible(!hasTelegramBonus(chatId));
+    setTelegramUnlockStatus("idle");
+    setTelegramCountdown(null);
+  }, [chatId]);
+
+  useEffect(() => {
+    if (telegramUnlockStatus !== "unlocked") return;
+    const timer = window.setTimeout(() => setTelegramPanelVisible(false), 2500);
+    return () => window.clearTimeout(timer);
+  }, [telegramUnlockStatus]);
+
+  const handleTelegramJoin = useCallback(() => {
+    if (telegramCountdown !== null || telegramUnlockStatus === "unlocked") return;
+    window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
+    setTelegramCountdown(15);
+  }, [telegramCountdown, telegramUnlockStatus]);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -300,10 +381,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       paidTierClientId,
       clientId,
       chatId,
+      telegramBonusGranted: hasTelegramBonus(chatId),
     };
   }, [model, deepThink, webSearch, modelSettings, chatId]);
 
-  const clientId = getPaidTierClientId();
   const [chatMounted, setChatMounted] = useState(false);
   useEffect(() => setChatMounted(true), []);
   const hasPaidAccess = chatMounted && (() => {
@@ -562,8 +643,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         if (!response.ok) return;
         const data = await response.json();
         if (data && typeof data.remaining === "number" && !hasPaidAccessRef.current) {
-          setFreeTierStatus(data);
+          setFreeTierStatus(applyTelegramBonus(data, hasTelegramBonus(chatId)));
           setShowFreeTierUsage(true);
+          if (hasTelegramBonus(chatId)) setTelegramPanelVisible(false);
         }
       } catch {
         // ignore
@@ -1411,6 +1493,45 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
+            {telegramPanelVisible && (
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
+                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
+                  JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES LIMIT
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTelegramJoin}
+                  disabled={telegramCountdown !== null || telegramUnlockStatus === "unlocking" || telegramUnlockStatus === "unlocked"}
+                  className={cn(
+                    "mt-3 inline-flex min-w-28 items-center justify-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-all",
+                    telegramUnlockStatus === "unlocked"
+                      ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
+                      : telegramUnlockStatus === "error"
+                        ? "border-red-400/40 bg-red-400/10 text-red-200 hover:bg-red-400/20"
+                        : "border-sky-300/40 bg-sky-400/15 text-sky-100 hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-80"
+                  )}
+                >
+                  {telegramUnlockStatus === "unlocked" ? (
+                    <>
+                      <CheckCircle2 className="h-3.5 w-3.5" /> +20 MESSAGES UNLOCKED
+                    </>
+                  ) : telegramUnlockStatus === "unlocking" ? (
+                    "UNLOCKING..."
+                  ) : telegramCountdown !== null ? (
+                    `WAIT ${telegramCountdown}s`
+                  ) : telegramUnlockStatus === "error" ? (
+                    "TRY AGAIN"
+                  ) : (
+                    <>
+                      <Send className="h-3.5 w-3.5" /> JOIN
+                    </>
+                  )}
+                </button>
+                {telegramCountdown !== null && telegramUnlockStatus === "idle" && (
+                  <p className="mt-2 text-[10px] text-sky-200/70">Keep this page open while the bonus unlocks.</p>
+                )}
+              </div>
+            )}
             <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">
               By chatting with NOVA, you agree that you use this service entirely at your own risk.
             </p>

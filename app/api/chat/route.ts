@@ -162,6 +162,7 @@ export async function POST(req: Request) {
       paidTierClientId,
       clientId = "",
       chatId = "",
+      telegramBonusGranted = false,
       browserDate,
       browserTime,
     }: {
@@ -180,6 +181,7 @@ export async function POST(req: Request) {
       paidTierClientId?: string | null;
       clientId?: string;
       chatId?: string;
+      telegramBonusGranted?: boolean;
       browserDate?: string;
       browserTime?: string;
     } = await req.json();
@@ -263,7 +265,12 @@ export async function POST(req: Request) {
     const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
 
     if (!hasPaidAccess) {
-      await enforceFreeTierLimit(normalizedClientId, normalizedChatId, lastUserMessageId(messages));
+      await enforceFreeTierLimit(
+        normalizedClientId,
+        normalizedChatId,
+        lastUserMessageId(messages),
+        telegramBonusGranted === true
+      );
     }
 
     const invalidAttachment = messages.some((message) =>

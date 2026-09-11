@@ -12,6 +12,7 @@ export type FreeTierUsage = {
 export const FREE_TIER_MESSAGE_LIMIT = 20;
 export const FREE_TIER_BLOCK_DURATION_MS = 3 * 60 * 60 * 1000;
 export const FREE_TIER_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const TELEGRAM_BONUS_MESSAGES = 20;
 
 /**
  * Admin-configurable per-chat message limit for the free tier. Stored in
@@ -31,6 +32,12 @@ export async function getFreeTierMessageLimit(): Promise<number> {
   } catch {
     return FREE_TIER_MESSAGE_LIMIT;
   }
+}
+
+function effectiveLimit(limit: number, telegramBonusGranted: boolean): number {
+  return limit === 0 || !telegramBonusGranted
+    ? limit
+    : limit + TELEGRAM_BONUS_MESSAGES;
 }
 
 function createEmptyUsage(): FreeTierUsage {
@@ -62,7 +69,12 @@ export function formatBlockedUntil(blockedUntil?: string): string | null {
   return Number.isNaN(blockedDate.getTime()) ? null : blockedDate.toISOString();
 }
 
-export async function enforceFreeTierLimit(clientId: string, chatId: string, lastUserMessageId?: string) {
+export async function enforceFreeTierLimit(
+  clientId: string,
+  chatId: string,
+  lastUserMessageId?: string,
+  telegramBonusGranted = false
+) {
   // Serialize concurrent increments for the same chat so a double-submit or
   // parallel request can't race the read-modify-write and over-count. Wrapped
   // in a lock keyed by the client+chat the quota is scoped to.
@@ -83,11 +95,12 @@ export async function enforceFreeTierLimit(clientId: string, chatId: string, las
       return;
     }
     const usageRecord = await getFreeTierUsage(clientId, chatId);
+    const effectiveMessageLimit = effectiveLimit(limit, telegramBonusGranted);
     const currentWindowStart = new Date(usageRecord.windowStart).getTime();
     const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
 
-    if (blockedUntil > now) {
-      throw new Error(`Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset or start a new chat.`);
+    if (blockedUntil > now && usageRecord.count >= effectiveMessageLimit) {
+      throw new Error(`Free tier message limit reached: ${effectiveMessageLimit} messages. Please wait 3 hours for the reset or start a new chat.`);
     }
 
     // Retrying the same user message (e.g. auto-retry or regenerate) must not
@@ -108,15 +121,15 @@ export async function enforceFreeTierLimit(clientId: string, chatId: string, las
       usageRecord.windowStart = new Date(now).toISOString();
     }
 
-    if (usageRecord.count >= limit) {
+    if (usageRecord.count >= effectiveMessageLimit) {
       usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
       await saveFreeTierUsage(clientId, chatId, usageRecord);
-      throw new Error(`Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset or start a new chat.`);
+      throw new Error(`Free tier message limit reached: ${effectiveMessageLimit} messages. Please wait 3 hours for the reset or start a new chat.`);
     }
 
     usageRecord.count += 1;
     usageRecord.lastMessageId = lastUserMessageId ?? usageRecord.lastMessageId;
-    if (usageRecord.count >= limit) {
+    if (usageRecord.count >= effectiveMessageLimit) {
       usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
     }
 
