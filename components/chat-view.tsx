@@ -108,15 +108,26 @@ function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> 
 }
 
 function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ type: string }> }) {
+  const hasWebSearchTool = message.parts.some((part) => {
+    const candidate = part as { type?: string; toolName?: string };
+    return candidate.type === "tool-webSearch" ||
+      (candidate.type === "dynamic-tool" && candidate.toolName === "webSearch");
+  });
+  const hasActiveText = message.parts.some((part) => {
+    const textPart = part as { type?: string; text?: string };
+    return textPart.type === "text" && textPart.text?.trim() !== "";
+  });
+
   return (
     message.role === "assistant" &&
     message.parts.some(
       (part) =>
         part.type === "data-search" ||
         part.type === "data-thought" ||
-        part.type === "data-file"
+        part.type === "data-file" ||
+        hasWebSearchTool
     ) &&
-    !message.parts.some((part) => part.type === "text")
+    !hasActiveText
   );
 }
 
@@ -813,7 +824,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const deepThinkStatus = getCurrentResponseProgressStatus(messages, "data-thought");
   const deepThinkActive =
     requestFeatures.deepThink &&
-    isPreprocessingActive(deepThinkStatus);
+    (isPreprocessingActive(deepThinkStatus) ||
+      (deepThinkStatus !== "done" && searchActive));
   const deepThinkPending =
     requestFeatures.deepThink && deepThinkStatus === undefined;
   const filesActive =
@@ -1700,14 +1712,16 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 );
               })}
 
-              {showTypingIndicator && (
-                <TypingIndicator
-                  isDeepThinking={deepThinkPending || deepThinkActive}
-                  isAnalyzingDocuments={filesActive}
-                  isSearchingWeb={searchActive}
-                  isResponding={isReceivingTokens}
-                />
-              )}
+              <div className="min-h-[3.25rem]">
+                {showTypingIndicator && (
+                  <TypingIndicator
+                    isDeepThinking={deepThinkPending || deepThinkActive}
+                    isAnalyzingDocuments={filesActive}
+                    isSearchingWeb={searchActive}
+                    isResponding={isReceivingTokens}
+                  />
+                )}
+              </div>
 
               
               {displayError && (
