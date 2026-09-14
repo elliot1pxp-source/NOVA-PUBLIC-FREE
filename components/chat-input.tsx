@@ -178,7 +178,7 @@ export function ChatInput({
                 type="button"
                 disabled={model === "expert"}
                 onClick={onToggleDeepThink}
-                title={model === "expert" ? "Think is required for Expert mode" : "Toggle DeepThink"}
+                title={model === "expert" ? "DeepThink is required for Expert mode" : "Toggle DeepThink"}
                 className={cn(
                   "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-300 border select-none",
                   model === "expert"
@@ -189,7 +189,7 @@ export function ChatInput({
                 )}
               >
                 <Brain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-                <span>Think</span>
+                <span>DeepThink</span>
                 {model === "expert" && (
                   <span className="ml-0.5 text-[9px] uppercase tracking-[0.12em] text-white/70">Required</span>
                 )}
