@@ -809,9 +809,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const searchActive =
     requestFeatures.webSearch &&
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-search"));
+  const deepThinkStatus = getCurrentResponseProgressStatus(messages, "data-thought");
   const deepThinkActive =
     requestFeatures.deepThink &&
-    isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-thought"));
+    isPreprocessingActive(deepThinkStatus);
+  const deepThinkPending =
+    requestFeatures.deepThink && deepThinkStatus === undefined;
   const filesActive =
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-file"));
   const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
@@ -819,7 +822,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     status !== "ready" &&
     status !== "error" &&
     !searchActive &&
-    !deepThinkActive;
+    !deepThinkActive &&
+    !deepThinkPending;
 
   const lastAssistantStopped =
     lastVisibleMessage?.role === "assistant" &&

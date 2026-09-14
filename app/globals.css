@@ -341,6 +341,17 @@
   animation: typing-indicator-shimmer 1.8s ease-in-out infinite;
 }
 
+@media (max-width: 380px) {
+  .typing-indicator {
+    gap: 0.375rem;
+    padding: 0.375rem 0.625rem;
+  }
+
+  .typing-indicator-label {
+    font-size: 9px;
+  }
+}
+
 .typing-indicator--thought .typing-indicator-label {
   color: #888;
   font-size: 11px;
