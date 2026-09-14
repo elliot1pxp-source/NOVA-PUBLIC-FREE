@@ -26,6 +26,8 @@ import {
   RotateCcw,
   Pencil,
   FileText,
+  Search,
+  ExternalLink,
   Check,
   Brain,
   X,
@@ -50,6 +52,12 @@ type Props = {
   onBranchNav?: (direction: "prev" | "next") => void;
   
   showThinkingContext?: boolean;
+};
+
+type WebSearchResult = {
+  url?: string;
+  title?: string;
+  snippet?: string;
 };
 
 function messageText(message: UIMessage) {
@@ -808,6 +816,51 @@ function isWebSearchToolPart(part: any): boolean {
   );
 }
 
+function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
+  const [open, setOpen] = useState(false);
+
+  if (results.length === 0) return null;
+
+  return (
+    <div className="relative min-w-0">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        className="flex items-center gap-1.5 rounded-md p-1 text-[11px] text-[#777] transition-colors hover:bg-white/[0.04] hover:text-[#bbb]"
+        aria-expanded={open}
+        aria-label="Show web search results"
+      >
+        <Search className="h-3 w-3" />
+        <span>{results.length} source{results.length === 1 ? "" : "s"}</span>
+        <ChevronDown className={cn("h-3 w-3 transition-transform duration-200", open && "rotate-180")} />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 top-full z-30 mt-1.5 grid w-[min(90vw,32rem)] max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg border border-white/10 bg-[#151518]/95 p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.4)] backdrop-blur-md sm:max-w-xl">
+          {results.map((result, index) => (
+            <div key={`${result.url ?? result.title ?? "source"}-${index}`} className="min-w-0 text-[11px] leading-relaxed">
+              {result.url ? (
+                <a
+                  href={result.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex max-w-full items-center gap-1 text-[#ccc] hover:text-white hover:underline"
+                >
+                  <span className="truncate">[{index + 1}] {result.title || result.url}</span>
+                  <ExternalLink className="h-3 w-3 shrink-0" />
+                </a>
+              ) : (
+                <span className="text-[#aaa]">[{index + 1}] {result.title || "Web source"}</span>
+              )}
+              {result.snippet && <p className="mt-0.5 text-[#777]">{result.snippet}</p>}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 
 
 
@@ -1098,7 +1151,7 @@ function ChatMessageInner({
   const fileParts = renderedMessage.parts.filter((p) => p.type === "file");
   const scanParts = renderedMessage.parts.filter((p) => p.type === "data-file");
   const thoughtParts = renderedMessage.parts.filter((p) => p.type === "data-thought").slice(-1);
-  const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search").slice(-1);
+  const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search");
   const toolParts = renderedMessage.parts.filter(isWebSearchToolPart);
 
   
@@ -1117,6 +1170,24 @@ function ChatMessageInner({
     }
     return map;
   }, [activeToolPart, activeSearchPart]);
+
+  const webSearchResults = useMemo<WebSearchResult[]>(() => {
+    const candidates = [
+      ...toolParts.flatMap((part: any) =>
+        Array.isArray(part?.output?.results) ? part.output.results : []
+      ),
+      ...searchParts.flatMap((part: any) =>
+        Array.isArray(part?.data?.results) ? part.data.results : []
+      ),
+    ];
+    const seen = new Set<string>();
+    return candidates.filter((result: WebSearchResult) => {
+      const key = result.url || `${result.title ?? ""}:${result.snippet ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return Boolean(result.url || result.title || result.snippet);
+    });
+  }, [searchParts, toolParts]);
 
   const handleCopy = async () => {
     try {
@@ -1285,6 +1356,10 @@ function ChatMessageInner({
               >
                 <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
               </button>
+            )}
+
+            {!isUser && webSearchResults.length > 0 && (
+              <SearchResultsPanel results={webSearchResults} />
             )}
 
             {!isUser && interrupted === "text" && (
