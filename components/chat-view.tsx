@@ -56,6 +56,21 @@ function hideModelIds(message: string): string {
   );
 }
 
+function isEmptyResponseError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : typeof (error as { message?: string })?.message === "string"
+          ? (error as { message: string }).message
+          : "";
+  return (
+    message.includes("The model returned an empty response") ||
+    message.includes("Please try again")
+  );
+}
+
 function telegramBonusStorageKey(chatId: string) {
   return `nova-telegram-bonus:${chatId}`;
 }
@@ -693,15 +708,35 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   useEffect(() => {
     if (status !== "error") return;
-    if (
-      lastOutgoingRef.current?.retryable &&
-      lastOutgoingRef.current.editedMessageId &&
-      retryAttemptRef.current < MAX_RETRY_ATTEMPTS
-    ) {
-      suppressingErrorRef.current = true;
-      clearError();
+    const outgoing = lastOutgoingRef.current;
+    if (!isEmptyResponseError(error) || !outgoing || retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) {
+      return;
     }
-  }, [status, clearError]);
+
+    suppressingErrorRef.current = true;
+    cleanupPartialAssistantMessages();
+    const retryTimer = setTimeout(() => {
+      if (lastOutgoingRef.current !== outgoing || retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) {
+        return;
+      }
+      retryAttemptRef.current += 1;
+      clearError();
+      if (outgoing.retryFn === "sendMessage") {
+        sendMessage();
+      } else {
+        regenerate();
+      }
+    }, 50);
+
+    return () => clearTimeout(retryTimer);
+  }, [
+    status,
+    error,
+    clearError,
+    cleanupPartialAssistantMessages,
+    sendMessage,
+    regenerate,
+  ]);
 
   const isLoading = status === "submitted" || status === "streaming";
 

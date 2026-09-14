@@ -31,7 +31,6 @@ import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/syste
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit } from "@/lib/free-tier";
 
-
 export const maxDuration = 300;
 
 
