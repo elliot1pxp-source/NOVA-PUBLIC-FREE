@@ -1352,13 +1352,34 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
 
 export { ChatMessage };
 
-export function TypingIndicator() {
+export function TypingIndicator({
+  isThinkingMode = false,
+  isResponding = false,
+}: {
+  isThinkingMode?: boolean;
+  isResponding?: boolean;
+}) {
+  const label = isResponding ? "Responding" : "Thinking";
+
   return (
-    <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1 animate-in fade-in duration-300">
-      <div className="flex items-center gap-1 py-1">
-        <span className="w-1 h-1 bg-white rounded-full animate-bounce [animation-delay:0ms]" />
-        <span className="w-1 h-1 bg-white rounded-full animate-bounce [animation-delay:150ms]" />
-        <span className="w-1 h-1 bg-white rounded-full animate-bounce [animation-delay:300ms]" />
+    <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in slide-in-from-bottom-1 duration-300">
+      <div
+        className={cn(
+          "typing-indicator flex items-center gap-2",
+          !isThinkingMode && "rounded-full border border-white/[0.08] bg-white/[0.045] px-3 py-2 shadow-[0_4px_18px_rgba(0,0,0,0.16)]",
+          isThinkingMode && "typing-indicator--thought text-[#888]"
+        )}
+        role="status"
+        aria-label={`NOVA is ${label.toLowerCase()}`}
+      >
+        {isThinkingMode && <Brain className="typing-indicator-brain h-3.5 w-3.5 text-white/75" aria-hidden="true" />}
+        {!isThinkingMode && <span className="typing-indicator-pulse h-1.5 w-1.5 rounded-full bg-white/75" aria-hidden="true" />}
+        <span className="typing-indicator-dots flex items-center gap-1" aria-hidden="true">
+          <span className="typing-indicator-dot" />
+          <span className="typing-indicator-dot" />
+          <span className="typing-indicator-dot" />
+        </span>
+        <span className="typing-indicator-label">{isThinkingMode && isResponding ? "Responding" : label}</span>
       </div>
     </div>
   );

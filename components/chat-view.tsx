@@ -232,6 +232,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false });
+  const [isReceivingTokens, setIsReceivingTokens] = useState(false);
+  const tokenActivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const thinkEffort = modelSettings?.thinkEffort ?? "low";
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
@@ -434,6 +436,52 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    if (status !== "streaming") {
+      if (tokenActivityTimerRef.current) {
+        clearTimeout(tokenActivityTimerRef.current);
+        tokenActivityTimerRef.current = null;
+      }
+      setIsReceivingTokens(false);
+      return;
+    }
+
+    let lastUserIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+
+    const currentAssistant = messages
+      .slice(lastUserIndex + 1)
+      .reverse()
+      .find((message) => message.role === "assistant");
+    const hasResponseText = currentAssistant?.parts.some(
+      (part) => part.type === "text" && part.text.length > 0
+    );
+
+    if (!hasResponseText) {
+      setIsReceivingTokens(false);
+      return;
+    }
+
+    setIsReceivingTokens(true);
+    if (tokenActivityTimerRef.current) clearTimeout(tokenActivityTimerRef.current);
+    tokenActivityTimerRef.current = setTimeout(() => {
+      setIsReceivingTokens(false);
+      tokenActivityTimerRef.current = null;
+    }, 1200);
+
+    return () => {
+      if (tokenActivityTimerRef.current) {
+        clearTimeout(tokenActivityTimerRef.current);
+        tokenActivityTimerRef.current = null;
+      }
+    };
+  }, [messages, status]);
 
   const settledStoppedRef = useRef(false);
   useEffect(() => {
@@ -1652,7 +1700,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 );
               })}
 
-              {showTypingIndicator && <TypingIndicator />}
+              {showTypingIndicator && (
+                <TypingIndicator
+                  isThinkingMode={requestFeatures.deepThink && deepThinkActive}
+                  isResponding={isReceivingTokens}
+                />
+              )}
 
               
               {displayError && (

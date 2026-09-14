@@ -281,5 +281,94 @@
   filter: blur(1px);
 }
 
+/* Response generation indicator */
+@keyframes typing-indicator-pulse {
+  0%, 100% {
+    opacity: 0.35;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+}
+
+@keyframes typing-indicator-dot {
+  0%, 60%, 100% {
+    opacity: 0.3;
+    transform: translateY(0) scale(0.75);
+  }
+  30% {
+    opacity: 1;
+    transform: translateY(-3px) scale(1);
+  }
+}
+
+@keyframes typing-indicator-shimmer {
+  0%, 100% {
+    opacity: 0.55;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+.typing-indicator-pulse {
+  animation: typing-indicator-pulse 1.4s ease-in-out infinite;
+}
+
+.typing-indicator-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.9);
+  animation: typing-indicator-dot 1.2s ease-in-out infinite;
+}
+
+.typing-indicator-dot:nth-child(2) {
+  animation-delay: 140ms;
+}
+
+.typing-indicator-dot:nth-child(3) {
+  animation-delay: 280ms;
+}
+
+.typing-indicator-label {
+  color: rgba(255, 255, 255, 0.48);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  animation: typing-indicator-shimmer 1.8s ease-in-out infinite;
+}
+
+.typing-indicator--thought .typing-indicator-label {
+  color: #888;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+
+.typing-indicator--thought .typing-indicator-dot {
+  width: 4px;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.75);
+}
+
+.typing-indicator--thought .typing-indicator-brain {
+  animation: typing-indicator-pulse 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .typing-indicator-pulse,
+  .typing-indicator-dot,
+  .typing-indicator-label {
+    animation: none;
+  }
+
+  .typing-indicator-dot {
+    opacity: 0.8;
+  }
+}
+
 /* Dialog animations removed — no-op placeholder kept for compatibility */
 .nova-slide-in-left { /* intentionally empty */ }
