@@ -1368,7 +1368,7 @@ export function TypingIndicator({
       : "Thinking";
 
   return (
-    <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in slide-in-from-bottom-1 duration-300">
+    <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">
       <div
         className="typing-indicator flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.045] px-2.5 py-1.5 shadow-[0_4px_18px_rgba(0,0,0,0.16)] sm:gap-2 sm:px-3 sm:py-2"
         role="status"

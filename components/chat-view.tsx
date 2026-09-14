@@ -120,6 +120,14 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
   );
 }
 
+function isFileProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ type: string }> }) {
+  return (
+    message.role === "assistant" &&
+    message.parts.length > 0 &&
+    message.parts.every((part) => part.type === "data-file")
+  );
+}
+
 function getCurrentResponseProgressStatus(
   messages: UIMessage[],
   partType: "data-search" | "data-thought" | "data-file"
@@ -793,6 +801,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     for (let i = 0; i < messages.length; i++) {
       const message = messages[i];
       if (message.role === "system") continue;
+      if (isFileProgressOnlyAssistantMessage(message)) continue;
       const nextMessage = messages[i + 1];
       if (isProgressOnlyAssistantMessage(message) && nextMessage?.role === "assistant") {
         continue;
