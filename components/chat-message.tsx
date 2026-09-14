@@ -26,7 +26,6 @@ import {
   RotateCcw,
   Pencil,
   FileText,
-  Search,
   Check,
   Brain,
   X,
@@ -729,6 +728,8 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
 }
 
 function SearchBlock({ data }: { data: any }) {
+  return null;
+  //
   const status = data?.status;
   const results = data?.results ?? [];
   const isGenerating = status === "generating_query";
@@ -796,6 +797,7 @@ function SearchBlock({ data }: { data: any }) {
     </div>
   );
 }
+  //
 
 
 function isWebSearchToolPart(part: any): boolean {
@@ -812,6 +814,8 @@ function isWebSearchToolPart(part: any): boolean {
 
 
 function ToolSearchBlock({ part }: { part: any }) {
+  return null;
+  //
   const state = part?.state;
   const input = part?.input ?? {};
   const query = typeof input?.query === "string" ? input.query : "";
@@ -883,6 +887,7 @@ function ToolSearchBlock({ part }: { part: any }) {
     </div>
   );
 }
+  //
 
 
 function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boolean }) {
@@ -1357,12 +1362,16 @@ export { ChatMessage };
 export function TypingIndicator({
   isResponding = false,
   isAnalyzingDocuments = false,
+  isSearchingWeb = false,
 }: {
   isResponding?: boolean;
   isAnalyzingDocuments?: boolean;
+  isSearchingWeb?: boolean;
 }) {
   const label = isAnalyzingDocuments
     ? "Analyzing Documents"
+    : isSearchingWeb
+      ? "Searching web"
     : isResponding
       ? "Responding"
       : "Thinking";

@@ -830,7 +830,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const showTypingIndicator =
     status !== "ready" &&
     status !== "error" &&
-    !searchActive &&
     !deepThinkActive &&
     !deepThinkPending;
 
@@ -1714,6 +1713,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               {showTypingIndicator && (
                 <TypingIndicator
                   isAnalyzingDocuments={filesActive}
+                  isSearchingWeb={searchActive}
                   isResponding={isReceivingTokens}
                 />
               )}
