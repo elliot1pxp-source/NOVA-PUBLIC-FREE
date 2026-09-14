@@ -813,15 +813,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     requestFeatures.deepThink &&
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-thought"));
   const filesActive =
-    attachments.length > 0 &&
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-file"));
   const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
   const showTypingIndicator =
     status !== "ready" &&
     status !== "error" &&
     !searchActive &&
-    !deepThinkActive &&
-    !filesActive;
+    !deepThinkActive;
 
   const lastAssistantStopped =
     lastVisibleMessage?.role === "assistant" &&
@@ -1702,7 +1700,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
               {showTypingIndicator && (
                 <TypingIndicator
-                  isThinkingMode={requestFeatures.deepThink && deepThinkActive}
+                  isAnalyzingDocuments={filesActive}
                   isResponding={isReceivingTokens}
                 />
               )}
