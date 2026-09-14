@@ -120,14 +120,6 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
   );
 }
 
-function isFileProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ type: string }> }) {
-  return (
-    message.role === "assistant" &&
-    message.parts.length > 0 &&
-    message.parts.every((part) => part.type === "data-file")
-  );
-}
-
 function getCurrentResponseProgressStatus(
   messages: UIMessage[],
   partType: "data-search" | "data-thought" | "data-file"
@@ -801,7 +793,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     for (let i = 0; i < messages.length; i++) {
       const message = messages[i];
       if (message.role === "system") continue;
-      if (isFileProgressOnlyAssistantMessage(message)) continue;
+      if (isProgressOnlyAssistantMessage(message)) continue;
       const nextMessage = messages[i + 1];
       if (isProgressOnlyAssistantMessage(message) && nextMessage?.role === "assistant") {
         continue;
@@ -829,9 +821,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
   const showTypingIndicator =
     status !== "ready" &&
-    status !== "error" &&
-    !deepThinkActive &&
-    !deepThinkPending;
+    status !== "error";
 
   const lastAssistantStopped =
     lastVisibleMessage?.role === "assistant" &&
@@ -1712,6 +1702,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
               {showTypingIndicator && (
                 <TypingIndicator
+                  isDeepThinking={deepThinkPending || deepThinkActive}
                   isAnalyzingDocuments={filesActive}
                   isSearchingWeb={searchActive}
                   isResponding={isReceivingTokens}

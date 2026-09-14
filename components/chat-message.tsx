@@ -1150,7 +1150,6 @@ function ChatMessageInner({
 
   const fileParts = renderedMessage.parts.filter((p) => p.type === "file");
   const scanParts = renderedMessage.parts.filter((p) => p.type === "data-file");
-  const thoughtParts = renderedMessage.parts.filter((p) => p.type === "data-thought").slice(-1);
   const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search");
   const toolParts = renderedMessage.parts.filter(isWebSearchToolPart);
 
@@ -1256,10 +1255,6 @@ function ChatMessageInner({
                 ))}
           </div>
         )}
-        {!isUser && thoughtParts.map((p, i) => (
-          <ThoughtBlock key={`t-${i}`} data={(p as any).data} showContext={showThinkingContext} />
-        ))}
-
         {isUser && isEditing ? (
           <div className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 text-white w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
             <textarea
@@ -1438,15 +1433,19 @@ export function TypingIndicator({
   isResponding = false,
   isAnalyzingDocuments = false,
   isSearchingWeb = false,
+  isDeepThinking = false,
 }: {
   isResponding?: boolean;
   isAnalyzingDocuments?: boolean;
   isSearchingWeb?: boolean;
+  isDeepThinking?: boolean;
 }) {
-  const label = isAnalyzingDocuments
-    ? "Analyzing Documents"
-    : isSearchingWeb
-      ? "Searching web"
+  const label = isSearchingWeb
+    ? "Searching web"
+    : isDeepThinking
+      ? "Deep Thinking"
+      : isAnalyzingDocuments
+        ? "Analyzing Documents"
     : isResponding
       ? "Responding"
       : "Thinking";
