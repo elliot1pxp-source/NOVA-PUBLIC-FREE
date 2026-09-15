@@ -50,6 +50,7 @@ const NO_REASONING = "none" as const;
 const FILE_ANALYSIS_INPUT_LIMIT = 80_000;
 const FILE_ANALYSIS_OUTPUT_LIMIT = 20_000;
 const FILE_CONTEXT_LIMIT = 60_000;
+const MAX_MODEL_INPUT_CHARS = 720_000;
 
 const FILTER_PHRASES = [
   "This response is AI-generated, for reference only.",
@@ -82,6 +83,14 @@ function lastUserMessageId(messages: UIMessage[]): string | undefined {
     if (m.role === "user") return m.id;
   }
   return undefined;
+}
+
+function compactModelMessages<T>(messages: T[], maxChars: number): T[] {
+  const compacted = [...messages];
+  while (compacted.length > 1 && JSON.stringify(compacted).length > maxChars) {
+    compacted.shift();
+  }
+  return compacted;
 }
 
 function isChatStart(messages: UIMessage[]): boolean {
@@ -907,6 +916,17 @@ export async function POST(req: Request) {
             responseModelMessages = lastUserMsg
               ? await convertToModelMessages([lastUserMsg])
               : await convertToModelMessages([]);
+          }
+
+          const originalModelMessageCount = responseModelMessages.length;
+          responseModelMessages = compactModelMessages(
+            responseModelMessages,
+            MAX_MODEL_INPUT_CHARS,
+          );
+          if (responseModelMessages.length !== originalModelMessageCount) {
+            console.warn(
+              `[chat] compacted model history from ${originalModelMessageCount} to ${responseModelMessages.length} messages to stay within context budget`
+            );
           }
 
           const reasoningValue = resolvedReasoning as "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
