@@ -342,6 +342,7 @@ export default function AdminPage() {
     FALLBACK_ENDPOINT: "",
   });
   const [loading, setLoading] = useState(false);
+  const savedSettingsRef = useRef<GlobalSettings | null>(null);
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [refreshingCodes, setRefreshingCodes] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
@@ -670,6 +671,7 @@ export default function AdminPage() {
           maintenanceMessage: settingsData.settings.maintenanceMessage ?? "",
         };
         setSettings(loadedSettings);
+        savedSettingsRef.current = loadedSettings;
         setFreeLimitText(String(loadedSettings.freeTierMessageLimit ?? 20));
         setFileInitialPrompt(settingsData.fileInitialPrompt ?? "");
         setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(loadedSettings, settingsData.env ?? {
@@ -814,8 +816,22 @@ export default function AdminPage() {
     patch: Partial<GlobalSettings> & Record<string, unknown>,
     opts?: { label?: string; successText?: string }
   ): Promise<boolean> => {
-    const candidate = { ...settings, ...patch };
-    const validationError = validateSettingsFor(candidate, patch as Record<string, unknown>);
+    const savedSettings = savedSettingsRef.current ?? settings;
+    const changedPatch = Object.fromEntries(
+      Object.entries(patch).filter(([key, value]) =>
+        JSON.stringify((savedSettings as Record<string, unknown>)[key] ?? null) !==
+        JSON.stringify(value ?? null)
+      )
+    ) as Partial<GlobalSettings> & Record<string, unknown>;
+
+    if (Object.keys(changedPatch).length === 0) {
+      setMessage({ type: "success", text: "No changes to apply." });
+      setTimeout(() => setMessage(null), 2000);
+      return true;
+    }
+
+    const candidate = { ...settings, ...changedPatch };
+    const validationError = validateSettingsFor(candidate, changedPatch as Record<string, unknown>);
     if (validationError) {
       setMessage({ type: "error", text: validationError });
       setTimeout(() => setMessage(null), 3000);
@@ -832,7 +848,7 @@ export default function AdminPage() {
           ...adminHeaders(),
         },
         body: JSON.stringify({
-          ...patch,
+          ...changedPatch,
           label: changeReason.trim() || opts?.label || "Updated global settings",
         }),
       });
@@ -843,14 +859,15 @@ export default function AdminPage() {
         setChangeReason("");
         
         
-        setSettings((s) => ({ ...s, ...patch }));
+        setSettings((s) => ({ ...s, ...changedPatch }));
+        savedSettingsRef.current = { ...savedSettings, ...changedPatch };
         
         
-        if ("maintenanceMode" in patch || "maintenanceMessage" in patch) {
+        if ("maintenanceMode" in changedPatch || "maintenanceMessage" in changedPatch) {
           
           
-          if (Boolean(patch.maintenanceMode)) {
-            writeLocalMaintenance({ mode: true, message: String(patch.maintenanceMessage ?? "") });
+          if (Boolean(changedPatch.maintenanceMode ?? settings.maintenanceMode)) {
+            writeLocalMaintenance({ mode: true, message: String(changedPatch.maintenanceMessage ?? settings.maintenanceMessage ?? "") });
           } else {
             clearLocalMaintenance();
           }
