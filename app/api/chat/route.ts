@@ -7,7 +7,11 @@ import {
   toUIMessageStream,
   UIMessage,
 } from "ai";
-import { searchWithPageContent } from "@/app/api/search/route";
+import {
+  scrapeSearchResults,
+  searchSearXNG,
+  type SearchResult,
+} from "@/app/api/search/route";
 import {
   getSupportedAttachmentMimeType,
   isImageMimeType,
@@ -96,7 +100,8 @@ function isChatStart(messages: UIMessage[]): boolean {
 type GlobalSettings = {
   MAIN_BASED_URL_KEY?: string;
   FALLBACK_API_KEY?: string;
-  SERPER_API_KEY?: string;
+  SEARXNG_URL?: string;
+  SEARXNG_API_KEY?: string;
   MAIN_BASED_URL?: string;
   FALLBACK_BASED_URL?: string;
   useFallbackAsPrimary?: boolean;
@@ -233,7 +238,8 @@ export async function POST(req: Request) {
     
     let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
     let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
-    let serperApiKey = getServerEnvValue("SERPER_API_KEY");
+    let searxngUrl = getServerEnvValue("SEARXNG_URL");
+    let searxngApiKey = getServerEnvValue("SEARXNG_API_KEY");
     let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
     let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
     let useFallbackAsPrimary = false;
@@ -250,7 +256,8 @@ export async function POST(req: Request) {
       globalSettings.thinkEffortDefaults ?? DEFAULT_THINKING_EFFORT;
     if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
     if (globalSettings.FALLBACK_API_KEY) fallbackApiKey = globalSettings.FALLBACK_API_KEY;
-    if (globalSettings.SERPER_API_KEY) serperApiKey = globalSettings.SERPER_API_KEY;
+    if (globalSettings.SEARXNG_URL) searxngUrl = globalSettings.SEARXNG_URL;
+    if (globalSettings.SEARXNG_API_KEY) searxngApiKey = globalSettings.SEARXNG_API_KEY;
     if (globalSettings.MAIN_BASED_URL) primaryBaseURL = globalSettings.MAIN_BASED_URL;
     if (globalSettings.FALLBACK_BASED_URL) fallbackBaseURL = globalSettings.FALLBACK_BASED_URL;
     useFallbackAsPrimary = Boolean(globalSettings.useFallbackAsPrimary);
@@ -327,7 +334,6 @@ export async function POST(req: Request) {
     if (paidCode?.expiresAt && new Date(paidCode.expiresAt) > new Date()) {
       if (paidCode.tokens.MAIN_BASED_URL_KEY) apiKey = paidCode.tokens.MAIN_BASED_URL_KEY;
       if (paidCode.tokens.FALLBACK_API_KEY) fallbackApiKey = paidCode.tokens.FALLBACK_API_KEY;
-      if (paidCode.tokens.SERPER_API_KEY) serperApiKey = paidCode.tokens.SERPER_API_KEY;
       if (paidCode.tokens.MAIN_BASED_URL) primaryBaseURL = paidCode.tokens.MAIN_BASED_URL;
       if (paidCode.tokens.FALLBACK_BASED_URL) fallbackBaseURL = paidCode.tokens.FALLBACK_BASED_URL;
     }
@@ -675,20 +681,20 @@ export async function POST(req: Request) {
           count: 0,
         };
         const MAX_WEB_SEARCHES_PER_TURN = 4;
+        const MAX_WEB_TOOL_STEPS = 12;
 
-        const webSearchTool =
+        const webSearchTools =
           webSearch && !hasFiles
             ? {
                 webSearch: tool({
                   description:
-                    `${baseSystemPrompt} Search the live web for up-to-date, factual, or outside-knowledge information (current events, prices, stats, recent facts). Call this tool before answering whenever the user asks for information that may have changed or is not in your training data. Provide a concise, specific keyword query. Only search ONCE per distinct topic — do not repeat a search you have already performed this turn.`,
+                    `${baseSystemPrompt} Search the live web for up-to-date, factual, or outside-knowledge information. This returns up to 20 search-result summaries numbered 1–20, without page text. After seeing them, call scrapeWeb with the query and only the result numbers needed to answer.`,
                   inputSchema: jsonSchema<{ query: string }>({
                     type: "object",
                     properties: {
                       query: {
                         type: "string",
-                        description:
-                          "The web search query. 5–10 keywords, not a full sentence. Must be a NEW topic you have not already searched this turn.",
+                        description: "A specific 5–10 keyword web search query.",
                       },
                     },
                     required: ["query"],
@@ -698,36 +704,18 @@ export async function POST(req: Request) {
                     const query = input.query;
                     const normalized = query?.trim().toLowerCase() ?? "";
 
-                    
-                    
                     if (
                       normalized &&
                       (webSearchMemory.queries.includes(normalized) ||
                         webSearchMemory.cache.has(normalized))
                     ) {
-                      writer.write({
-                        type: "data-search",
-                        id: "search",
-                        data: {
-                          status: "done",
-                          query,
-                          results: webSearchMemory.cache.get(normalized) ?? [],
-                          cached: true,
-                        },
-                      });
                       return {
                         results: webSearchMemory.cache.get(normalized) ?? [],
-                        note: "This query was already searched earlier in this conversation turn. Use the results already provided and do not search again.",
+                        note: "Use scrapeWeb with the 1-based result numbers you need.",
                       };
                     }
 
-                    
                     if (webSearchMemory.count >= MAX_WEB_SEARCHES_PER_TURN) {
-                      writer.write({
-                        type: "data-search",
-                        id: "search",
-                        data: { status: "done", query, results: [], capped: true },
-                      });
                       return {
                         results: [],
                         note: `Search limit of ${MAX_WEB_SEARCHES_PER_TURN} reached for this turn. Answer using the results already gathered.`,
@@ -741,16 +729,13 @@ export async function POST(req: Request) {
                     });
                     try {
                       const results = query
-                        ? await searchWithPageContent(query, serperApiKey)
+                        ? (await searchSearXNG(query, searxngUrl, searxngApiKey, 20)).map(
+                            (result, index) => ({ ...result, searchIndex: index + 1 })
+                          )
                         : [];
                       webSearchMemory.queries.push(normalized);
                       webSearchMemory.cache.set(normalized, results);
                       webSearchMemory.count += 1;
-                      writer.write({
-                        type: "data-search",
-                        id: "search",
-                        data: { status: "done", query, results },
-                      });
                       return { results };
                     } catch (error) {
                       console.error("[chat] web search tool failed", error);
@@ -762,6 +747,68 @@ export async function POST(req: Request) {
                         data: { status: "error", query, error: errorMessage },
                       });
                       return { results: [], error: errorMessage };
+                    }
+                  },
+                }),
+                scrapeWeb: tool({
+                  description:
+                    "Scrape only the selected search-result pages. Call this after webSearch, using the same query and the 1-based result numbers that are relevant. Select as few as needed, up to 5.",
+                  inputSchema: jsonSchema<{ query: string; resultIndexes: number[] }>({
+                    type: "object",
+                    properties: {
+                      query: { type: "string", description: "The exact query used with webSearch." },
+                      resultIndexes: {
+                        type: "array",
+                        minItems: 1,
+                        maxItems: 5,
+                        items: { type: "integer", minimum: 1, maximum: 20 },
+                        description: "1-based result numbers to scrape, selecting only relevant sources.",
+                      },
+                    },
+                    required: ["query", "resultIndexes"],
+                    additionalProperties: false,
+                  }),
+                  execute: async (input: { query: string; resultIndexes: number[] }) => {
+                    const normalized = input.query?.trim().toLowerCase() ?? "";
+                    const discovered = webSearchMemory.cache.get(normalized) ?? [];
+                    const indexes = [...new Set(input.resultIndexes ?? [])]
+                      .filter((index) => Number.isInteger(index) && index >= 1 && index <= discovered.length)
+                      .slice(0, 5);
+                    const selected = indexes.map((index) => discovered[index - 1]).filter(Boolean) as SearchResult[];
+                    writer.write({
+                      type: "data-search",
+                      id: "search",
+                      data: { status: "scraping", query: input.query },
+                    });
+                    try {
+                      const results = await scrapeSearchResults(selected);
+                      const numberedResults = results.map((result, index) => ({
+                        ...result,
+                        searchIndex: indexes[index],
+                      }));
+                      writer.write({
+                        type: "data-search",
+                        id: "search",
+                        data: {
+                          status: "done",
+                          query: input.query,
+                          results: numberedResults,
+                          scraped: true,
+                        },
+                      });
+                      return { results: numberedResults };
+                    } catch (error) {
+                      console.error("[chat] selected web scraping failed", error);
+                      writer.write({
+                        type: "data-search",
+                        id: "search",
+                        data: {
+                          status: "error",
+                          query: input.query,
+                          error: error instanceof Error ? error.message : "Web scraping failed",
+                        },
+                      });
+                      return { results: [], error: "Web scraping failed" };
                     }
                   },
                 }),
@@ -777,9 +824,9 @@ export async function POST(req: Request) {
         if (shouldApplyInitialPrompt) {
           finalSystemPrompt += `\n\n${INITIAL_CHAT_PROMPT}`;
         }
-        if (webSearchTool) {
+        if (webSearchTools) {
           finalSystemPrompt +=
-            `\n\nFor web search: \n\nWeb search is available via the webSearch tool. When you use it, synthesise the returned results into a direct answer and cite sources inline like [1]. Do not mention the tool call itself to the user.`;
+            `\n\nFor web search: first call webSearch to get up to 20 numbered summaries. Then call scrapeWeb with only the relevant 1-based result numbers. Use only the scraped results in your answer and cite them inline like [1]. Do not mention the tools to the user.`;
         }
         if (fileContext) {
           finalSystemPrompt += `\n\n---FILE CONTEXT---\n\nBelow are focused summaries of the files the user attached. Each file was read and analysed individually to extract only the information relevant to the user's question:\n\n${fileContext}\n\n---END---`;
@@ -875,12 +922,12 @@ export async function POST(req: Request) {
             
             
             
-            tools: webSearchTool,
-            stopWhen: webSearchTool
+            tools: webSearchTools,
+            stopWhen: webSearchTools
               ? [
                   ({ steps }: { steps: Array<{ toolCalls?: Array<{ toolName: string }> }> }) =>
                     (steps[steps.length - 1]?.toolCalls?.length ?? 0) === 0,
-                  ({ steps }: { steps: Array<unknown> }) => steps.length >= 2,
+                  ({ steps }: { steps: Array<unknown> }) => steps.length >= MAX_WEB_TOOL_STEPS,
                 ]
               : undefined,
             maxRetries: MODEL_MAX_RETRIES,

@@ -62,7 +62,6 @@ type PaidCode = {
   tokens: {
     MAIN_BASED_URL_KEY?: string;
     FALLBACK_API_KEY?: string;
-    SERPER_API_KEY: string;
     MAIN_BASED_URL?: string;
     FALLBACK_BASED_URL?: string;
   };
@@ -74,7 +73,8 @@ type PaidCode = {
 type GlobalSettings = {
   MAIN_BASED_URL_KEY?: string;
   FALLBACK_API_KEY?: string;
-  SERPER_API_KEY?: string;
+  SEARXNG_URL?: string;
+  SEARXNG_API_KEY?: string;
   MAIN_BASED_URL?: string;
   FALLBACK_BASED_URL?: string;
   useFallbackAsPrimary?: boolean;
@@ -306,7 +306,8 @@ export default function AdminPage() {
     ADMIN_KEY: "",
     MAIN_BASED_URL_KEY: "",
     FALLBACK_API_KEY: "",
-    SERPER_API_KEY: "",
+    SEARXNG_URL: "",
+    SEARXNG_API_KEY: "",
     MAIN_BASED_URL: "",
     FALLBACK_BASED_URL: "",
   });
@@ -333,7 +334,8 @@ export default function AdminPage() {
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentEnvironmentInputs, setCurrentEnvironmentInputs] = useState({
     ADMIN_KEY: "",
-    SERPER_API_KEY: "",
+    SEARXNG_URL: "",
+    SEARXNG_API_KEY: "",
     PRIMARY_KEY: "",
     FALLBACK_KEY: "",
     PRIMARY_ENDPOINT: "",
@@ -554,13 +556,12 @@ export default function AdminPage() {
   const [newMaxRedemptions, setNewMaxRedemptions] = useState("1");
   const [newBlockrunApiKey, setNewBlockrunApiKey] = useState("");
   const [newFallbackApiKey, setNewFallbackApiKey] = useState("");
-  const [newSerper, setNewSerper] = useState("");
   const [newBaseUrl, setNewBaseUrl] = useState("");
   const [newFallbackBaseUrl, setNewFallbackBaseUrl] = useState("");
 
   
   const [editingCode, setEditingCode] = useState<string | null>(null);
-  const [editTokens, setEditTokens] = useState<{ MAIN_BASED_URL_KEY?: string; FALLBACK_API_KEY?: string; SERPER_API_KEY: string; MAIN_BASED_URL?: string; FALLBACK_BASED_URL?: string } | null>(null);
+  const [editTokens, setEditTokens] = useState<{ MAIN_BASED_URL_KEY?: string; FALLBACK_API_KEY?: string; MAIN_BASED_URL?: string; FALLBACK_BASED_URL?: string } | null>(null);
   const [editExpiry, setEditExpiry] = useState("");
   const [editDurationHours, setEditDurationHours] = useState("");
   const [editMaxRedemptions, setEditMaxRedemptions] = useState("");
@@ -602,7 +603,8 @@ export default function AdminPage() {
 
   const buildCurrentEnvironmentInputs = (settings: GlobalSettings, env: typeof envValues) => ({
     ADMIN_KEY: env.ADMIN_KEY ?? "",
-    SERPER_API_KEY: settings.SERPER_API_KEY || env.SERPER_API_KEY || "",
+    SEARXNG_URL: settings.SEARXNG_URL || env.SEARXNG_URL || "",
+    SEARXNG_API_KEY: settings.SEARXNG_API_KEY || env.SEARXNG_API_KEY || "",
     PRIMARY_KEY: settings.useFallbackAsPrimary
       ? settings.FALLBACK_API_KEY || env.FALLBACK_API_KEY || ""
       : settings.MAIN_BASED_URL_KEY || env.MAIN_BASED_URL_KEY || "",
@@ -674,7 +676,8 @@ export default function AdminPage() {
           ADMIN_KEY: "",
           MAIN_BASED_URL_KEY: "",
           FALLBACK_API_KEY: "",
-          SERPER_API_KEY: "",
+          SEARXNG_URL: "",
+          SEARXNG_API_KEY: "",
           MAIN_BASED_URL: "",
           FALLBACK_BASED_URL: "",
         }));
@@ -758,7 +761,7 @@ export default function AdminPage() {
   const ENDPOINT_PATCH_KEYS = [
     "MAIN_BASED_URL_KEY",
     "FALLBACK_API_KEY",
-    "SERPER_API_KEY",
+    "SEARXNG_URL",
     "MAIN_BASED_URL",
     "FALLBACK_BASED_URL",
     "useFallbackAsPrimary",
@@ -868,7 +871,6 @@ export default function AdminPage() {
   const handleSetCurrentCodeTokens = () => {
     setNewBlockrunApiKey(currentSettingsValues.MAIN_BASED_URL_KEY);
     setNewFallbackApiKey(currentSettingsValues.FALLBACK_API_KEY);
-    setNewSerper(currentSettingsValues.SERPER_API_KEY);
     setNewBaseUrl(currentSettingsValues.MAIN_BASED_URL);
     setNewFallbackBaseUrl(currentSettingsValues.FALLBACK_BASED_URL);
   };
@@ -893,7 +895,6 @@ export default function AdminPage() {
     setEditTokens({
       MAIN_BASED_URL_KEY: currentSettingsValues.MAIN_BASED_URL_KEY || editTokens.MAIN_BASED_URL_KEY,
       FALLBACK_API_KEY: currentSettingsValues.FALLBACK_API_KEY || editTokens.FALLBACK_API_KEY,
-      SERPER_API_KEY: currentSettingsValues.SERPER_API_KEY || editTokens.SERPER_API_KEY || "",
       MAIN_BASED_URL: currentSettingsValues.MAIN_BASED_URL || editTokens.MAIN_BASED_URL,
       FALLBACK_BASED_URL: currentSettingsValues.FALLBACK_BASED_URL || editTokens.FALLBACK_BASED_URL,
     });
@@ -951,11 +952,19 @@ export default function AdminPage() {
     });
   };
 
-  const handleSerperApiKeyChange = (value: string) => {
-    setSettings((current) => ({ ...current, SERPER_API_KEY: value }));
+  const handleSearxngUrlChange = (value: string) => {
+    setSettings((current) => ({ ...current, SEARXNG_URL: value }));
     setCurrentEnvironmentInputs((currentInputs) => ({
       ...currentInputs,
-      SERPER_API_KEY: value,
+      SEARXNG_URL: value,
+    }));
+  };
+
+  const handleSearxngApiKeyChange = (value: string) => {
+    setSettings((current) => ({ ...current, SEARXNG_API_KEY: value }));
+    setCurrentEnvironmentInputs((currentInputs) => ({
+      ...currentInputs,
+      SEARXNG_API_KEY: value,
     }));
   };
 
@@ -1030,7 +1039,6 @@ export default function AdminPage() {
         body: JSON.stringify({
           MAIN_BASED_URL_KEY: "",
           FALLBACK_API_KEY: "",
-          SERPER_API_KEY: "",
           MAIN_BASED_URL: "",
           FALLBACK_BASED_URL: "",
           useFallbackAsPrimary: false,
@@ -1060,7 +1068,6 @@ export default function AdminPage() {
           ...s,
           MAIN_BASED_URL_KEY: "",
           FALLBACK_API_KEY: "",
-          SERPER_API_KEY: "",
           MAIN_BASED_URL: "",
           FALLBACK_BASED_URL: "",
           useFallbackAsPrimary: false,
@@ -1150,7 +1157,8 @@ export default function AdminPage() {
 
   const currentSettingsValues = {
     ADMIN_KEY: envValues.ADMIN_KEY,
-    SERPER_API_KEY: settings.SERPER_API_KEY || envValues.SERPER_API_KEY || "",
+    SEARXNG_URL: settings.SEARXNG_URL || envValues.SEARXNG_URL || "",
+    SEARXNG_API_KEY: settings.SEARXNG_API_KEY || envValues.SEARXNG_API_KEY || "",
     MAIN_BASED_URL_KEY: settings.useFallbackAsPrimary
       ? settings.FALLBACK_API_KEY || envValues.FALLBACK_API_KEY || ""
       : settings.MAIN_BASED_URL_KEY || envValues.MAIN_BASED_URL_KEY || "",
@@ -1263,7 +1271,6 @@ export default function AdminPage() {
           tokens: {
             MAIN_BASED_URL_KEY: newBlockrunApiKey,
             FALLBACK_API_KEY: newFallbackApiKey,
-            SERPER_API_KEY: newSerper,
             MAIN_BASED_URL: newBaseUrl,
             FALLBACK_BASED_URL: newFallbackBaseUrl,
           },
@@ -1279,7 +1286,6 @@ export default function AdminPage() {
         setNewMaxRedemptions("1");
         setNewBlockrunApiKey("");
         setNewFallbackApiKey("");
-        setNewSerper("");
         setNewBaseUrl("");
         setNewFallbackBaseUrl("");
       } else {
@@ -2030,13 +2036,23 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SERPER_API_KEY</label>
+                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_URL</label>
+                    <input
+                      type="url"
+                      value={currentEnvironmentInputs.SEARXNG_URL}
+                      onChange={(e) => handleSearxngUrlChange(e.target.value)}
+                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      placeholder="https://priv.au/search"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_API_KEY</label>
                     <input
                       type="text"
-                      value={currentEnvironmentInputs.SERPER_API_KEY}
-                      onChange={(e) => handleSerperApiKeyChange(e.target.value)}
+                      value={currentEnvironmentInputs.SEARXNG_API_KEY}
+                      onChange={(e) => handleSearxngApiKeyChange(e.target.value)}
                       className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
-                      placeholder="Global Serper API key"
+                      placeholder="SearXNG API key"
                     />
                   </div>
                   <div>
@@ -2088,7 +2104,8 @@ export default function AdminPage() {
                         {
                           MAIN_BASED_URL_KEY: settings.MAIN_BASED_URL_KEY ?? "",
                           FALLBACK_API_KEY: settings.FALLBACK_API_KEY ?? "",
-                          SERPER_API_KEY: settings.SERPER_API_KEY ?? "",
+                          SEARXNG_URL: settings.SEARXNG_URL ?? "",
+                          SEARXNG_API_KEY: settings.SEARXNG_API_KEY ?? "",
                           MAIN_BASED_URL: settings.MAIN_BASED_URL ?? "",
                           FALLBACK_BASED_URL: settings.FALLBACK_BASED_URL ?? "",
                           useFallbackAsPrimary: Boolean(settings.useFallbackAsPrimary),
@@ -2806,16 +2823,6 @@ export default function AdminPage() {
                 Use current global key values
               </button>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">SERPER_API_KEY (for this code)</label>
-                <input
-                  type="text"
-                  value={newSerper}
-                  onChange={(e) => setNewSerper(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
-                  placeholder="Enter Serper API key for this code..."
-                />
-              </div>
-              <div>
                 <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">MAIN_BASED_URL (for this code)</label>
                 <input
                   type="text"
@@ -2978,15 +2985,6 @@ export default function AdminPage() {
                             type="text"
                             value={editTokens?.FALLBACK_API_KEY || ""}
                             onChange={(e) => setEditTokens({ ...editTokens!, FALLBACK_API_KEY: e.target.value })}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
-                          />
-                        </div>
-                        <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">SERPER_API_KEY</label>
-                          <input
-                            type="text"
-                            value={editTokens?.SERPER_API_KEY || ""}
-                            onChange={(e) => setEditTokens({ ...editTokens!, SERPER_API_KEY: e.target.value })}
                             className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
                           />
                         </div>

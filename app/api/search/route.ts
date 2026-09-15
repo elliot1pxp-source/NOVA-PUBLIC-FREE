@@ -83,14 +83,12 @@ function isPublicHttpUrl(url: string): boolean {
   return true;
 }
 
-const MAX_RESULTS = 4;
+const MAX_RESULTS = 20;
 const MAX_PAGE_TEXT_LENGTH = 100_000;
 
-
-
-
-
 const MAX_RESULT_CONTENT_LENGTH = 4_000;
+const SEARXNG_MAX_RETRIES = 2;
+export const DEFAULT_SEARXNG_URL = "https://searxng-production-e405.up.railway.app/search";
 
 
 function stripHtml(input: string): string {
@@ -102,8 +100,30 @@ function stripHtml(input: string): string {
     .replace(/&#39;/g, "'")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&#(\d+);/g, (_match, code) => String.fromCharCode(Number(code)))
+    .replace(/&#x([\da-f]+);/gi, (_match, code) => String.fromCharCode(parseInt(code, 16)))
     .replace(/\s+/g, " ")
     .trim();
+}
+
+function parseSearXNGHtml(html: string, limit = MAX_RESULTS): SearchResult[] {
+  const results: SearchResult[] = [];
+  const articlePattern = /<article\b[^>]*class=["'][^"']*\bresult\b[^"']*["'][\s\S]*?<\/article>/gi;
+
+  for (const match of html.matchAll(articlePattern)) {
+    const article = match[0];
+    const linkMatch = article.match(/<h3[\s\S]*?<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+    if (!linkMatch) continue;
+
+    const url = linkMatch[1].replace(/&amp;/g, "&");
+    const title = stripHtml(linkMatch[2]);
+    const snippetMatch = article.match(/<p\b[^>]*class=["'][^"']*\bcontent\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+    const snippet = snippetMatch ? stripHtml(snippetMatch[1]) : "";
+    results.push({ title: title || "Untitled", snippet, url });
+    if (results.length >= limit) break;
+  }
+
+  return results;
 }
 
 function pageHtmlToText(html: string): string {
@@ -145,103 +165,77 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
 }
 
 
-async function scrapeSerperPage(url: string, apiKey: string): Promise<string | undefined> {
+export async function searchSearXNG(
+  query: string,
+  baseUrl = DEFAULT_SEARXNG_URL,
+  apiKey?: string,
+  limit = MAX_RESULTS,
+): Promise<SearchResult[]> {
   try {
-    const response = await fetch("https://scrape.serper.dev", {
-      ...SERVER_FETCH_INIT,
-      method: "POST",
-      headers: {
-        "X-API-KEY": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        url,
-        includeMarkdown: false, 
-      }),
-      signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
-    });
+    const searchUrl = new URL(baseUrl);
+    searchUrl.searchParams.set("q", query);
+    searchUrl.searchParams.set("format", "json");
 
-    if (!response.ok) {
-      console.error(`Serper Scrape API returned ${response.status} for ${url}`);
-      return undefined;
-    }
+    for (let attempt = 0; attempt <= SEARXNG_MAX_RETRIES; attempt++) {
+      const response = await fetch(searchUrl, {
+        ...SERVER_FETCH_INIT,
+        headers: {
+          Accept: "application/json",
+          "User-Agent": "NOVA/1.0 web-search",
+          ...(apiKey ? { "X-API-Key": apiKey } : {}),
+        },
+        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+      });
 
-    const data = await response.json();
-    
-    const text = data.text || data.markdown;
-    return text ? text.slice(0, MAX_PAGE_TEXT_LENGTH) : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-
-async function scrapeTopResultsWithSerper(results: SearchResult[], apiKey: string): Promise<SearchResult[]> {
-  const topResults = results.slice(0, 3); 
-  const scraped = await Promise.all(
-    topResults.map(async (result) => {
-      if (!result.url) return { ...result, content: undefined };
-      const content = await scrapeSerperPage(result.url, apiKey);
-      return { ...result, content };
-    })
-  );
-  
-  return [...scraped, ...results.slice(3)];
-}
-
-
-async function searchSerper(query: string, customApiKey?: string): Promise<SearchResult[]> {
-  const apiKey = customApiKey || process.env.SERPER_API_KEY;
-  if (!apiKey) {
-    throw new Error("SERPER_API_KEY is not configured");
-  }
-
-  try {
-    const response = await fetch("https://google.serper.dev/search", {
-      ...SERVER_FETCH_INIT,
-      method: "POST",
-      headers: {
-        "X-API-KEY": apiKey,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        q: query,
-        num: MAX_RESULTS,
-      }),
-      signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-    });
-
-    if (!response.ok) {
-      const detail = await response.text();
-      console.error(`Serper API returned ${response.status}: ${detail}`);
-      let message = `Serper API returned ${response.status}`;
-      try {
-        const parsed = JSON.parse(detail) as { message?: string };
-        if (parsed.message) message = parsed.message;
-      } catch {
-        
+      if (response.status === 429 && attempt < SEARXNG_MAX_RETRIES) {
+        const retryAfter = Number(response.headers.get("retry-after"));
+        const delayMs = Number.isFinite(retryAfter)
+          ? Math.min(Math.max(retryAfter * 1000, 250), 4_000)
+          : 750 * (attempt + 1);
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        continue;
       }
-      throw new Error(message);
+
+      if (!response.ok) {
+        const detail = await response.text();
+        if (response.status === 403) {
+          const htmlUrl = new URL(searchUrl);
+          htmlUrl.searchParams.delete("format");
+          const htmlResponse = await fetch(htmlUrl, {
+            ...SERVER_FETCH_INIT,
+            headers: {
+              Accept: "text/html",
+              "User-Agent": "NOVA/1.0 web-search",
+              ...(apiKey ? { "X-API-Key": apiKey } : {}),
+            },
+            signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+          });
+          if (htmlResponse.ok) {
+            return parseSearXNGHtml(await htmlResponse.text(), limit);
+          }
+        }
+        console.error(`SearXNG returned ${response.status}: ${detail}`);
+        throw new Error(`SearXNG returned ${response.status}`);
+      }
+
+      const data = await response.json();
+      const results = Array.isArray(data.results) ? data.results : [];
+      return results.slice(0, limit).map((result: any) => ({
+        title: result.title || "Untitled",
+        snippet: result.content || result.snippet || result.description || "",
+        url: result.url || result.link || undefined,
+      }));
     }
 
-    const data = await response.json();
-    const organicResults = data.organic || data.organic_results || [];
-    return organicResults.slice(0, MAX_RESULTS).map((result: any) => ({
-      title: result.title || "Untitled",
-      snippet: result.snippet || result.description || "",
-      url: result.link || result.url || undefined,
-    }));
+    throw new Error("SearXNG search was rate-limited");
   } catch (error) {
-    console.error("Serper API fetch failed:", error);
-    throw error instanceof Error ? error : new Error("Serper API request failed");
+    console.error("SearXNG fetch failed:", error);
+    throw error instanceof Error ? error : new Error("SearXNG request failed");
   }
 }
 
 
-export async function searchWithPageContent(query: string, serperApiKey?: string): Promise<SearchResult[]> {
-  const apiKey = serperApiKey || process.env.SERPER_API_KEY;
-  const results = await searchSerper(query, serperApiKey);
-
+export async function scrapeSearchResults(results: SearchResult[]): Promise<SearchResult[]> {
   const capContent = (r: SearchResult): SearchResult => ({
     ...r,
     content: r.content && r.content.length > MAX_RESULT_CONTENT_LENGTH
@@ -249,26 +243,6 @@ export async function searchWithPageContent(query: string, serperApiKey?: string
       : r.content,
   });
 
-  if (apiKey && results.some(r => r.url)) {
-    
-    const withSerperScraped = await scrapeTopResultsWithSerper(results, apiKey);
-    
-    const remaining = withSerperScraped.slice(3);
-    const remainingWithContent = await Promise.all(
-      remaining.map((result) =>
-        result.url ? fetchPageContent(result.url) : Promise.resolve(undefined)
-      )
-    );
-    return [
-      ...withSerperScraped.slice(0, 3).map(capContent),
-      ...remaining.map((result, index) => ({
-        ...result,
-        content: remainingWithContent[index] ?? result.content,
-      })).map(capContent),
-    ];
-  }
-
-  
   const content = await Promise.all(
     results.map((result) =>
       result.url ? fetchPageContent(result.url) : Promise.resolve(undefined)
@@ -278,6 +252,21 @@ export async function searchWithPageContent(query: string, serperApiKey?: string
   return results.map((result, index) => ({ ...result, content: content[index] })).map(capContent);
 }
 
+export async function searchWithPageContent(
+  query: string,
+  searxngUrl?: string,
+  searxngApiKey?: string,
+  limit = MAX_RESULTS,
+): Promise<SearchResult[]> {
+  const results = await searchSearXNG(
+    query,
+    searxngUrl || DEFAULT_SEARXNG_URL,
+    searxngApiKey,
+    limit,
+  );
+  return scrapeSearchResults(results);
+}
+
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
   const q = searchParams.get("q");
@@ -285,7 +274,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ results: [] });
   }
   try {
-    const results = await searchSerper(q);
+    const results = await searchWithPageContent(q);
     return NextResponse.json({ results });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Search request failed";

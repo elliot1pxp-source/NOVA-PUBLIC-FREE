@@ -11,11 +11,11 @@ import { createOpenAI } from "@ai-sdk/openai";
 
 
 export const PRIMARY_MODELS: Record<string, string> = {
-  instant: "nvidia/nemotron-3-super-120b-a12b:free",
-  expert: "nvidia/nemotron-3-ultra-550b-a55b:free",
-  websearch: "nvidia/nemotron-3-super-120b-a12b:free",
-  fileAnalysis: "nvidia/nemotron-3-super-120b-a12b:free",
-  coding: "nvidia/nemotron-3-super-120b-a12b:free"
+  instant: "inclusionai/ling-3.0-flash-fin:free",
+  expert: "inclusionai/ling-3.0-flash-fin:free",
+  websearch: "inclusionai/ling-3.0-flash-fin:free",
+  fileAnalysis: "inclusionai/ling-3.0-flash-fin:free",
+  coding: "inclusionai/ling-3.0-flash-fin:free"
 };
 
 export const FALLBACK_MODELS: Record<string, string> = {

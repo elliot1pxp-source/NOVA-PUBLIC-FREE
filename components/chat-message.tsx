@@ -812,7 +812,16 @@ function isWebSearchToolPart(part: any): boolean {
   if (!part || typeof part.type !== "string") return false;
   return (
     part.type === "tool-webSearch" ||
-    (part.type === "dynamic-tool" && part.toolName === "webSearch")
+    part.type === "tool-scrapeWeb" ||
+    (part.type === "dynamic-tool" &&
+      (part.toolName === "webSearch" || part.toolName === "scrapeWeb"))
+  );
+}
+
+function isWebScrapeToolPart(part: any): boolean {
+  return (
+    part?.type === "tool-scrapeWeb" ||
+    (part?.type === "dynamic-tool" && part.toolName === "scrapeWeb")
   );
 }
 
@@ -1156,27 +1165,15 @@ function ChatMessageInner({
   
   
   
-  const activeToolPart = toolParts[toolParts.length - 1] as any;
-  const activeSearchPart = searchParts[searchParts.length - 1] as any;
+  const scrapeToolParts = toolParts.filter(isWebScrapeToolPart);
 
-  const citationResults = useMemo(() => {
-    const results = activeToolPart?.output?.results ?? activeSearchPart?.data?.results ?? [];
-    const map: Record<number, CitationEntry> = {};
-    if (Array.isArray(results)) {
-      results.forEach((r: any, i: number) => {
-        map[i + 1] = { url: r?.url, title: r?.title };
-      });
-    }
-    return map;
-  }, [activeToolPart, activeSearchPart]);
-
-  const webSearchResults = useMemo<WebSearchResult[]>(() => {
+  const scrapedResults = useMemo<WebSearchResult[]>(() => {
     const candidates = [
-      ...toolParts.flatMap((part: any) =>
+      ...scrapeToolParts.flatMap((part: any) =>
         Array.isArray(part?.output?.results) ? part.output.results : []
       ),
       ...searchParts.flatMap((part: any) =>
-        Array.isArray(part?.data?.results) ? part.data.results : []
+        part?.data?.scraped && Array.isArray(part.data.results) ? part.data.results : []
       ),
     ];
     const seen = new Set<string>();
@@ -1186,7 +1183,24 @@ function ChatMessageInner({
       seen.add(key);
       return Boolean(result.url || result.title || result.snippet);
     });
-  }, [searchParts, toolParts]);
+  }, [searchParts, scrapeToolParts]);
+
+  const citationResults = useMemo(() => {
+    const map: Record<number, CitationEntry> = {};
+    scrapedResults.forEach((r: any, i: number) => {
+      const sequentialNumber = i + 1;
+      const originalNumber = Number.isInteger(r?.searchIndex) ? r.searchIndex : sequentialNumber;
+      map[sequentialNumber] = { url: r?.url, title: r?.title };
+      if (originalNumber !== sequentialNumber) {
+        map[originalNumber] = { url: r?.url, title: r?.title };
+      }
+    });
+    return map;
+  }, [scrapedResults]);
+
+  const webSearchResults = useMemo<WebSearchResult[]>(() => {
+    return scrapedResults;
+  }, [scrapedResults]);
 
   const handleCopy = async () => {
     try {
@@ -1353,7 +1367,7 @@ function ChatMessageInner({
               </button>
             )}
 
-            {!isUser && webSearchResults.length > 0 && (
+            {!isUser && !isStreaming && webSearchResults.length > 0 && (
               <SearchResultsPanel results={webSearchResults} />
             )}
 

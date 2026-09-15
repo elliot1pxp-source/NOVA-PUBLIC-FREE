@@ -111,7 +111,9 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
   const hasWebSearchTool = message.parts.some((part) => {
     const candidate = part as { type?: string; toolName?: string };
     return candidate.type === "tool-webSearch" ||
-      (candidate.type === "dynamic-tool" && candidate.toolName === "webSearch");
+      candidate.type === "tool-scrapeWeb" ||
+      (candidate.type === "dynamic-tool" &&
+        (candidate.toolName === "webSearch" || candidate.toolName === "scrapeWeb"));
   });
   const hasActiveText = message.parts.some((part) => {
     const textPart = part as { type?: string; text?: string };
@@ -1680,7 +1682,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             onWheel={handleMessagesWheel}
             onTouchStart={handleMessagesTouchStart}
             onTouchMove={handleMessagesTouchMove}
-            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 scroll-smooth"
+            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth"
           >
             <div className="max-w-3xl mx-auto animate-in fade-in duration-300 space-y-2 sm:space-y-4">
               {dedupedVisibleMessages.map((message, i) => {

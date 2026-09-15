@@ -81,7 +81,7 @@ export function ChatFlowDiagram() {
             <div className="flex flex-col items-center gap-2">
               <Node variant="secondary">tool(webSearch)</Node>
               <Arrow label="/api/search" />
-              <Node variant="secondary">Serper scrape → citations</Node>
+              <Node variant="secondary">SearXNG results → citations</Node>
             </div>
           </div>
         </div>

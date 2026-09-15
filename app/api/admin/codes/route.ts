@@ -69,7 +69,6 @@ export async function POST(req: Request) {
       tokens: {
         MAIN_BASED_URL_KEY: tokens.MAIN_BASED_URL_KEY || "",
         FALLBACK_API_KEY: tokens.FALLBACK_API_KEY || "",
-        SERPER_API_KEY: tokens.SERPER_API_KEY || "",
         MAIN_BASED_URL: tokens.MAIN_BASED_URL || "",
         FALLBACK_BASED_URL: tokens.FALLBACK_BASED_URL || "",
       },
@@ -139,7 +138,6 @@ export async function PUT(req: Request) {
     if (tokens) {
       if (tokens.MAIN_BASED_URL_KEY !== undefined) codes[index].tokens.MAIN_BASED_URL_KEY = tokens.MAIN_BASED_URL_KEY;
       if (tokens.FALLBACK_API_KEY !== undefined) codes[index].tokens.FALLBACK_API_KEY = tokens.FALLBACK_API_KEY;
-      if (tokens.SERPER_API_KEY !== undefined) codes[index].tokens.SERPER_API_KEY = tokens.SERPER_API_KEY;
       if (tokens.MAIN_BASED_URL !== undefined) codes[index].tokens.MAIN_BASED_URL = tokens.MAIN_BASED_URL;
       if (tokens.FALLBACK_BASED_URL !== undefined) codes[index].tokens.FALLBACK_BASED_URL = tokens.FALLBACK_BASED_URL;
     }
