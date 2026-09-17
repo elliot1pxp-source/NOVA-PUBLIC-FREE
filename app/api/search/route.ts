@@ -22,6 +22,8 @@ const SERVER_FETCH_INIT: RequestInit = {
   credentials: "omit",
 };
 
+const SEARCH_USER_AGENT = "Mozilla/5.0 (compatible; NOVA/1.0; web search)";
+
 
 
 
@@ -88,7 +90,11 @@ const MAX_PAGE_TEXT_LENGTH = 100_000;
 
 const MAX_RESULT_CONTENT_LENGTH = 4_000;
 const SEARXNG_MAX_RETRIES = 2;
-export const DEFAULT_SEARXNG_URL = "https://searxng-production-e405.up.railway.app/search";
+export const DEFAULT_SEARXNG_URL = "https://searxng.site/search";
+export const DEFAULT_SEARXNG_FALLBACK_URLS = [
+  "https://search.lumy.live/search",
+  "https://paulgo.io/search",
+];
 
 
 function stripHtml(input: string): string {
@@ -170,70 +176,81 @@ export async function searchSearXNG(
   baseUrl = DEFAULT_SEARXNG_URL,
   apiKey?: string,
   limit = MAX_RESULTS,
+  fallbackUrls?: string,
 ): Promise<SearchResult[]> {
-  try {
-    const searchUrl = new URL(baseUrl);
-    searchUrl.searchParams.set("q", query);
-    searchUrl.searchParams.set("format", "json");
+  const configuredFallbacks = (fallbackUrls ?? process.env.SEARXNG_FALLBACK_URLS ?? "")
+    .split(",")
+    .map((url) => url.trim())
+    .filter(Boolean);
+  const urls = [...new Set([baseUrl, ...configuredFallbacks, ...DEFAULT_SEARXNG_FALLBACK_URLS])];
 
-    for (let attempt = 0; attempt <= SEARXNG_MAX_RETRIES; attempt++) {
-      const response = await fetch(searchUrl, {
-        ...SERVER_FETCH_INIT,
-        headers: {
-          Accept: "application/json",
-          "User-Agent": "NOVA/1.0 web-search",
-          ...(apiKey ? { "X-API-Key": apiKey } : {}),
-        },
-        signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-      });
+  for (const url of urls) {
+    try {
+      const searchUrl = new URL(url);
+      searchUrl.searchParams.set("q", query);
+      searchUrl.searchParams.set("format", "json");
 
-      if (response.status === 429 && attempt < SEARXNG_MAX_RETRIES) {
-        const retryAfter = Number(response.headers.get("retry-after"));
-        const delayMs = Number.isFinite(retryAfter)
-          ? Math.min(Math.max(retryAfter * 1000, 250), 4_000)
-          : 750 * (attempt + 1);
-        await new Promise((resolve) => setTimeout(resolve, delayMs));
-        continue;
-      }
+      for (let attempt = 0; attempt <= SEARXNG_MAX_RETRIES; attempt++) {
+        const response = await fetch(searchUrl, {
+          ...SERVER_FETCH_INIT,
+          headers: {
+            Accept: "application/json",
+            "User-Agent": SEARCH_USER_AGENT,
+            ...(apiKey ? { "X-API-Key": apiKey } : {}),
+          },
+          signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+        });
 
-      if (!response.ok) {
-        const detail = await response.text();
-        if (response.status === 403) {
-          const htmlUrl = new URL(searchUrl);
-          htmlUrl.searchParams.delete("format");
-          const htmlResponse = await fetch(htmlUrl, {
-            ...SERVER_FETCH_INIT,
-            headers: {
-              Accept: "text/html",
-              "User-Agent": "NOVA/1.0 web-search",
-              ...(apiKey ? { "X-API-Key": apiKey } : {}),
-            },
-            signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-          });
-          if (htmlResponse.ok) {
-            return parseSearXNGHtml(await htmlResponse.text(), limit);
-          }
+        if (response.status === 429 && attempt < SEARXNG_MAX_RETRIES) {
+          const retryAfter = Number(response.headers.get("retry-after"));
+          const delayMs = Number.isFinite(retryAfter)
+            ? Math.min(Math.max(retryAfter * 1000, 250), 4_000)
+            : 750 * (attempt + 1);
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
         }
-        console.error(`SearXNG returned ${response.status}: ${detail}`);
-        throw new Error(`SearXNG returned ${response.status}`);
+
+        if (!response.ok) {
+          const detail = await response.text();
+          if (response.status === 403 || response.status === 429) {
+            const htmlUrl = new URL(searchUrl);
+            htmlUrl.searchParams.delete("format");
+            const htmlResponse = await fetch(htmlUrl, {
+              ...SERVER_FETCH_INIT,
+              headers: {
+                Accept: "text/html",
+                "User-Agent": SEARCH_USER_AGENT,
+                ...(apiKey ? { "X-API-Key": apiKey } : {}),
+              },
+              signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+            });
+            if (htmlResponse.ok) {
+              const htmlResults = parseSearXNGHtml(await htmlResponse.text(), limit);
+              if (htmlResults.length > 0) return htmlResults;
+            }
+          }
+          throw new Error(`SearXNG returned ${response.status}`);
+        }
+
+        const data = await response.json();
+        const results = Array.isArray(data.results) ? data.results : [];
+        return results.slice(0, limit).map((result: any) => ({
+          title: result.title || "Untitled",
+          snippet: result.content || result.snippet || result.description || "",
+          url: result.url || result.link || undefined,
+        }));
       }
 
-      const data = await response.json();
-      const results = Array.isArray(data.results) ? data.results : [];
-      return results.slice(0, limit).map((result: any) => ({
-        title: result.title || "Untitled",
-        snippet: result.content || result.snippet || result.description || "",
-        url: result.url || result.link || undefined,
-      }));
+      throw new Error("SearXNG search was rate-limited");
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "SearXNG request failed";
+      console.error(`SearXNG provider failed (${url}):`, message);
     }
-
-    throw new Error("SearXNG search was rate-limited");
-  } catch (error) {
-    console.error("SearXNG fetch failed:", error);
-    throw error instanceof Error ? error : new Error("SearXNG request failed");
   }
-}
 
+  console.error("All SearXNG providers failed");
+  return [];
+}
 
 export async function scrapeSearchResults(results: SearchResult[]): Promise<SearchResult[]> {
   const capContent = (r: SearchResult): SearchResult => ({

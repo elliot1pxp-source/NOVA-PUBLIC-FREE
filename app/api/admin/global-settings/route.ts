@@ -12,6 +12,7 @@ export type GlobalSettings = {
   MAIN_BASED_URL_KEY?: string;
   FALLBACK_API_KEY?: string;
   SEARXNG_URL?: string;
+  SEARXNG_FALLBACK_URLS?: string;
   SEARXNG_API_KEY?: string;
   MAIN_BASED_URL?: string;
   FALLBACK_BASED_URL?: string;
@@ -66,6 +67,7 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   MAIN_BASED_URL_KEY: "",
   FALLBACK_API_KEY: "",
   SEARXNG_URL: "",
+  SEARXNG_FALLBACK_URLS: "",
   SEARXNG_API_KEY: "",
   MAIN_BASED_URL: "",
   FALLBACK_BASED_URL: "",
@@ -169,6 +171,7 @@ export async function GET(req: Request) {
     MAIN_BASED_URL_KEY: process.env.MAIN_BASED_URL_KEY ?? process.env.BLOCKRUN_TOKEN ?? process.env.OPENAI_API_KEY ?? "",
     FALLBACK_API_KEY: process.env.FALLBACK_API_KEY ?? "",
     SEARXNG_URL: process.env.SEARXNG_URL ?? "",
+    SEARXNG_FALLBACK_URLS: process.env.SEARXNG_FALLBACK_URLS ?? "",
     SEARXNG_API_KEY: process.env.SEARXNG_API_KEY ?? "",
     MAIN_BASED_URL: process.env.MAIN_BASED_URL ?? process.env.BASE_URL ?? process.env.BLOCKRUN_BASE_URL ?? process.env.OPENAI_BASE_URL ?? "",
     FALLBACK_BASED_URL: process.env.FALLBACK_BASED_URL ?? "",
@@ -200,6 +203,7 @@ export async function PUT(req: Request) {
       MAIN_BASED_URL_KEY,
       FALLBACK_API_KEY,
       SEARXNG_URL,
+      SEARXNG_FALLBACK_URLS,
       SEARXNG_API_KEY,
       MAIN_BASED_URL,
       FALLBACK_BASED_URL,
@@ -235,6 +239,7 @@ export async function PUT(req: Request) {
     if (MAIN_BASED_URL_KEY !== undefined) settings.MAIN_BASED_URL_KEY = MAIN_BASED_URL_KEY;
     if (FALLBACK_API_KEY !== undefined) settings.FALLBACK_API_KEY = FALLBACK_API_KEY;
     if (SEARXNG_URL !== undefined) settings.SEARXNG_URL = String(SEARXNG_URL).trim();
+    if (SEARXNG_FALLBACK_URLS !== undefined) settings.SEARXNG_FALLBACK_URLS = String(SEARXNG_FALLBACK_URLS).trim();
     if (SEARXNG_API_KEY !== undefined) settings.SEARXNG_API_KEY = String(SEARXNG_API_KEY).trim();
     if (MAIN_BASED_URL !== undefined) settings.MAIN_BASED_URL = MAIN_BASED_URL;
     if (FALLBACK_BASED_URL !== undefined) settings.FALLBACK_BASED_URL = FALLBACK_BASED_URL;

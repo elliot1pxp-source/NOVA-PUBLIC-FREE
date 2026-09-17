@@ -74,6 +74,7 @@ type GlobalSettings = {
   MAIN_BASED_URL_KEY?: string;
   FALLBACK_API_KEY?: string;
   SEARXNG_URL?: string;
+  SEARXNG_FALLBACK_URLS?: string;
   SEARXNG_API_KEY?: string;
   MAIN_BASED_URL?: string;
   FALLBACK_BASED_URL?: string;
@@ -307,6 +308,7 @@ export default function AdminPage() {
     MAIN_BASED_URL_KEY: "",
     FALLBACK_API_KEY: "",
     SEARXNG_URL: "",
+    SEARXNG_FALLBACK_URLS: "",
     SEARXNG_API_KEY: "",
     MAIN_BASED_URL: "",
     FALLBACK_BASED_URL: "",
@@ -335,6 +337,7 @@ export default function AdminPage() {
   const [currentEnvironmentInputs, setCurrentEnvironmentInputs] = useState({
     ADMIN_KEY: "",
     SEARXNG_URL: "",
+    SEARXNG_FALLBACK_URLS: "",
     SEARXNG_API_KEY: "",
     PRIMARY_KEY: "",
     FALLBACK_KEY: "",
@@ -605,6 +608,7 @@ export default function AdminPage() {
   const buildCurrentEnvironmentInputs = (settings: GlobalSettings, env: typeof envValues) => ({
     ADMIN_KEY: env.ADMIN_KEY ?? "",
     SEARXNG_URL: settings.SEARXNG_URL || env.SEARXNG_URL || "",
+    SEARXNG_FALLBACK_URLS: settings.SEARXNG_FALLBACK_URLS || env.SEARXNG_FALLBACK_URLS || "",
     SEARXNG_API_KEY: settings.SEARXNG_API_KEY || env.SEARXNG_API_KEY || "",
     PRIMARY_KEY: settings.useFallbackAsPrimary
       ? settings.FALLBACK_API_KEY || env.FALLBACK_API_KEY || ""
@@ -679,6 +683,7 @@ export default function AdminPage() {
           MAIN_BASED_URL_KEY: "",
           FALLBACK_API_KEY: "",
           SEARXNG_URL: "",
+          SEARXNG_FALLBACK_URLS: "",
           SEARXNG_API_KEY: "",
           MAIN_BASED_URL: "",
           FALLBACK_BASED_URL: "",
@@ -977,6 +982,14 @@ export default function AdminPage() {
     }));
   };
 
+  const handleSearxngFallbackUrlsChange = (value: string) => {
+    setSettings((current) => ({ ...current, SEARXNG_FALLBACK_URLS: value }));
+    setCurrentEnvironmentInputs((currentInputs) => ({
+      ...currentInputs,
+      SEARXNG_FALLBACK_URLS: value,
+    }));
+  };
+
   const handleSearxngApiKeyChange = (value: string) => {
     setSettings((current) => ({ ...current, SEARXNG_API_KEY: value }));
     setCurrentEnvironmentInputs((currentInputs) => ({
@@ -1175,6 +1188,7 @@ export default function AdminPage() {
   const currentSettingsValues = {
     ADMIN_KEY: envValues.ADMIN_KEY,
     SEARXNG_URL: settings.SEARXNG_URL || envValues.SEARXNG_URL || "",
+    SEARXNG_FALLBACK_URLS: settings.SEARXNG_FALLBACK_URLS || envValues.SEARXNG_FALLBACK_URLS || "",
     SEARXNG_API_KEY: settings.SEARXNG_API_KEY || envValues.SEARXNG_API_KEY || "",
     MAIN_BASED_URL_KEY: settings.useFallbackAsPrimary
       ? settings.FALLBACK_API_KEY || envValues.FALLBACK_API_KEY || ""
@@ -2063,6 +2077,16 @@ export default function AdminPage() {
                     />
                   </div>
                   <div>
+                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_FALLBACK_URLS</label>
+                    <input
+                      type="text"
+                      value={currentEnvironmentInputs.SEARXNG_FALLBACK_URLS}
+                      onChange={(e) => handleSearxngFallbackUrlsChange(e.target.value)}
+                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      placeholder="https://search.lumy.live/search,https://paulgo.io/search"
+                    />
+                  </div>
+                  <div>
                     <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_API_KEY</label>
                     <input
                       type="text"
@@ -2122,6 +2146,7 @@ export default function AdminPage() {
                           MAIN_BASED_URL_KEY: settings.MAIN_BASED_URL_KEY ?? "",
                           FALLBACK_API_KEY: settings.FALLBACK_API_KEY ?? "",
                           SEARXNG_URL: settings.SEARXNG_URL ?? "",
+                          SEARXNG_FALLBACK_URLS: settings.SEARXNG_FALLBACK_URLS ?? "",
                           SEARXNG_API_KEY: settings.SEARXNG_API_KEY ?? "",
                           MAIN_BASED_URL: settings.MAIN_BASED_URL ?? "",
                           FALLBACK_BASED_URL: settings.FALLBACK_BASED_URL ?? "",
