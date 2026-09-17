@@ -90,7 +90,7 @@ const MAX_PAGE_TEXT_LENGTH = 100_000;
 
 const MAX_RESULT_CONTENT_LENGTH = 4_000;
 const SEARXNG_MAX_RETRIES = 2;
-export const DEFAULT_SEARXNG_URL = "https://searxng.site/search";
+export const DEFAULT_SEARXNG_URL = "https://priv.au/search";
 export const DEFAULT_SEARXNG_FALLBACK_URLS = [
   "https://search.lumy.live/search",
   "https://paulgo.io/search",
@@ -188,13 +188,16 @@ export async function searchSearXNG(
     try {
       const searchUrl = new URL(url);
       searchUrl.searchParams.set("q", query);
-      searchUrl.searchParams.set("format", "json");
+      searchUrl.searchParams.set("categories", "general");
+      searchUrl.searchParams.set("language", "en");
+      searchUrl.searchParams.set("time_range", "");
+      searchUrl.searchParams.set("safesearch", "0");
 
       for (let attempt = 0; attempt <= SEARXNG_MAX_RETRIES; attempt++) {
         const response = await fetch(searchUrl, {
           ...SERVER_FETCH_INIT,
           headers: {
-            Accept: "application/json",
+            Accept: "text/html,application/xhtml+xml",
             "User-Agent": SEARCH_USER_AGENT,
             ...(apiKey ? { "X-API-Key": apiKey } : {}),
           },
@@ -211,34 +214,10 @@ export async function searchSearXNG(
         }
 
         if (!response.ok) {
-          const detail = await response.text();
-          if (response.status === 403 || response.status === 429) {
-            const htmlUrl = new URL(searchUrl);
-            htmlUrl.searchParams.delete("format");
-            const htmlResponse = await fetch(htmlUrl, {
-              ...SERVER_FETCH_INIT,
-              headers: {
-                Accept: "text/html",
-                "User-Agent": SEARCH_USER_AGENT,
-                ...(apiKey ? { "X-API-Key": apiKey } : {}),
-              },
-              signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-            });
-            if (htmlResponse.ok) {
-              const htmlResults = parseSearXNGHtml(await htmlResponse.text(), limit);
-              if (htmlResults.length > 0) return htmlResults;
-            }
-          }
           throw new Error(`SearXNG returned ${response.status}`);
         }
 
-        const data = await response.json();
-        const results = Array.isArray(data.results) ? data.results : [];
-        return results.slice(0, limit).map((result: any) => ({
-          title: result.title || "Untitled",
-          snippet: result.content || result.snippet || result.description || "",
-          url: result.url || result.link || undefined,
-        }));
+        return parseSearXNGHtml(await response.text(), limit);
       }
 
       throw new Error("SearXNG search was rate-limited");
