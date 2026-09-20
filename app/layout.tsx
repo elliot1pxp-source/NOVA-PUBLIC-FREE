@@ -10,6 +10,10 @@ export const metadata: Metadata = {
   title: 'NOVA — UNCENSORED AI',
   description: 'NO BRAINWASHED AI',
   generator: 'v0.app',
+  icons: {
+    icon: '/nova-logo.png',
+    apple: '/nova-logo.png',
+  },
 }
 
 export const viewport: Viewport = {
