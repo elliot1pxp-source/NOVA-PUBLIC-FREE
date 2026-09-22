@@ -617,12 +617,21 @@ export async function POST(req: Request) {
                 .slice(0, FILE_ANALYSIS_OUTPUT_LIMIT);
               if (trimmed) {
                 extractedContexts.push(`### ${filename}\n\n${trimmed}`);
+              } else if (cappedContent.trim()) {
+                extractedContexts.push(
+                  `### ${filename}\n\nThe file analyzer returned no summary. Use this file content directly:\n\n${cappedContent}`
+                );
               }
             } catch (error) {
               console.error(
                 `[chat] file extraction failed for ${filename}`,
                 error
               );
+              if (cappedContent.trim()) {
+                extractedContexts.push(
+                  `### ${filename}\n\nFile analysis failed. Use this file content directly:\n\n${cappedContent}`
+                );
+              }
             }
 
             writer.write({
