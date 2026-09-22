@@ -1456,13 +1456,13 @@ export function TypingIndicator({
 }) {
   const label = isSearchingWeb
     ? "Searching web"
-    : isDeepThinking
-      ? "Deep Thinking"
-      : isAnalyzingDocuments
+    : isAnalyzingDocuments
         ? "Analyzing Documents"
-    : isResponding
-      ? "Responding"
-      : "Thinking";
+        : isDeepThinking
+          ? "Deep Thinking"
+          : isResponding
+            ? "Responding"
+            : "Thinking";
 
   return (
     <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">
