@@ -23,6 +23,7 @@ export type ChatFile = {
 
 
 import { DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
+import { clearStatusCache } from "@/lib/status-cache";
 
 export type ModelParams = {
   temperature: number;
@@ -483,8 +484,14 @@ export function deleteChatFiles(chatId: string) {
   window.localStorage.removeItem(filesKey(chatId));
 }
 
-export function clearAllChatFiles() {
-  if (!isBrowser()) return;
+export type ClientCacheClearResult = {
+  removedFiles: number;
+  removedStatusCache: boolean;
+  error?: string;
+};
+
+export function clearAllChatFiles(): { removedFiles: number; error?: string } {
+  if (!isBrowser()) return { removedFiles: 0, error: "Browser storage is unavailable." };
   try {
     const keysToRemove: string[] = [];
     for (let i = 0; i < window.localStorage.length; i++) {
@@ -494,9 +501,24 @@ export function clearAllChatFiles() {
       }
     }
     keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+    const remainingFiles = keysToRemove.filter((key) => window.localStorage.getItem(key) !== null);
+    return remainingFiles.length > 0
+      ? { removedFiles: keysToRemove.length - remainingFiles.length, error: "Some uploaded file caches could not be removed." }
+      : { removedFiles: keysToRemove.length };
   } catch {
-    
+    return { removedFiles: 0, error: "Browser storage could not be written." };
   }
+}
+
+export function clearClientCaches(): ClientCacheClearResult {
+  const files = clearAllChatFiles();
+  const removedStatusCache = clearStatusCache();
+  const errors = [files.error, !removedStatusCache ? "The status cache could not be removed." : undefined].filter(Boolean);
+  return {
+    removedFiles: files.removedFiles,
+    removedStatusCache,
+    ...(errors.length > 0 ? { error: errors.join(" ") } : {}),
+  };
 }
 
 

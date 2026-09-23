@@ -53,12 +53,13 @@ export function writeStatusCache(data: CachedStatus, version: string): void {
   }
 }
 
-export function clearStatusCache(): void {
-  if (!isBrowser()) return;
+export function clearStatusCache(): boolean {
+  if (!isBrowser()) return false;
   try {
     window.localStorage.removeItem(CACHE_KEY);
+    return window.localStorage.getItem(CACHE_KEY) === null;
   } catch {
-    
+    return false;
   }
 }
 

@@ -1,98 +1,100 @@
 import { NextResponse } from "next/server";
-import { getMaxRedemptions, getRedemptionCount, getRedeemedUserIds, hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
+import {
+  getMaxRedemptions,
+  getRedemptionCount,
+  getRedeemedUserIds,
+  hasRedeemedCode,
+  isCodeExpired,
+  normalizePaidCode,
+  PaidCode,
+} from "@/lib/paid-codes";
 import { readData, writeData, STORAGE_KEYS, withLock } from "@/lib/server-storage";
+import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
+import {
+  enforcePaidCodeCheckRateLimit,
+  PaidCodeRateLimitError,
+  PaidCodeRateLimitStorageError,
+} from "@/lib/paid-code-rate-limit";
+import { isValidClientId } from "@/lib/history-utils";
+
+export const dynamic = "force-dynamic";
+export const revalidate = 0;
+
+const INVALID_CODE_RESPONSE = { valid: false, error: "Invalid or unavailable code" };
 
 async function readCodes(): Promise<PaidCode[]> {
-  try {
-    return await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-  } catch (err) {
-    console.error("readCodes error:", err);
-    return [];
-  }
+  return readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, [], { bypassCache: true });
 }
 
 async function writeCodes(codes: PaidCode[]): Promise<void> {
-  try {
-    await writeData(STORAGE_KEYS.PAID_CODES, codes);
-  } catch (err) {
-    console.error("writeCodes error:", err);
-    throw err;
-  }
+  await writeData(STORAGE_KEYS.PAID_CODES, codes);
 }
 
 export async function POST(req: Request) {
+  let setCookie: string | undefined;
+  const respond = (body: unknown, status = 200, headers?: HeadersInit) => {
+    const response = NextResponse.json(body, { status, headers });
+    if (setCookie) response.headers.append("Set-Cookie", setCookie);
+    return response;
+  };
+
   try {
+    const contentLength = Number(req.headers.get("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > 1_024) {
+      return respond({ error: "Invalid verification request." }, 413);
+    }
+
+    if (req.headers.get("sec-fetch-site") === "cross-site") {
+      return respond({ error: "Invalid verification request." }, 403);
+    }
+
     const body = await req.json();
     const { code, clientId } = body;
+    const normalizedCode = normalizePaidCode(code);
 
-    if (!code || typeof code !== "string" || !clientId || typeof clientId !== "string") {
-      return NextResponse.json({ error: "Code and client ID are required" }, { status: 400 });
+    // Keep the failure response identical so this endpoint cannot be used to
+    // enumerate valid, expired, or fully redeemed codes.
+    if (!normalizedCode || typeof clientId !== "string" || !isValidClientId(clientId)) {
+      return respond(INVALID_CODE_RESPONSE);
     }
+
+    const identity = getFreeTierIdentity(req);
+    setCookie = identity.setCookie;
+    await enforcePaidCodeCheckRateLimit(identity);
 
     const codes = await readCodes();
-    const found = codes.find((c) => c.code === code);
+    const found = codes.find((item) => normalizePaidCode(item.code) === normalizedCode);
+    if (!found || isCodeExpired(found)) return respond(INVALID_CODE_RESPONSE);
 
-    if (!found) {
-      return NextResponse.json({ valid: false, error: "Invalid code" }, { status: 200 });
-    }
-
-    
-    if (isCodeExpired(found)) {
-      return NextResponse.json({ valid: false, error: "Code has expired" }, { status: 200 });
-    }
-
-    
-    
-    
-    
-    return withLock(`paid-code:${found.code}`, async () => {
-      
-      
+    return withLock(`paid-code:${normalizedCode}`, async () => {
       const allCodes = await readCodes();
-      const fresh = allCodes.find((c) => c.code === code);
-      if (!fresh) {
-        return NextResponse.json({ valid: false, error: "Invalid code" }, { status: 200 });
-      }
-      if (isCodeExpired(fresh)) {
-        return NextResponse.json({ valid: false, error: "Code has expired" }, { status: 200 });
-      }
+      const fresh = allCodes.find((item) => normalizePaidCode(item.code) === normalizedCode);
+      if (!fresh || isCodeExpired(fresh)) return respond(INVALID_CODE_RESPONSE);
 
       const redeemedUserIds = getRedeemedUserIds(fresh);
-
-      
       if (hasRedeemedCode(fresh, clientId)) {
-        return NextResponse.json({
+        return respond({
           valid: true,
-          data: {
-            code: fresh.code,
-            expiresAt: fresh.expiresAt,
-          },
+          data: { code: fresh.code, expiresAt: fresh.expiresAt },
         });
       }
 
-      
-      
-      
-      
-      
-      
+      // Migrate the legacy single-use shape only after a valid, rate-limited
+      // request. It remains bound to the caller's client ID.
       if (fresh.redeemed && redeemedUserIds.length === 0) {
         fresh.redeemedUserIds = [clientId];
         fresh.redemptionCount = 1;
         fresh.maxRedemptions = 1;
         fresh.redeemedAt = fresh.activatedAt || new Date().toISOString();
-        await writeCodes(allCodes.map((c) => (c.code === fresh.code ? fresh : c)));
-        return NextResponse.json({
+        await writeCodes(allCodes.map((item) => (item.code === fresh.code ? fresh : item)));
+        return respond({
           valid: true,
-          data: {
-            code: fresh.code,
-            expiresAt: fresh.expiresAt,
-          },
+          data: { code: fresh.code, expiresAt: fresh.expiresAt },
         });
       }
 
       if (getRedemptionCount(fresh) >= getMaxRedemptions(fresh)) {
-        return NextResponse.json({ valid: false, error: "Code has reached its redemption limit" }, { status: 200 });
+        return respond(INVALID_CODE_RESPONSE);
       }
 
       const now = new Date();
@@ -101,23 +103,28 @@ export async function POST(req: Request) {
         fresh.expiresAt = new Date(now.getTime() + fresh.durationMinutes * 60_000).toISOString();
       }
 
-      
       fresh.redeemedUserIds = [...redeemedUserIds, clientId];
       fresh.redemptionCount = fresh.redeemedUserIds.length;
       fresh.redeemed = true;
       fresh.redeemedAt = fresh.activatedAt || now.toISOString();
-      await writeCodes(allCodes.map((c) => (c.code === fresh.code ? fresh : c)));
+      await writeCodes(allCodes.map((item) => (item.code === fresh.code ? fresh : item)));
 
-      return NextResponse.json({
+      return respond({
         valid: true,
-        data: {
-          code: fresh.code,
-          expiresAt: fresh.expiresAt,
-        },
+        data: { code: fresh.code, expiresAt: fresh.expiresAt },
       });
     });
-  } catch (err) {
-    console.error("POST /api/paid-tier/verify error:", err);
-    return NextResponse.json({ error: `Invalid request: ${err instanceof Error ? err.message : "Unknown error"}` }, { status: 400 });
+  } catch (error) {
+    console.error("POST /api/paid-tier/verify error:", error);
+    if (error instanceof PaidCodeRateLimitError) {
+      return respond({ valid: false, error: error.message }, 429, { "Retry-After": "600" });
+    }
+    if (error instanceof PaidCodeRateLimitStorageError) {
+      return respond({ error: error.message }, 503);
+    }
+    if (error instanceof FreeTierIdentityError) {
+      return respond({ error: "Paid-code verification is not configured." }, 503);
+    }
+    return respond({ error: "Unable to check this code. Please try again." }, 400);
   }
 }

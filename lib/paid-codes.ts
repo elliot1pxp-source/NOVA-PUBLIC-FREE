@@ -5,6 +5,24 @@ export type PaidCodeTokens = {
   FALLBACK_BASED_URL?: string;
 };
 
+export const PAID_CODE_MIN_LENGTH = 8;
+export const PAID_CODE_MAX_LENGTH = 64;
+const PAID_CODE_PATTERN = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
+
+/** Normalizes user-entered codes and rejects ambiguous or unsafe formats. */
+export function normalizePaidCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase();
+  if (
+    normalized.length < PAID_CODE_MIN_LENGTH ||
+    normalized.length > PAID_CODE_MAX_LENGTH ||
+    !PAID_CODE_PATTERN.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
 export type PaidCode = {
   code: string;
   expiresAt?: string | null;

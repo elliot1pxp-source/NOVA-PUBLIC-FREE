@@ -1,10 +1,22 @@
 "use client";
 
 import { useState } from "react";
-import { Settings, Zap, Shield, AlertTriangle, RotateCcw, Trash2, Check, FolderX, Code2 } from "lucide-react";
+import {
+  ArrowLeft,
+  Sliders,
+  Zap,
+  Shield,
+  Code2,
+  RotateCcw,
+  Trash2,
+  Check,
+  FolderX,
+  AlertTriangle,
+  Info,
+  LoaderCircle
+} from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS } from "@/lib/storage";
-import { useIsMobile } from "@/lib/use-is-mobile";
+import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, type ClientCacheClearResult } from "@/lib/storage";
 
 type Props = {
   isOpen: boolean;
@@ -12,7 +24,7 @@ type Props = {
   settings: ModelSettings;
   onUpdateSettings: (newSettings: ModelSettings) => void;
   onDeleteAllChats: () => void;
-  onDeleteAllFiles?: () => void;
+  onDeleteAllFiles?: () => ClientCacheClearResult;
 };
 
 type ActiveModelTab = "instant" | "expert" | "coding";
@@ -29,22 +41,10 @@ export function SettingsDialog({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showDeleteFilesConfirm, setShowDeleteFilesConfirm] = useState(false);
   const [showResetNotice, setShowResetNotice] = useState(false);
-
-  const isMobile = useIsMobile();
+  const [cacheClearState, setCacheClearState] = useState<"idle" | "clearing" | "success" | "error">("idle");
+  const [cacheClearMessage, setCacheClearMessage] = useState("");
 
   if (!isOpen) return null;
-
-  
-  
-  const dialogClass = isMobile
-    ? "inset-0 w-full h-full max-w-none"
-    : "top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[512px] max-w-[90vw] max-h-[90vh]";
-
-  
-  
-  
-  const compact = isMobile || (typeof window !== "undefined" && window.innerWidth < 600);
-  const sz = (small: string, large: string) => (compact ? small : `${small} ${large}`);
 
   const currentParams = settings[activeTab];
 
@@ -70,106 +70,153 @@ export function SettingsDialog({
     onClose();
   };
 
-  const handleConfirmDeleteAllFiles = () => {
-    onDeleteAllFiles?.();
+  const handleConfirmDeleteAllFiles = async () => {
+    setCacheClearState("clearing");
+    setCacheClearMessage("");
     setShowDeleteFilesConfirm(false);
+    await new Promise((resolve) => window.setTimeout(resolve, 180));
+    try {
+      const result = onDeleteAllFiles?.();
+      if (!result) throw new Error("Cache clearing is unavailable.");
+      if (result.error) {
+        setCacheClearState("error");
+        setCacheClearMessage(result.error);
+        return;
+      }
+      const statusText = result.removedStatusCache ? "status cache" : "no status cache";
+      setCacheClearState("success");
+      setCacheClearMessage(`${result.removedFiles} file cache${result.removedFiles === 1 ? "" : "s"} and ${statusText} cleared.`);
+    } catch (error) {
+      setCacheClearState("error");
+      setCacheClearMessage(error instanceof Error ? error.message : "Cache clearing failed.");
+    }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 bg-[#090a0f] text-neutral-100 flex flex-col overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
-      onClick={onClose}
     >
-      <div
-        className={cn(
-          dialogClass,
-          "fixed z-50",
-          "flex flex-col overflow-hidden rounded-[28px] bg-[#0d0d11]/95 backdrop-blur-2xl shadow-[0_20px_60px_rgba(0,0,0,0.9)] text-white border border-white/10",
-          "animate-in zoom-in-95 duration-200"
-        )}
-        onClick={(e) => e.stopPropagation()}
-      >
-        
-        <div
-          className={cn(
-            "flex items-center justify-between",
-            sz("px-4 pt-4 pb-3", "sm:px-6 sm:pt-6 sm:pb-4"),
-            "flex-shrink-0"
-          )}
-        >
-          <div className="flex items-center gap-2.5">
-            <div className={sz("p-2 rounded-xl", "sm:p-2.5 sm:rounded-2xl") + " bg-white/5 border border-white/10 text-white"}>
-              <Settings className={sz("w-4.5 h-4.5", "sm:w-5 sm:h-5")} />
-            </div>
-            <div>
-              <h2 className={sz("text-sm", "sm:text-base") + " font-semibold text-white tracking-wide"}>Model Settings</h2>
-              <p className={sz("text-[9px]", "sm:text-xs") + " text-[#8c8f9c]"}>Customize model parameters & manage workspace</p>
-            </div>
-          </div>
+      {/* Top Sticky Navigation Bar */}
+      <header className="sticky top-0 z-40 bg-transparent px-6 sm:px-12 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={onClose}
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-neutral-900/80 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800/80 shadow-lg shadow-black/20 text-xs font-medium transition-all"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Chat</span>
+          </button>
+          <div className="h-4 w-px bg-neutral-800/60 hidden sm:block" />
+          <span className="text-xs font-semibold uppercase tracking-widest text-neutral-400 hidden sm:inline-block">
+            Workspace Configuration
+          </span>
         </div>
 
-        
-        <div className={sz("flex-1 overflow-y-auto px-4 py-2 space-y-4", "sm:px-6 sm:py-2 sm:space-y-6") + " scrollbar-thin scrollbar-thumb-white/10"}>
-          
-          <div>
-            <label className={sz("block text-[10px] font-bold text-[#8c8f9c] uppercase tracking-wider mb-2", "sm:text-[11px] sm:mb-2.5")}>
-              Select Model Configuration
-            </label>
-            <div className={sz("grid grid-cols-3 gap-1 p-1 rounded-xl", "sm:p-1.5 sm:rounded-2xl") + " bg-white/[0.04] border border-white/10"}>
-              <button
-                type="button"
-                onClick={() => setActiveTab("instant")}
-                className={cn(
-                  sz("flex items-center justify-center gap-1.5 py-2 rounded-lg", "sm:gap-2 sm:py-2.5 sm:rounded-xl") + " text-[10px] sm:text-xs font-semibold transition-all duration-200",
-                  activeTab === "instant"
-                    ? "bg-white/15 text-white border border-white/20 shadow-[0_0_12px_rgba(255,255,255,0.15)]"
-                    : "text-[#8c8f9c] hover:text-white hover:bg-white/5"
-                )}
-              >
-                <Zap className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4")} />
-                <span>Instant</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("expert")}
-                className={cn(
-                  sz("flex items-center justify-center gap-1.5 py-2 rounded-lg", "sm:gap-2 sm:py-2.5 sm:rounded-xl") + " text-[10px] sm:text-xs font-semibold transition-all duration-200",
-                  activeTab === "expert"
-                    ? "bg-white/15 text-white border border-white/20 shadow-[0_0_12px_rgba(255,255,255,0.15)]"
-                    : "text-[#8c8f9c] hover:text-white hover:bg-white/5"
-                )}
-              >
-                <Shield className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4")} />
-                <span>Expert</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveTab("coding")}
-                className={cn(
-                  sz("flex items-center justify-center gap-1.5 py-2 rounded-lg", "sm:gap-2 sm:py-2.5 sm:rounded-xl") + " text-[10px] sm:text-xs font-semibold transition-all duration-200",
-                  activeTab === "coding"
-                    ? "bg-white/15 text-white border border-white/20 shadow-[0_0_12px_rgba(255,255,255,0.15)]"
-                    : "text-[#8c8f9c] hover:text-white hover:bg-white/5"
-                )}
-              >
-                <Code2 className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4")} />
-                <span>Coding</span>
-              </button>
-            </div>
+        <div className="flex items-center gap-3">
+        </div>
+      </header>
+
+      {/* Main Settings Page Container */}
+      <main className="flex-1 max-w-5xl w-full mx-auto px-6 sm:px-12 py-10 sm:py-16 space-y-12">
+        {/* Page Title / Heading */}
+        <div className="space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs font-mono">
+            <span>PREFERENCES</span>
+            <span>•</span>
+            <span>PARAMETERS</span>
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+            Model & Workspace Settings
+          </h1>
+          <p className="text-base text-neutral-400 max-w-2xl leading-relaxed">
+            Tune generation hyperparameters for each model profile, adjust token output caps, and manage your browser storage data.
+          </p>
+        </div>
+
+        {/* Section 1: Model Hyperparameters */}
+        <section className="space-y-6">
+          <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+              Model Profiles & Hyperparameters
+            </h2>
+            <span className="text-xs text-neutral-500">Auto-saved to local browser storage</span>
           </div>
 
-          
-          <div className={sz("space-y-4 rounded-xl bg-white/[0.03] border border-white/10 p-4", "sm:space-y-5 sm:rounded-2xl sm:p-5")}>
-            
-            <div className={sz("space-y-2", "sm:space-y-2.5")}>
-              <div className="flex items-center justify-between">
+          {/* Model Profile Switcher */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setActiveTab("instant")}
+              className={cn(
+                "p-4 rounded-xl border text-left transition-all",
+                activeTab === "instant"
+                  ? "bg-neutral-900 border-neutral-600 shadow-sm"
+                  : "bg-neutral-900/40 border-neutral-800 hover:border-neutral-700 hover:bg-neutral-900/60"
+              )}
+            >
+              <div className="flex items-center gap-2.5 mb-1.5">
+                <Zap className="w-4 h-4 text-neutral-300" />
+                <span className="font-semibold text-sm text-white">Instant</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                Low-latency, lightweight reasoning for rapid day-to-day conversation.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("expert")}
+              className={cn(
+                "p-4 rounded-xl border text-left transition-all",
+                activeTab === "expert"
+                  ? "bg-neutral-900 border-neutral-600 shadow-sm"
+                  : "bg-neutral-900/40 border-neutral-800 hover:border-neutral-700 hover:bg-neutral-900/60"
+              )}
+            >
+              <div className="flex items-center gap-2.5 mb-1.5">
+                <Shield className="w-4 h-4 text-neutral-300" />
+                <span className="font-semibold text-sm text-white">Expert</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                Deep analytical reasoning and rigorous multi-step problem solving.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab("coding")}
+              className={cn(
+                "p-4 rounded-xl border text-left transition-all",
+                activeTab === "coding"
+                  ? "bg-neutral-900 border-neutral-600 shadow-sm"
+                  : "bg-neutral-900/40 border-neutral-800 hover:border-neutral-700 hover:bg-neutral-900/60"
+              )}
+            >
+              <div className="flex items-center gap-2.5 mb-1.5">
+                <Code2 className="w-4 h-4 text-neutral-300" />
+                <span className="font-semibold text-sm text-white">Coding</span>
+              </div>
+              <p className="text-xs text-neutral-400">
+                Optimized for code generation, architectural analysis, and debugging.
+              </p>
+            </button>
+          </div>
+
+          {/* Parameter Sliders Panel */}
+          <div className="p-6 sm:p-8 rounded-2xl bg-neutral-900/80 border border-neutral-800 space-y-8">
+            {/* Temperature Slider */}
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between">
                 <div>
-                  <span className={sz("text-[10px]", "sm:text-xs") + " font-semibold text-white"}>Temperature</span>
-                  <p className={sz("text-[9px]", "sm:text-[11px]") + " text-[#8c8f9c]"}>Controls randomness and creative variability. Lower = Good for Complex tasks, more focused. Higher = More creative, varied, and unpredictable responses.</p>
+                  <label className="text-sm font-semibold text-white">Temperature</label>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Controls randomness and response variability. Lower values produce focused and deterministic outputs; higher values increase creative breadth.
+                  </p>
                 </div>
-                <span className={sz("text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg", "sm:text-xs sm:px-3") + " bg-white/10 text-white border border-white/10"}>
+                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md bg-neutral-950 border border-neutral-800 text-neutral-200">
                   {currentParams.temperature.toFixed(2)}
                 </span>
               </div>
@@ -180,18 +227,27 @@ export function SettingsDialog({
                 step={0.01}
                 value={currentParams.temperature}
                 onChange={(e) => handleParamChange("temperature", parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-white"
+                className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-white"
               />
+              <div className="flex justify-between text-[11px] text-neutral-500 font-mono">
+                <span>0.01 (Precise)</span>
+                <span>0.70 (Balanced)</span>
+                <span>1.54 (Creative)</span>
+              </div>
             </div>
 
-            
-            <div className={sz("space-y-2", "sm:space-y-2.5")}>
-              <div className="flex items-center justify-between">
+            <div className="h-px bg-neutral-800/80" />
+
+            {/* TOP_K Slider */}
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between">
                 <div>
-                  <span className={sz("text-[10px]", "sm:text-xs") + " font-semibold text-white font-mono"}>TOP_K</span>
-                  <p className={sz("text-[9px]", "sm:text-[11px]") + " text-[#8c8f9c]"}>Limits sampling pool to top K candidates</p>
+                  <label className="text-sm font-semibold text-white">Top K Sampling</label>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Truncates token candidate probabilities to the top K tokens prior to sampling.
+                  </p>
                 </div>
-                <span className={sz("text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg", "sm:text-xs sm:px-3") + " bg-white/10 text-white border border-white/10"}>
+                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md bg-neutral-950 border border-neutral-800 text-neutral-200">
                   {currentParams.topK}
                 </span>
               </div>
@@ -202,19 +258,28 @@ export function SettingsDialog({
                 step={1}
                 value={currentParams.topK}
                 onChange={(e) => handleParamChange("topK", parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-white"
+                className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-white"
               />
+              <div className="flex justify-between text-[11px] text-neutral-500 font-mono">
+                <span>1 (Strict)</span>
+                <span>50</span>
+                <span>100 (Diverse)</span>
+              </div>
             </div>
 
-            
-            <div className={sz("space-y-2", "sm:space-y-2.5")}>
-              <div className="flex items-center justify-between">
+            <div className="h-px bg-neutral-800/80" />
+
+            {/* Max Output Tokens */}
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between">
                 <div>
-                  <span className={sz("text-[10px]", "sm:text-xs") + " font-semibold text-white"}>Max Tokens</span>
-                  <p className={sz("text-[9px]", "sm:text-[11px]") + " text-[#8c8f9c]"}>Maximum response output length</p>
+                  <label className="text-sm font-semibold text-white">Max Output Tokens</label>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    Hard ceiling on generated completion length for this model mode (up to 131,072 tokens).
+                  </p>
                 </div>
-                <span className={sz("text-[10px] font-mono font-semibold px-2.5 py-1 rounded-lg", "sm:text-xs sm:px-3") + " bg-white/10 text-white border border-white/10"}>
-                  {currentParams.maxTokens}
+                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md bg-neutral-950 border border-neutral-800 text-neutral-200">
+                  {currentParams.maxTokens.toLocaleString()}
                 </span>
               </div>
               <input
@@ -224,127 +289,176 @@ export function SettingsDialog({
                 step={512}
                 value={currentParams.maxTokens}
                 onChange={(e) => handleParamChange("maxTokens", parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-white/10 rounded-lg appearance-none cursor-pointer accent-white"
+                className="w-full h-1.5 bg-neutral-800 rounded-lg appearance-none cursor-pointer accent-white"
               />
+              <div className="flex justify-between text-[11px] text-neutral-500 font-mono">
+                <span>256</span>
+                <span>65,536</span>
+                <span>131,072</span>
+              </div>
             </div>
           </div>
+        </section>
 
-          
-          <div className={sz("pt-1", "sm:pt-2")}>
-            <div className={sz("flex items-center gap-2 mb-2", "sm:mb-3")}>
-              <span className={sz("px-2 py-0.5 rounded-md text-[9px]", "sm:px-2.5 sm:py-1 sm:text-[10px]") + " font-extrabold uppercase tracking-wider bg-rose-500/10 text-rose-400 border border-rose-500/20"}>
-                Danger Zone
-              </span>
-            </div>
+        {/* Section 2: Storage & Workspace Management */}
+        <section className="space-y-6">
+          <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+              Data Management & Reset
+            </h2>
+            <span className="text-xs text-neutral-500">Client-Side Persistence</span>
+          </div>
 
-            <div className={sz("space-y-2", "sm:space-y-2.5")}>
-              
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {/* Reset Defaults */}
+            <div className="p-5 rounded-2xl bg-neutral-900/50 border border-neutral-800 flex flex-col justify-between space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-neutral-200">
+                  <RotateCcw className="w-4 h-4 text-neutral-400" />
+                  <h3 className="text-sm font-semibold">Reset Parameters</h3>
+                </div>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Restore default temperature, top_k, and token caps across Instant, Expert, and Coding modes.
+                </p>
+              </div>
+
               <button
                 type="button"
                 onClick={handleResetDefaults}
-                className={sz("w-full flex items-center justify-between px-3 py-2 rounded-xl", "sm:px-4 sm:py-3 sm:rounded-2xl") + " bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/15 text-rose-400 text-[10px] sm:text-xs font-medium transition-all group active:scale-[0.99]"}
+                className="w-full py-2.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
               >
-                <div className={sz("flex items-center gap-2", "sm:gap-3")}>
-                  <RotateCcw className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " text-rose-400 group-hover:rotate-[-45deg] transition-transform"} />
-                  <span>Reset all model settings to default</span>
-                </div>
-                {showResetNotice && (
-                  <span className={sz("flex items-center gap-1 text-[9px]", "sm:text-[11px]") + " text-emerald-400 font-semibold animate-in fade-in"}>
-                    <Check className={sz("w-3 h-3.5", "sm:w-3.5 sm:h-3.5")} />
-                    Reset!
+                {showResetNotice ? (
+                  <span className="text-emerald-400 flex items-center gap-1.5">
+                    <Check className="w-3.5 h-3.5" />
+                    Defaults Restored
                   </span>
+                ) : (
+                  <span>Reset to Defaults</span>
                 )}
               </button>
+            </div>
 
-              
-              {!showDeleteFilesConfirm ? (
+            {/* Clear Client Caches */}
+            <div className="p-5 rounded-2xl bg-neutral-900/50 border border-neutral-800 flex flex-col justify-between space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-neutral-200">
+                  <FolderX className="w-4 h-4 text-neutral-400" />
+                  <h3 className="text-sm font-semibold">Clear Caches</h3>
+                </div>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Remove uploaded file data and temporary status caches. Chat histories and settings are kept.
+                </p>
+              </div>
+
+              {cacheClearState === "clearing" ? (
+                <div className="flex items-center justify-center gap-2 py-2.5 text-xs font-semibold text-neutral-300" role="status" aria-live="polite">
+                  <LoaderCircle className="w-4 h-4 animate-spin" />
+                  Clearing caches…
+                </div>
+              ) : !showDeleteFilesConfirm ? (
                 <button
                   type="button"
                   onClick={() => setShowDeleteFilesConfirm(true)}
-                  className={sz("w-full flex items-center justify-between px-3 py-2 rounded-xl", "sm:px-4 sm:py-3 sm:rounded-2xl") + " bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/15 text-rose-400 text-[10px] sm:text-xs font-medium transition-all group active:scale-[0.99]"}
+                  className="w-full py-2.5 px-4 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
-                  <div className={sz("flex items-center gap-2", "sm:gap-3")}>
-                    <FolderX className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " text-rose-400 group-hover:scale-110 transition-transform"} />
-                    <span>Delete all uploaded files</span>
-                  </div>
-                  <AlertTriangle className={sz("w-3 h-3", "sm:w-3.5 sm:h-3.5") + " text-rose-400/60 group-hover:text-rose-400"} />
+                  <span>{cacheClearState === "success" ? "Clear Again" : "Clear Client Caches"}</span>
                 </button>
               ) : (
-                <div className={sz("p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-[10px] space-y-2", "sm:p-4 sm:rounded-2xl sm:text-xs sm:space-y-3") + " animate-in fade-in duration-150"}>
-                  <p className="text-rose-200 font-medium">
-                    Are you sure? This will permanently delete all uploaded files across every chat.
-                  </p>
-                  <div className="flex items-center justify-end gap-2">
+                <div className="space-y-2">
+                  <p className="text-[11px] text-rose-400 font-medium">Clear disposable cached data?</p>
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => setShowDeleteFilesConfirm(false)}
-                      className={sz("px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px]", "sm:px-3 sm:py-1.5 sm:text-xs") + " transition-colors"}
+                      className="flex-1 py-2 rounded-lg bg-neutral-800 text-neutral-300 text-xs font-medium hover:bg-neutral-700 transition-colors"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={handleConfirmDeleteAllFiles}
-                      className={sz("px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[10px] shadow-lg shadow-rose-950/50", "sm:px-3 sm:py-1.5 sm:text-xs") + " transition-all"}
+                      className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 transition-colors"
                     >
-                      Confirm Delete All Files
+                      Confirm
                     </button>
                   </div>
                 </div>
               )}
+              {cacheClearMessage && (
+                <p
+                  className={cn(
+                    "text-[11px] leading-relaxed flex items-start gap-1.5",
+                    cacheClearState === "success" ? "text-emerald-400" : "text-rose-400"
+                  )}
+                  role="status"
+                  aria-live="polite"
+                >
+                  {cacheClearState === "success" ? <Check className="w-3.5 h-3.5 mt-0.5 shrink-0" /> : <AlertTriangle className="w-3.5 h-3.5 mt-0.5 shrink-0" />}
+                  <span>{cacheClearMessage}</span>
+                </p>
+              )}
+            </div>
 
-              
+            {/* Delete All Conversations */}
+            <div className="p-5 rounded-2xl bg-neutral-900/50 border border-neutral-800 flex flex-col justify-between space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 text-rose-400">
+                  <Trash2 className="w-4 h-4" />
+                  <h3 className="text-sm font-semibold">Delete All Chats</h3>
+                </div>
+                <p className="text-xs text-neutral-400 leading-relaxed">
+                  Irreversibly erase all conversations, message branch histories, and local data.
+                </p>
+              </div>
+
               {!showDeleteConfirm ? (
                 <button
                   type="button"
                   onClick={() => setShowDeleteConfirm(true)}
-                  className={sz("w-full flex items-center justify-between px-3 py-2 rounded-xl", "sm:px-4 sm:py-3 sm:rounded-2xl") + " bg-rose-500/5 hover:bg-rose-500/10 border border-rose-500/15 text-rose-400 text-[10px] sm:text-xs font-medium transition-all group active:scale-[0.99]"}
+                  className="w-full py-2.5 px-4 rounded-xl bg-rose-950/40 hover:bg-rose-900/60 border border-rose-800/40 text-rose-300 text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
                 >
-                  <div className={sz("flex items-center gap-2", "sm:gap-3")}>
-                    <Trash2 className={sz("w-3.5 h-3.5", "sm:w-4 sm:h-4") + " text-rose-400 group-hover:scale-110 transition-transform"} />
-                    <span>Delete all chat history</span>
-                  </div>
-                  <AlertTriangle className={sz("w-3 h-3", "sm:w-3.5 sm:h-3.5") + " text-rose-400/60 group-hover:text-rose-400"} />
+                  <span>Clear All History</span>
                 </button>
               ) : (
-                <div className={sz("p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-[10px] space-y-2", "sm:p-4 sm:rounded-2xl sm:text-xs sm:space-y-3") + " animate-in fade-in duration-150"}>
-                  <p className="text-rose-200 font-medium">
-                    Are you sure? This will permanently delete all saved conversations and their files.
-                  </p>
-                  <div className="flex items-center justify-end gap-2">
+                <div className="space-y-2">
+                  <p className="text-[11px] text-rose-400 font-medium">Erase everything permanently?</p>
+                  <div className="flex gap-2">
                     <button
                       type="button"
                       onClick={() => setShowDeleteConfirm(false)}
-                      className={sz("px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white text-[10px]", "sm:px-3 sm:py-1.5 sm:text-xs") + " transition-colors"}
+                      className="flex-1 py-2 rounded-lg bg-neutral-800 text-neutral-300 text-xs font-medium hover:bg-neutral-700 transition-colors"
                     >
                       Cancel
                     </button>
                     <button
                       type="button"
                       onClick={handleConfirmDeleteAll}
-                      className={sz("px-2.5 py-1 rounded-lg bg-rose-600 hover:bg-rose-500 text-white font-semibold text-[10px] shadow-lg shadow-rose-950/50", "sm:px-3 sm:py-1.5 sm:text-xs") + " transition-all"}
+                      className="flex-1 py-2 rounded-lg bg-rose-600 text-white text-xs font-semibold hover:bg-rose-500 transition-colors"
                     >
-                      Confirm Delete All
+                      Confirm
                     </button>
                   </div>
                 </div>
               )}
             </div>
           </div>
-        </div>
+        </section>
 
-        
-        <div className={sz("flex items-center justify-end px-4 pt-2 pb-4", "sm:px-6 sm:pt-3 sm:pb-6") + " flex-shrink-0"}>
+        {/* Footer info note */}
+        <footer className="pt-6 border-t border-neutral-800 flex items-center justify-between text-xs text-neutral-500">
+          <div className="flex items-center gap-2">
+            <Info className="w-4 h-4" />
+            <span>Settings apply immediately to subsequent generation requests.</span>
+          </div>
           <button
             type="button"
             onClick={onClose}
-            className={sz("px-5 py-2 rounded-full bg-white text-black hover:bg-white/90 text-xs font-semibold", "sm:px-6 sm:py-2.5") + " transition-all shadow-[0_0_15px_rgba(255,255,255,0.3)] active:scale-95"}
+            className="px-6 py-2 rounded-xl bg-white text-black font-semibold hover:bg-neutral-200 transition-colors"
           >
-            Close
+            Done
           </button>
-        </div>
-        
-      </div>
+        </footer>
+      </main>
     </div>
   );
 }

@@ -5,7 +5,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { Zap, Shield, Code2, AlertTriangle, CheckCircle2, Send } from "lucide-react";
+import { Zap, Shield, Code2, AlertTriangle, Send, Ghost } from "lucide-react";
 import { ChatInput, PendingAttachment } from "./chat-input";
 import { ChatMessage, TypingIndicator } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
@@ -69,30 +69,6 @@ function isEmptyResponseError(error: unknown): boolean {
     message.includes("The model returned an empty response") ||
     message.includes("Please try again")
   );
-}
-
-function telegramBonusStorageKey(chatId: string) {
-  return `nova-telegram-bonus:${chatId}`;
-}
-
-function hasTelegramBonus(chatId: string) {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(telegramBonusStorageKey(chatId)) === "true";
-}
-
-function applyTelegramBonus<T extends { count: number; limit?: number; remaining: number; blocked: boolean }>(
-  status: T,
-  granted: boolean
-): T {
-  const baseLimit = status.limit ?? 20;
-  if (!granted || baseLimit === 0) return status;
-  const limit = baseLimit + 20;
-  return {
-    ...status,
-    limit,
-    remaining: Math.max(limit - status.count, 0),
-    blocked: status.count >= limit && status.blocked,
-  };
 }
 
 function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> {
@@ -260,9 +236,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     blockedUntil?: string;
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
-  const [telegramCountdown, setTelegramCountdown] = useState<number | null>(null);
-  const [telegramUnlockStatus, setTelegramUnlockStatus] = useState<"idle" | "unlocking" | "unlocked" | "error">("idle");
-  const [telegramPanelVisible, setTelegramPanelVisible] = useState(() => !hasTelegramBonus(chatId));
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
@@ -270,58 +243,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const regeneratingAssistantIdRef = useRef<string | null>(null);
   const clientId = getPaidTierClientId();
 
-  useEffect(() => {
-    if (telegramCountdown === null) return;
-    if (telegramCountdown === 0) {
-      let cancelled = false;
-      setTelegramUnlockStatus("unlocking");
-      window.localStorage.setItem(telegramBonusStorageKey(chatId), "true");
-      void fetch(
-        `/api/free-tier?clientId=${encodeURIComponent(clientId)}&chatId=${encodeURIComponent(chatId)}`
-      )
-        .then(async (response) => {
-          if (!response.ok) throw new Error("Unable to unlock bonus messages");
-          return response.json();
-        })
-        .then((data) => {
-          if (cancelled) return;
-          setTelegramUnlockStatus("unlocked");
-          if (data) {
-            setFreeTierStatus(applyTelegramBonus(data, true));
-            setShowFreeTierUsage(true);
-          }
-        })
-        .catch(() => {
-          if (!cancelled) {
-            window.localStorage.removeItem(telegramBonusStorageKey(chatId));
-            setTelegramUnlockStatus("error");
-          }
-        });
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = window.setTimeout(() => setTelegramCountdown((current) => (current ?? 1) - 1), 1000);
-    return () => window.clearTimeout(timer);
-  }, [chatId, clientId, telegramCountdown]);
-
-  useEffect(() => {
-    setTelegramPanelVisible(!hasTelegramBonus(chatId));
-    setTelegramUnlockStatus("idle");
-    setTelegramCountdown(null);
-  }, [chatId]);
-
-  useEffect(() => {
-    if (telegramUnlockStatus !== "unlocked") return;
-    const timer = window.setTimeout(() => setTelegramPanelVisible(false), 2500);
-    return () => window.clearTimeout(timer);
-  }, [telegramUnlockStatus]);
-
   const handleTelegramJoin = useCallback(() => {
-    if (telegramCountdown !== null || telegramUnlockStatus === "unlocked") return;
     window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
-    setTelegramCountdown(15);
-  }, [telegramCountdown, telegramUnlockStatus]);
+  }, []);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -410,8 +334,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       paidTierCode,
       paidTierClientId,
       clientId,
-      chatId,
-      telegramBonusGranted: hasTelegramBonus(chatId),
     };
   }, [model, deepThink, webSearch, modelSettings, chatId]);
 
@@ -629,7 +551,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
       cleanupPartialAssistantMessages();
       const outgoing = lastOutgoingRef.current;
-      const retryEligible = !!outgoing && outgoing.retryable && !!outgoing.editedMessageId;
+      const retryEligible =
+        hasPaidAccessRef.current &&
+        !!outgoing &&
+        outgoing.retryable &&
+        !!outgoing.editedMessageId;
       if (retryAttemptRef.current < MAX_RETRY_ATTEMPTS && outgoing && retryEligible) {
         suppressingErrorRef.current = true;
         const cooldown =
@@ -714,14 +640,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const loadFreeTier = async () => {
       try {
         const response = await fetch(
-          `/api/free-tier?clientId=${encodeURIComponent(clientId)}&chatId=${encodeURIComponent(chatId)}`
+          "/api/free-tier"
         );
         if (!response.ok) return;
         const data = await response.json();
         if (data && typeof data.remaining === "number" && !hasPaidAccessRef.current) {
-          setFreeTierStatus(applyTelegramBonus(data, hasTelegramBonus(chatId)));
+          setFreeTierStatus(data);
           setShowFreeTierUsage(true);
-          if (hasTelegramBonus(chatId)) setTelegramPanelVisible(false);
         }
       } catch {
         
@@ -770,7 +695,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   useEffect(() => {
     if (status !== "error") return;
     const outgoing = lastOutgoingRef.current;
-    if (!isEmptyResponseError(error) || !outgoing || retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) {
+    if (
+      !hasPaidAccessRef.current ||
+      !isEmptyResponseError(error) ||
+      !outgoing ||
+      retryAttemptRef.current >= MAX_RETRY_ATTEMPTS
+    ) {
       return;
     }
 
@@ -1498,15 +1428,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const isEmpty = messages.length === 0;
 
   return (
-    <div className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-700", temporaryMode ? "bg-[#17191d] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
+    <div className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "bg-[#14161a] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
       
-      <div className={cn("absolute inset-0 pointer-events-none transition-colors duration-700", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/16 via-slate-300/[0.04] to-transparent" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent")} />
+      <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent opacity-100")} />
 
       
       {isEmpty ? (
-        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10">
+        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10 animate-in fade-in duration-300">
           
-          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-700 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-200/20" : "bg-red-500/15")} />
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-500 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
 
           
           <div className="flex items-center gap-2.5 sm:gap-3 text-center">
@@ -1516,11 +1446,17 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
           
           {temporaryMode ? (
-            <p className="max-w-xl text-center text-xs sm:text-sm text-slate-300/85 px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-700">
-              You are in temporary mode. The entire chat will be deleted once you leave the browser, change the tab or start a new chat.
-            </p>
+            <div className="max-w-md mx-auto -mt-2 px-4 py-2 rounded-2xl bg-slate-800/40 border border-slate-700/50 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-300 text-center">
+              <div className="flex items-center justify-center gap-1.5 text-slate-200 text-xs font-semibold mb-0.5">
+                <Ghost className="w-3.5 h-3.5 text-slate-300" />
+                <span>Temporary Mode Active</span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
+                Messages in this session are ephemeral and will not be saved to your conversation history.
+              </p>
+            </div>
           ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
-            <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-500">
+            <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-300">
               {welcomeSubtitle}
             </p>
           ) : (
@@ -1590,43 +1526,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
-            {telegramPanelVisible && !hasPaidAccess && (
+            {!hasPaidAccess && (
               <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
-                  JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES LIMIT
+                  JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
                 </p>
                 <button
                   type="button"
                   onClick={handleTelegramJoin}
-                  disabled={telegramCountdown !== null || telegramUnlockStatus === "unlocking" || telegramUnlockStatus === "unlocked"}
-                  className={cn(
-                    "mt-3 inline-flex min-w-28 items-center justify-center gap-2 rounded-full border px-4 py-2 text-xs font-semibold transition-all",
-                    telegramUnlockStatus === "unlocked"
-                      ? "border-emerald-400/40 bg-emerald-400/15 text-emerald-200"
-                      : telegramUnlockStatus === "error"
-                        ? "border-red-400/40 bg-red-400/10 text-red-200 hover:bg-red-400/20"
-                        : "border-sky-300/40 bg-sky-400/15 text-sky-100 hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-80"
-                  )}
+                  className="mt-3 inline-flex min-w-28 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25"
                 >
-                  {telegramUnlockStatus === "unlocked" ? (
-                    <>
-                      <CheckCircle2 className="h-3.5 w-3.5" /> +20 MESSAGES UNLOCKED
-                    </>
-                  ) : telegramUnlockStatus === "unlocking" ? (
-                    "UNLOCKING..."
-                  ) : telegramCountdown !== null ? (
-                    `WAIT ${telegramCountdown}s`
-                  ) : telegramUnlockStatus === "error" ? (
-                    "TRY AGAIN"
-                  ) : (
-                    <>
-                      <Send className="h-3.5 w-3.5" /> JOIN
-                    </>
-                  )}
+                  <Send className="h-3.5 w-3.5" /> JOIN
                 </button>
-                {telegramCountdown !== null && telegramUnlockStatus === "idle" && (
-                  <p className="mt-2 text-[10px] text-sky-200/70">Keep this page open while the bonus unlocks.</p>
-                )}
               </div>
             )}
             <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">
@@ -1637,8 +1548,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       ) : (
         <>
           
+          {/* Floating Model Switcher & Temporary Badge */}
           {!(isMobile && sidebarOpen) && (
-            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all">
+            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all duration-300 flex items-center gap-2">
               <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1">
                 {MODEL_TABS.map((tab) => {
                   const isPaidOnly = isPaidOnlyModel(tab.id);
@@ -1670,11 +1582,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                   );
                 })}
               </div>
+
+              {temporaryMode && (
+                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 backdrop-blur-md text-[11px] font-medium text-slate-300 shadow-lg animate-in fade-in duration-200">
+                  <Ghost className="w-3.5 h-3.5 text-slate-300" />
+                  <span>Temporary</span>
+                </div>
+              )}
             </div>
           )}
 
-          
-          <div className={cn("absolute top-0 left-0 right-0 h-16 bg-gradient-to-b z-10 pointer-events-none", temporaryMode ? "from-[#17191d] via-[#17191d]/80 to-transparent" : "from-[#09090b] via-[#09090b]/80 to-transparent")} />
+          {/* Background Fade Elements */}
+          <div className={cn("absolute top-0 left-0 right-0 h-16 bg-gradient-to-b z-10 pointer-events-none transition-colors duration-500", temporaryMode ? "from-[#14161a] via-[#14161a]/80 to-transparent" : "from-[#09090b] via-[#09090b]/80 to-transparent")} />
 
           
           <div

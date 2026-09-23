@@ -1,22 +1,14 @@
 import { NextResponse } from "next/server";
 import { getFreeTierStatus } from "@/lib/free-tier";
+import { getFreeTierIdentity } from "@/lib/free-tier-identity";
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const clientId = searchParams.get("clientId") || "";
-  const chatId = searchParams.get("chatId") || "";
-
-  if (!clientId) {
-    return NextResponse.json({ error: "clientId is required" }, { status: 400 });
-  }
-
-  if (!chatId) {
-    return NextResponse.json({ error: "chatId is required" }, { status: 400 });
-  }
-
   try {
-    const status = await getFreeTierStatus(clientId, chatId);
-    return NextResponse.json(status);
+    const identity = getFreeTierIdentity(req);
+    const status = await getFreeTierStatus(identity);
+    const response = NextResponse.json(status);
+    if (identity.setCookie) response.headers.append("Set-Cookie", identity.setCookie);
+    return response;
   } catch (error) {
     return NextResponse.json(
       { error: error instanceof Error ? error.message : "Unable to retrieve free tier status" },

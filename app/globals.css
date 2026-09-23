@@ -32,6 +32,115 @@
   user-select: text;
 }
 
+/* Admin controls use one compact, tactile language across the control room. */
+.admin-control-room button:not([role="switch"]) {
+  border-radius: 0.625rem;
+  min-height: 2.25rem;
+  letter-spacing: 0.01em;
+  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+}
+
+.admin-control-room button:not([role="switch"]):active {
+  transform: translateY(1px) scale(0.985);
+}
+
+.admin-control-room button.bg-white {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset, 0 8px 20px rgba(0, 0, 0, 0.18);
+}
+
+.admin-control-room button.bg-white:hover {
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 10px 24px rgba(0, 0, 0, 0.24);
+}
+
+.admin-control-room button[aria-label]:not([type="submit"]):not([role="switch"]) {
+  min-width: 2.25rem;
+}
+
+.admin-control-room input,
+.admin-control-room textarea {
+  border-radius: 0.625rem;
+  transition: border-color 160ms ease, box-shadow 160ms ease;
+}
+
+.admin-control-room input:focus,
+.admin-control-room textarea:focus {
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+}
+
+/* The control room is intentionally an editorial workspace, not a card grid. */
+.admin-control-room {
+  background-image: linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+  background-size: 32px 32px;
+}
+
+.admin-control-room main {
+  position: relative;
+}
+
+.admin-control-room main::before {
+  content: "";
+  position: absolute;
+  inset: 0 1rem auto;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+}
+
+.admin-control-room .rounded-2xl,
+.admin-control-room .rounded-xl {
+  border-radius: 0.25rem !important;
+}
+
+.admin-control-room button:not([role="switch"]) {
+  border-radius: 0.25rem !important;
+  text-transform: uppercase;
+  font-size: 0.66rem;
+  letter-spacing: 0.08em;
+}
+
+.admin-control-room button.bg-white {
+  background: #f4f4f5;
+  color: #090a0f;
+}
+
+.admin-control-room button.bg-neutral-900,
+.admin-control-room button.bg-neutral-800 {
+  background: rgba(255, 255, 255, 0.055);
+}
+
+.admin-control-room section > .flex.items-center.justify-between.border-b,
+.admin-control-room section > .flex.flex-wrap.items-center.gap-2\.5.mb-4 {
+  min-height: 3rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.14);
+}
+
+.admin-control-room textarea,
+.admin-control-room input {
+  background: rgba(0, 0, 0, 0.32);
+  border-radius: 0.25rem !important;
+}
+
+.admin-control-room [role="switch"] {
+  border-radius: 999px !important;
+}
+
+.admin-control-room .border-y {
+  border-color: rgba(255, 255, 255, 0.13);
+}
+
+.admin-control-room .bg-neutral-900\/60,
+.admin-control-room .bg-neutral-900\/50,
+.admin-control-room .bg-neutral-900\/45,
+.admin-control-room .bg-neutral-900\/40,
+.admin-control-room .bg-neutral-900\/30,
+.admin-control-room .bg-neutral-900\/25 {
+  background: rgba(12, 13, 17, 0.72);
+}
+
+.admin-control-room .text-white {
+  letter-spacing: 0.005em;
+}
+
 .app-shell input,
 .app-shell textarea,
 .app-shell select,

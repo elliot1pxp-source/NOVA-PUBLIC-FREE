@@ -189,9 +189,17 @@ function isVercelProduction(): boolean {
   return process.env.VERCEL === "1" || process.env.VERCEL_ENV === "production";
 }
 
+export function isProductionRuntime(): boolean {
+  return process.env.NODE_ENV === "production";
+}
+
 
 function hasRedisConfig(): boolean {
   return getRedisConfig() !== null || getKvConfig() !== null;
+}
+
+export function hasPersistentStorage(): boolean {
+  return hasRedisConfig() && !storageDegraded;
 }
 
 
@@ -220,6 +228,40 @@ async function getStore(): Promise<{ get: (k: string) => Promise<any>; set: (k: 
     };
   }
   throw new Error("No persistent store configured");
+}
+
+/** Executes a Redis Lua script against one key on either supported persistent store. */
+export async function runAtomicStorageScript(
+  key: string,
+  script: string,
+  args: string[]
+): Promise<unknown> {
+  if (storageDegraded) throw new Error("Persistent storage is degraded");
+  try {
+    let result: unknown;
+    if (getRedisConfig()) {
+      const redis = await getRedis();
+      result = await withStorageTimeout(
+        redis.eval(script, 1, key, ...args),
+        `eval ${key}`
+      );
+    } else if (getKvConfig()) {
+      const client = await getKv();
+      result = await withStorageTimeout(
+        client.eval(script, [key], args),
+        `eval ${key}`
+      );
+    } else {
+      throw new Error("Persistent storage is not configured");
+    }
+    readCache.delete(key);
+    return result;
+  } catch (error) {
+    if (isKvQuotaError(error)) {
+      markStorageDegraded(error instanceof Error ? error.message : String(error));
+    }
+    throw error;
+  }
 }
 
 
@@ -465,6 +507,7 @@ export const STORAGE_KEYS = {
   GLOBAL_SETTINGS: "nova:global-settings",
   GLOBAL_SETTINGS_HISTORY: "nova:global-settings-history",
   FREE_TIER_USAGE: "nova:free-tier-usage",
+  FREE_TIER_USAGE_V2: "nova:free-tier-usage-v2",
   SETTINGS_VERSION: "nova:settings-version",
 } as const;
 

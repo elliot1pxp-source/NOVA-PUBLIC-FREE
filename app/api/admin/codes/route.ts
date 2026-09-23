@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { getRedemptionCount, PaidCode } from "@/lib/paid-codes";
+import { getRedemptionCount, normalizePaidCode, PaidCode } from "@/lib/paid-codes";
 import { readData, writeData, STORAGE_KEYS } from "@/lib/server-storage";
 import { isAdminAuthorized } from "@/lib/admin-auth";
 
@@ -43,23 +43,24 @@ export async function POST(req: Request) {
   try {
     const body = await req.json();
     const { code, durationMinutes, maxRedemptions, tokens } = body;
+    const normalizedCode = normalizePaidCode(code);
     
     const duration = Number(durationMinutes);
     const maxUses = Number(maxRedemptions);
 
-    if (!code || !tokens || !Number.isInteger(duration) || duration <= 0 || !Number.isInteger(maxUses) || maxUses <= 0) {
-      return NextResponse.json({ error: "Code, duration, maximum redemptions, and tokens are required" }, { status: 400 });
+    if (!normalizedCode || !tokens || !Number.isInteger(duration) || duration <= 0 || !Number.isInteger(maxUses) || maxUses <= 0) {
+      return NextResponse.json({ error: "Use a valid code, duration, maximum redemptions, and tokens" }, { status: 400 });
     }
 
     const codes = await readCodes();
     
     
-    if (codes.find((c) => c.code === code)) {
+    if (codes.find((c) => normalizePaidCode(c.code) === normalizedCode)) {
       return NextResponse.json({ error: "Code already exists" }, { status: 409 });
     }
 
     const newCode: PaidCode = {
-      code,
+      code: normalizedCode,
       durationMinutes: duration,
       maxRedemptions: maxUses,
       redemptionCount: 0,

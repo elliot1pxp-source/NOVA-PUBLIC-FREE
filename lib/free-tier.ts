@@ -1,19 +1,73 @@
-import { readData, writeData, STORAGE_KEYS, withLock } from "@/lib/server-storage";
+import {
+  hasPersistentStorage,
+  isProductionRuntime,
+  readData,
+  runAtomicStorageScript,
+  STORAGE_KEYS,
+  withLock,
+  writeData,
+} from "@/lib/server-storage";
 
 export type FreeTierUsage = {
   count: number;
   windowStart: string;
   blockedUntil?: string;
-  
-  
-  lastMessageId?: string;
 };
+
+export type FreeTierSubjects = {
+  subject: string;
+  networkSubject?: string;
+};
+
+export class FreeTierLimitError extends Error {}
+export class FreeTierStorageError extends Error {}
 
 export const FREE_TIER_MESSAGE_LIMIT = 20;
 export const FREE_TIER_BLOCK_DURATION_MS = 3 * 60 * 60 * 1000;
 export const FREE_TIER_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
-export const TELEGRAM_BONUS_MESSAGES = 20;
 
+const USAGE_KEY_PREFIX = `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:`;
+const USAGE_TTL_MS = FREE_TIER_USAGE_WINDOW_MS * 2;
+
+const CONSUME_QUOTA_SCRIPT = `
+local raw = redis.call('GET', KEYS[1])
+local record = nil
+if raw then
+  local ok, decoded = pcall(cjson.decode, raw)
+  if ok and type(decoded) == 'table' then record = decoded end
+end
+if not record then record = { count = 0, windowStart = ARGV[1] } end
+
+local now = tonumber(ARGV[1])
+local limit = tonumber(ARGV[2])
+local windowMs = tonumber(ARGV[3])
+local blockMs = tonumber(ARGV[4])
+local ttlMs = tonumber(ARGV[5])
+local windowStart = tonumber(record.windowStart) or now
+local blockedUntil = tonumber(record.blockedUntil) or 0
+
+if (blockedUntil > 0 and blockedUntil <= now) or now - windowStart >= windowMs then
+  record.count = 0
+  record.windowStart = now
+  record.blockedUntil = nil
+  blockedUntil = 0
+end
+
+if blockedUntil > now and (tonumber(record.count) or 0) >= limit then
+  return { 0, cjson.encode(record) }
+end
+
+if (tonumber(record.count) or 0) >= limit then
+  record.blockedUntil = now + blockMs
+  redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttlMs)
+  return { 0, cjson.encode(record) }
+end
+
+record.count = (tonumber(record.count) or 0) + 1
+if record.count >= limit then record.blockedUntil = now + blockMs end
+redis.call('SET', KEYS[1], cjson.encode(record), 'PX', ttlMs)
+return { 1, cjson.encode(record) }
+`;
 
 export async function getFreeTierMessageLimit(): Promise<number> {
   try {
@@ -23,141 +77,175 @@ export async function getFreeTierMessageLimit(): Promise<number> {
     );
     const raw = settings?.freeTierMessageLimit;
     const n = typeof raw === "number" ? raw : Number(raw);
-    
     return Number.isFinite(n) && n >= 0 ? Math.floor(n) : FREE_TIER_MESSAGE_LIMIT;
   } catch {
     return FREE_TIER_MESSAGE_LIMIT;
   }
 }
 
-function effectiveLimit(limit: number, telegramBonusGranted: boolean): number {
-  return limit === 0 || !telegramBonusGranted
-    ? limit
-    : limit + TELEGRAM_BONUS_MESSAGES;
+function usageKey(subject: string): string {
+  if (!/^(device|network):[A-Za-z0-9_-]{32,128}$/.test(subject)) {
+    throw new FreeTierStorageError("Invalid free-tier subject.");
+  }
+  return `${USAGE_KEY_PREFIX}${subject}`;
 }
 
-function createEmptyUsage(): FreeTierUsage {
+function fromStoredUsage(value: unknown, now = Date.now()): FreeTierUsage {
+  const record = value as Partial<FreeTierUsage> | null;
+  const count = Number.isFinite(record?.count) && Number(record?.count) >= 0
+    ? Math.floor(Number(record?.count))
+    : 0;
+  const windowStart = typeof record?.windowStart === "string"
+    ? record.windowStart
+    : new Date(now).toISOString();
   return {
-    count: 0,
-    windowStart: new Date(0).toISOString(),
+    count,
+    windowStart,
+    blockedUntil: typeof record?.blockedUntil === "string" ? record.blockedUntil : undefined,
   };
 }
 
-export async function getFreeTierUsage(clientId: string, chatId: string): Promise<FreeTierUsage> {
-  const usage = await readData<Record<string, Record<string, FreeTierUsage>>>(STORAGE_KEYS.FREE_TIER_USAGE, {});
-  const clientUsage = usage[clientId] ?? {};
-  return clientUsage[chatId] ?? createEmptyUsage();
+function fromAtomicUsage(value: unknown, now = Date.now()): FreeTierUsage {
+  if (typeof value !== "string") return fromStoredUsage(null, now);
+  try {
+    const record = JSON.parse(value) as { count?: unknown; windowStart?: unknown; blockedUntil?: unknown };
+    const windowStart = Number(record.windowStart);
+    const blockedUntil = Number(record.blockedUntil);
+    return {
+      count: Number.isFinite(record.count) && Number(record.count) >= 0 ? Math.floor(Number(record.count)) : 0,
+      windowStart: Number.isFinite(windowStart)
+        ? new Date(windowStart).toISOString()
+        : new Date(now).toISOString(),
+      blockedUntil: Number.isFinite(blockedUntil) && blockedUntil > 0
+        ? new Date(blockedUntil).toISOString()
+        : undefined,
+    };
+  } catch {
+    return fromStoredUsage(null, now);
+  }
 }
 
-export async function saveFreeTierUsage(clientId: string, chatId: string, usageRecord: FreeTierUsage) {
-  const usage = await readData<Record<string, Record<string, FreeTierUsage>>>(STORAGE_KEYS.FREE_TIER_USAGE, {});
-  const clientUsage = usage[clientId] ?? {};
-  usage[clientId] = {
-    ...clientUsage,
-    [chatId]: usageRecord,
-  };
-  await writeData(STORAGE_KEYS.FREE_TIER_USAGE, usage);
+function resetUsageIfNeeded(record: FreeTierUsage, now: number): FreeTierUsage {
+  const windowStart = new Date(record.windowStart).getTime();
+  const blockedUntil = record.blockedUntil ? new Date(record.blockedUntil).getTime() : 0;
+  if (
+    (blockedUntil > 0 && blockedUntil <= now) ||
+    !Number.isFinite(windowStart) ||
+    now - windowStart >= FREE_TIER_USAGE_WINDOW_MS
+  ) {
+    return { count: 0, windowStart: new Date(now).toISOString() };
+  }
+  return record;
 }
 
-export function formatBlockedUntil(blockedUntil?: string): string | null {
-  if (!blockedUntil) return null;
-  const blockedDate = new Date(blockedUntil);
-  return Number.isNaN(blockedDate.getTime()) ? null : blockedDate.toISOString();
-}
-
-export async function enforceFreeTierLimit(
-  clientId: string,
-  chatId: string,
-  lastUserMessageId?: string,
-  telegramBonusGranted = false
-) {
-  
-  
-  
-  return withLock(`free-tier:${clientId}:${chatId}`, async () => {
+async function consumeInDevelopment(subject: string, limit: number): Promise<{ allowed: boolean; usage: FreeTierUsage }> {
+  const key = usageKey(subject);
+  return withLock(`free-tier:${subject}`, async () => {
     const now = Date.now();
-    const limit = await getFreeTierMessageLimit();
-    
-    
-    if (limit === 0) {
-      const usageRecord = await getFreeTierUsage(clientId, chatId);
-      if (usageRecord.blockedUntil) {
-        usageRecord.count = 0;
-        usageRecord.blockedUntil = undefined;
-        usageRecord.lastMessageId = undefined;
-        usageRecord.windowStart = new Date(now).toISOString();
-        await saveFreeTierUsage(clientId, chatId, usageRecord);
-      }
-      return;
-    }
-    const usageRecord = await getFreeTierUsage(clientId, chatId);
-    const effectiveMessageLimit = effectiveLimit(limit, telegramBonusGranted);
-    const currentWindowStart = new Date(usageRecord.windowStart).getTime();
-    const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
+    const current = resetUsageIfNeeded(
+      fromStoredUsage(
+        await readData<Partial<FreeTierUsage> | null>(key, null, { bypassCache: true }),
+        now
+      ),
+      now
+    );
+    const blockedUntil = current.blockedUntil ? new Date(current.blockedUntil).getTime() : 0;
+    if (blockedUntil > now && current.count >= limit) return { allowed: false, usage: current };
 
-    if (blockedUntil > now && usageRecord.count >= effectiveMessageLimit) {
-      throw new Error(`Free tier message limit reached: ${effectiveMessageLimit} messages. Please wait 3 hours for the reset or start a new chat.`);
+    if (current.count >= limit) {
+      const usage = { ...current, blockedUntil: new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString() };
+      await writeData(key, usage);
+      return { allowed: false, usage };
     }
 
-    
-    
-    if (lastUserMessageId && usageRecord.lastMessageId === lastUserMessageId) {
-      return;
-    }
-
-    if (usageRecord.blockedUntil && blockedUntil <= now) {
-      usageRecord.count = 0;
-      usageRecord.blockedUntil = undefined;
-      usageRecord.lastMessageId = undefined;
-      usageRecord.windowStart = new Date(now).toISOString();
-    } else if (now - currentWindowStart >= FREE_TIER_USAGE_WINDOW_MS) {
-      usageRecord.count = 0;
-      usageRecord.blockedUntil = undefined;
-      usageRecord.lastMessageId = undefined;
-      usageRecord.windowStart = new Date(now).toISOString();
-    }
-
-    if (usageRecord.count >= effectiveMessageLimit) {
-      usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
-      await saveFreeTierUsage(clientId, chatId, usageRecord);
-      throw new Error(`Free tier message limit reached: ${effectiveMessageLimit} messages. Please wait 3 hours for the reset or start a new chat.`);
-    }
-
-    usageRecord.count += 1;
-    usageRecord.lastMessageId = lastUserMessageId ?? usageRecord.lastMessageId;
-    if (usageRecord.count >= effectiveMessageLimit) {
-      usageRecord.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
-    }
-
-    await saveFreeTierUsage(clientId, chatId, usageRecord);
+    const usage: FreeTierUsage = { ...current, count: current.count + 1 };
+    if (usage.count >= limit) usage.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
+    await writeData(key, usage);
+    return { allowed: true, usage };
   });
 }
 
-export async function getFreeTierStatus(clientId: string, chatId: string) {
-  const now = Date.now();
-  const limit = await getFreeTierMessageLimit();
-  const usageRecord = await getFreeTierUsage(clientId, chatId);
-  
-  if (limit === 0) {
-    return {
-      count: usageRecord.count,
-      limit: 0,
-      remaining: -1,
-      unlimited: true,
-      blocked: false,
-      blockedUntil: undefined,
-    };
+async function consumeSubject(subject: string, limit: number): Promise<{ allowed: boolean; usage: FreeTierUsage }> {
+  if (!hasPersistentStorage()) {
+    if (isProductionRuntime()) {
+      throw new FreeTierStorageError(
+        "Free-tier protection requires Redis or Vercel KV in production."
+      );
+    }
+    return consumeInDevelopment(subject, limit);
   }
-  const blockedUntil = usageRecord.blockedUntil ? new Date(usageRecord.blockedUntil).getTime() : 0;
-  const isBlocked = blockedUntil > now;
-  const remaining = Math.max(limit - usageRecord.count, 0);
-  const blockedUntilIso = isBlocked ? new Date(blockedUntil).toISOString() : undefined;
+
+  const now = Date.now();
+  try {
+    const result = await runAtomicStorageScript(usageKey(subject), CONSUME_QUOTA_SCRIPT, [
+      String(now),
+      String(limit),
+      String(FREE_TIER_USAGE_WINDOW_MS),
+      String(FREE_TIER_BLOCK_DURATION_MS),
+      String(USAGE_TTL_MS),
+    ]);
+    if (!Array.isArray(result) || result.length < 2) {
+      throw new Error("Unexpected quota storage response.");
+    }
+    return { allowed: Number(result[0]) === 1, usage: fromAtomicUsage(result[1], now) };
+  } catch (error) {
+    console.error("[free-tier] atomic quota update failed", error);
+    throw new FreeTierStorageError("Free-tier protection is temporarily unavailable.");
+  }
+}
+
+function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[] {
+  return Array.from(new Set([subject, networkSubject].filter((value): value is string => Boolean(value))));
+}
+
+export async function enforceFreeTierLimit(subjects: FreeTierSubjects): Promise<void> {
+  const limit = await getFreeTierMessageLimit();
+  if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
+
+  for (const subject of uniqueSubjects(subjects)) {
+    const result = await consumeSubject(subject, limit);
+    if (!result.allowed) {
+      throw new FreeTierLimitError(
+        `Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset.`
+      );
+    }
+  }
+}
+
+async function readSubjectUsage(subject: string): Promise<FreeTierUsage> {
+  const key = usageKey(subject);
+  return resetUsageIfNeeded(
+    fromStoredUsage(
+      await readData<Partial<FreeTierUsage> | null>(key, null, { bypassCache: true })
+    ),
+    Date.now()
+  );
+}
+
+export async function getFreeTierStatus(subjects: FreeTierSubjects) {
+  const limit = await getFreeTierMessageLimit();
+  if (limit === 0) {
+    return { count: 0, limit: 0, remaining: -1, unlimited: true, blocked: false, blockedUntil: undefined };
+  }
+
+  if (!hasPersistentStorage() && isProductionRuntime()) {
+    throw new FreeTierStorageError("Free-tier protection requires Redis or Vercel KV in production.");
+  }
+
+  const usages = await Promise.all(uniqueSubjects(subjects).map(readSubjectUsage));
+  const now = Date.now();
+  const count = Math.max(0, ...usages.map((usage) => usage.count));
+  const blockedUntil = usages
+    .map((usage) => usage.blockedUntil)
+    .filter((value): value is string => Boolean(value && new Date(value).getTime() > now))
+    .sort()
+    .at(-1);
 
   return {
-    count: usageRecord.count,
+    count,
     limit,
-    remaining,
-    blocked: isBlocked,
-    blockedUntil: blockedUntilIso,
+    remaining: Math.max(limit - count, 0),
+    blocked: Boolean(blockedUntil),
+    blockedUntil,
   };
 }

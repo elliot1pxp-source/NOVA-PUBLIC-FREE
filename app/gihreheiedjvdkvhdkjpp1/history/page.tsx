@@ -52,16 +52,16 @@ const ValuePanel = ({
 
   return (
     <>
-      <pre className="whitespace-pre-wrap break-words text-[11px] leading-5">
+      <pre className="whitespace-pre-wrap break-words text-[11px] leading-5 font-mono text-neutral-300">
         {needsCollapse && !isExpanded ? `${formatted.slice(0, COLLAPSE_LENGTH)}…` : formatted}
       </pre>
       {needsCollapse && (
         <button
           type="button"
           onClick={onToggleExpand}
-          className="text-[9px] text-[#6d7288] hover:text-white"
+          className="text-xs text-neutral-400 hover:text-white mt-1 underline"
         >
-          {isExpanded ? "Less" : "Expand"}
+          {isExpanded ? "Show Less" : "Expand Full Value"}
         </button>
       )}
     </>
@@ -154,86 +154,98 @@ export default function GlobalSettingsHistoryPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white">
-      <div className="sticky top-0 z-50 bg-[#0d0d0d]/95 backdrop-blur-xl border-b border-white/10">
-        <div className="max-w-6xl mx-auto px-4 py-3 flex items-center gap-3">
+    <div className="min-h-screen bg-[#090a0f] text-neutral-100 selection:bg-neutral-800">
+      <header className="sticky top-0 z-40 bg-[#090a0f]/90 backdrop-blur-md border-b border-neutral-800/80 px-6 sm:px-12 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
           <Link
             href="/gihreheiedjvdkvhdkjpp1"
-            className="inline-flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3 py-2 text-xs font-semibold text-[#c1c5d0] hover:bg-white/10 transition-colors"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs font-medium transition-colors"
           >
-            <ArrowLeft className="w-3.5 h-3.5" />
-            Back
+            <ArrowLeft className="w-4 h-4" />
+            <span>Control Room</span>
           </Link>
-          <div>
-            <h1 className="text-base font-semibold">Global Settings History</h1>
-            <p className="text-[11px] text-[#8c8f9c]">Audit log of configuration changes and saved metadata.</p>
+          <div className="h-4 w-px bg-neutral-800 hidden sm:block" />
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold uppercase tracking-widest text-neutral-400 hidden sm:inline-block">
+              Audit Logs
+            </span>
           </div>
         </div>
-      </div>
+      </header>
 
-      <div className="max-w-6xl mx-auto px-4 py-6 space-y-6">
+      <main className="max-w-5xl w-full mx-auto px-6 sm:px-12 py-10 sm:py-14 space-y-10">
+        <div className="space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs font-mono">
+            <span>AUDIT LOG</span>
+            <span>•</span>
+            <span>SETTINGS HISTORY</span>
+          </div>
+          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight text-white">
+            Configuration Change History
+          </h1>
+          <p className="text-base text-neutral-400 max-w-2xl leading-relaxed">
+            Detailed chronological record of modified runtime endpoints, prompt changes, and access keys.
+          </p>
+        </div>
+
         {loading ? (
-          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-6 text-sm text-[#c1c5d0]">Loading history…</div>
+          <div className="rounded-2xl bg-neutral-900/40 border border-neutral-800 p-8 text-xs text-neutral-400 font-mono">
+            Loading configuration history…
+          </div>
         ) : error ? (
-          <div className="rounded-2xl bg-rose-500/10 border border-rose-500/20 p-6 text-sm text-rose-200">{error}</div>
+          <div className="rounded-2xl bg-red-950/40 border border-red-500/30 p-6 text-xs text-red-300 flex items-center gap-3">
+            <AlertTriangle className="w-5 h-5 text-red-400 shrink-0" />
+            <span>{error}</span>
+          </div>
         ) : history.length === 0 ? (
-          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-6 text-sm text-[#c1c5d0]">
+          <div className="rounded-2xl bg-neutral-900/40 border border-neutral-800 p-8 text-center text-xs text-neutral-500">
             No history entries found. Save global settings from the admin panel to create audit records.
           </div>
         ) : (
           <div className="space-y-4">
             {history.map((entry) => (
-              <div key={entry.id} className="rounded-2xl bg-white/[0.03] border border-white/10 p-5">
+              <div key={entry.id} className="rounded-2xl bg-neutral-900/40 border border-neutral-800 p-6 space-y-4">
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="space-y-1">
+                  <div>
                     <h2 className="text-sm font-semibold text-white">{entry.label || "Global settings updated"}</h2>
-                    <p className="text-[11px] text-[#8c8f9c]">{new Date(entry.timestamp).toLocaleString()} · {entry.changedBy}</p>
+                    <p className="text-xs text-neutral-500 mt-0.5">{new Date(entry.timestamp).toLocaleString()} · {entry.changedBy}</p>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <div className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">
-                      <Clock className="w-3 h-3" />
+                  <div className="flex items-center gap-2.5">
+                    <div className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs font-mono text-neutral-400">
+                      <Clock className="w-3.5 h-3.5" />
                       {Object.keys(entry.changes).length} change{Object.keys(entry.changes).length === 1 ? "" : "s"}
                     </div>
                     <button
                       type="button"
                       onClick={() => handleDelete(entry.id)}
                       disabled={deletingSet.has(entry.id)}
-                      className={cn(
-                        "p-1.5 rounded-lg text-rose-400",
-                        deletingSet.has(entry.id)
-                          ? "bg-white/10 cursor-not-allowed opacity-60"
-                          : "bg-rose-500/5 hover:bg-rose-500/10"
-                      )}
+                      className="p-2 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors disabled:opacity-40"
                       title="Delete this history entry"
                       aria-label="Delete history entry"
                     >
-                      {deletingSet.has(entry.id) ? (
-                        <ArrowLeft className="w-3.5 h-3.5 animate-spin" />
-                      ) : (
-                        <Trash2 className="w-3.5 h-3.5" />
-                      )}
+                      <Trash2 className="w-4 h-4" />
                     </button>
                   </div>
                 </div>
 
-                <div className="mt-4 space-y-3">
+                <div className="space-y-3 pt-2">
                   {Object.entries(entry.changes).map(([key, change]) => (
-                    <div key={key} className="rounded-2xl bg-white/[0.02] border border-white/5 p-3">
-                      <div className="flex items-center justify-between gap-3">
-                        <p className="text-xs font-semibold text-white">{key}</p>
-                        <span className="text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Edited</span>
+                    <div key={key} className="rounded-xl bg-neutral-950 border border-neutral-800/80 p-4 space-y-2">
+                      <div className="flex items-center justify-between">
+                        <p className="text-xs font-semibold font-mono text-neutral-200">{key}</p>
+                        <span className="text-[10px] uppercase font-mono tracking-wider text-neutral-500">Modified</span>
                       </div>
-                      <div className="mt-2 grid gap-2 md:grid-cols-2">
-                        <div className="rounded-xl bg-[#111217] p-3 text-[11px] text-[#c1c5d0]">
-                          <div className="font-semibold text-[#8c8f9c] mb-1">Before</div>
+                      <div className="grid gap-3 md:grid-cols-2">
+                        <div className="rounded-lg bg-neutral-900/80 border border-neutral-800 p-3 text-xs">
+                          <div className="text-[11px] font-semibold text-neutral-500 uppercase font-mono tracking-wider mb-1.5">Before</div>
                           <ValuePanel
                             value={change.before}
                             isExpanded={isExpanded(entry.id, key, "before")}
                             onToggleExpand={() => toggleExpand(entry.id, key, "before")}
                           />
                         </div>
-                        <div className="rounded-xl bg-[#111217] p-3 text-[11px] text-[#c1c5d0]">
-                          <div className="font-semibold text-[#8c8f9c] mb-1">After</div>
+                        <div className="rounded-lg bg-neutral-900/80 border border-neutral-800 p-3 text-xs">
+                          <div className="text-[11px] font-semibold text-neutral-400 uppercase font-mono tracking-wider mb-1.5">After</div>
                           <ValuePanel
                             value={change.after}
                             isExpanded={isExpanded(entry.id, key, "after")}
@@ -248,7 +260,7 @@ export default function GlobalSettingsHistoryPage() {
             ))}
           </div>
         )}
-      </div>
+      </main>
     </div>
   );
 }

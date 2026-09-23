@@ -33,7 +33,8 @@ import {
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
-import { enforceFreeTierLimit } from "@/lib/free-tier";
+import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError } from "@/lib/free-tier";
+import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
 
 export const maxDuration = 300;
 
@@ -75,14 +76,6 @@ function lastUserText(messages: UIMessage[]): string {
     }
   }
   return "";
-}
-
-function lastUserMessageId(messages: UIMessage[]): string | undefined {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role === "user") return m.id;
-  }
-  return undefined;
 }
 
 function compactModelMessages<T>(messages: T[], maxChars: number): T[] {
@@ -161,6 +154,7 @@ async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promi
 }
 
 export async function POST(req: Request) {
+  let freeTierSetCookie: string | undefined;
   try {
     const {
       messages,
@@ -172,8 +166,6 @@ export async function POST(req: Request) {
       paidTierCode,
       paidTierClientId,
       clientId = "",
-      chatId = "",
-      telegramBonusGranted = false,
       browserDate,
       browserTime,
     }: {
@@ -191,14 +183,11 @@ export async function POST(req: Request) {
       paidTierCode?: string;
       paidTierClientId?: string | null;
       clientId?: string;
-      chatId?: string;
-      telegramBonusGranted?: boolean;
       browserDate?: string;
       browserTime?: string;
     } = await req.json();
 
-    const normalizedClientId = clientId || paidTierClientId || "";
-    const normalizedChatId = chatId || "default";
+    const normalizedClientId = paidTierClientId || clientId || "";
 
     
     
@@ -280,12 +269,9 @@ export async function POST(req: Request) {
     const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
 
     if (!hasPaidAccess) {
-      await enforceFreeTierLimit(
-        normalizedClientId,
-        normalizedChatId,
-        lastUserMessageId(messages),
-        telegramBonusGranted === true
-      );
+      const identity = getFreeTierIdentity(req);
+      freeTierSetCookie = identity.setCookie;
+      await enforceFreeTierLimit(identity);
     }
 
     const invalidAttachment = messages.some((message) =>
@@ -1032,7 +1018,9 @@ export async function POST(req: Request) {
     });
 
     try {
-      return createUIMessageStreamResponse({ stream });
+      const response = createUIMessageStreamResponse({ stream });
+      if (freeTierSetCookie) response.headers.append("Set-Cookie", freeTierSetCookie);
+      return response;
     } catch (error) {
       const message = error instanceof Error ? error.message : "An unexpected error occurred.";
       console.error("[chat] stream response failed", error);
@@ -1041,6 +1029,13 @@ export async function POST(req: Request) {
   } catch (error) {
     const message = error instanceof Error ? error.message : "An unexpected error occurred.";
     console.error("[chat] POST failed", error);
-    return Response.json({ error: message }, { status: 500 });
+    const status = error instanceof FreeTierLimitError
+      ? 429
+      : error instanceof FreeTierStorageError || error instanceof FreeTierIdentityError
+        ? 503
+        : 500;
+    const response = Response.json({ error: message }, { status });
+    if (freeTierSetCookie) response.headers.append("Set-Cookie", freeTierSetCookie);
+    return response;
   }
 }

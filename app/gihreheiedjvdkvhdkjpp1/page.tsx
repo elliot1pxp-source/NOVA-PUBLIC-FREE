@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useState, useEffect, useCallback, useRef, type ReactNode } from "react";
-import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff, Zap, Database } from "lucide-react";
+import { Shield, Key, Plus, Trash2, Save, Crown, X, RefreshCw, CheckCircle, AlertTriangle, Clock, Maximize2, ChevronDown, RotateCcw, Eye, EyeOff, Zap, Database, ArrowLeft } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { PRIMARY_MODELS, FALLBACK_MODELS, DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
+import { PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
 import {
   isAdminAuthenticated,
   setAdminAuthenticated,
@@ -158,23 +159,23 @@ function EffortCombo({
           onKeyDown={(e) => {
             if (e.key === "Escape") setOpen(false);
           }}
-          className="w-full bg-white/[0.05] border border-white/10 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+          className="w-full bg-neutral-900 border border-neutral-800 rounded-xl pl-3.5 pr-11 py-2.5 text-sm text-neutral-100 font-mono placeholder-neutral-500 focus:outline-none focus:border-neutral-700 transition-all"
         />
         <button
           type="button"
           aria-haspopup="listbox"
           aria-expanded={open}
           onClick={() => setOpen((o) => !o)}
-          className="absolute right-1 top-1 bottom-1 px-2 rounded-lg hover:bg-white/10 transition-colors cursor-pointer"
+          className="absolute right-1 top-1 bottom-1 px-2 rounded-lg hover:bg-neutral-800 text-neutral-400 hover:text-neutral-200 transition-colors cursor-pointer"
           aria-label={`${ariaLabel ?? "effort"} options`}
         >
-          <ChevronDown className={cn("w-4 h-4 text-[#8c8f9c] transition-transform", open && "rotate-180")} />
+          <ChevronDown className={cn("w-4 h-4 text-neutral-400 transition-transform", open && "rotate-180")} />
         </button>
       </div>
       {open && (
         <div
           role="listbox"
-          className="absolute z-30 mt-1 w-full rounded-xl border border-white/10 bg-[#15161c] shadow-2xl shadow-black/50 py-1 max-h-56 overflow-y-auto"
+          className="absolute z-30 mt-1 w-full rounded-xl border border-neutral-800 bg-neutral-900 shadow-2xl shadow-black/80 py-1 max-h-56 overflow-y-auto"
         >
           {THINKING_EFFORTS.map((opt) => (
             <button
@@ -188,11 +189,11 @@ function EffortCombo({
               }}
               className={cn(
                 "w-full flex items-center justify-between px-3.5 py-2 text-left text-sm font-mono transition-colors",
-                opt === value ? "text-white bg-white/10" : "text-[#b6bac6] hover:bg-white/[0.07] hover:text-white"
+                opt === value ? "text-white bg-neutral-800" : "text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
               )}
             >
               <span>{opt}</span>
-              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0" />}
+              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0 text-white" />}
             </button>
           ))}
         </div>
@@ -243,15 +244,15 @@ function SelectDropdown({
         aria-expanded={open}
         aria-label={ariaLabel}
         onClick={() => setOpen((o) => !o)}
-        className="flex items-center justify-between w-full bg-white/[0.05] border border-white/10 rounded-xl pl-3.5 pr-3 py-2.5 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
+        className="flex items-center justify-between w-full bg-neutral-900 border border-neutral-800 rounded-xl pl-3.5 pr-3 py-2.5 text-sm text-neutral-100 focus:outline-none focus:border-neutral-700 transition-all"
       >
-        <span className={value ? "text-white" : "text-[#5e616e]"}>{value}</span>
-        <ChevronDown className={cn("w-4 h-4 text-[#8c8f9c] transition-transform", open && "rotate-180")} />
+        <span className={value ? "text-neutral-100" : "text-neutral-500"}>{value}</span>
+        <ChevronDown className={cn("w-4 h-4 text-neutral-400 transition-transform", open && "rotate-180")} />
       </button>
       {open && (
         <div
           role="listbox"
-          className="absolute z-30 mt-1 w-full rounded-xl border border-white/10 bg-[#15161c] shadow-2xl shadow-black/50 py-1 max-h-56 overflow-y-auto"
+          className="absolute z-30 mt-1 w-full rounded-xl border border-neutral-800 bg-neutral-900 shadow-2xl shadow-black/80 py-1 max-h-56 overflow-y-auto"
         >
           {options.map((opt) => (
             <button
@@ -266,12 +267,12 @@ function SelectDropdown({
               className={cn(
                 "w-full flex items-center justify-between px-3.5 py-2 text-left text-sm transition-colors",
                 opt === value
-                  ? "text-white bg-white/10"
-                  : "text-[#b6bac6] hover:bg-white/[0.07] hover:text-white"
+                  ? "text-white bg-neutral-800"
+                  : "text-neutral-400 hover:bg-neutral-800/60 hover:text-neutral-200"
               )}
             >
               <span>{opt}</span>
-              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0" />}
+              {opt === value && <CheckCircle className="w-3.5 h-3.5 shrink-0 text-white" />}
             </button>
           ))}
         </div>
@@ -542,20 +543,14 @@ export default function AdminPage() {
 
   const generateRandomCode = () => {
     const duration = newDurationHours || "24";
+    const durationTag = duration.replace(/[^A-Za-z0-9]/g, "") || "24";
     const letters = 'ABCDEFGHJKLMNPQRSTUVWXYZ'; 
     const numbers = '23456789'; 
-
-    let randomPart = '';
-    
-    for (let i = 0; i < 3; i++) {
-      randomPart += letters[Math.floor(Math.random() * letters.length)];
-    }
-    
-    for (let i = 0; i < 3; i++) {
-      randomPart += numbers[Math.floor(Math.random() * numbers.length)];
-    }
-
-    return `NOVA-${duration}-${randomPart}`;
+    const alphabet = `${letters}${numbers}`;
+    const values = new Uint32Array(16);
+    window.crypto.getRandomValues(values);
+    const randomPart = Array.from(values, (value) => alphabet[value % alphabet.length]).join("");
+    return `NOVA-${durationTag}-${randomPart}`;
   };
   const [newMaxRedemptions, setNewMaxRedemptions] = useState("1");
   const [newBlockrunApiKey, setNewBlockrunApiKey] = useState("");
@@ -1432,15 +1427,20 @@ export default function AdminPage() {
   
   if (!authenticated) {
     return (
-      <div className="min-h-screen bg-[#0d0d0d] flex items-center justify-center p-4">
-        <div className="w-full max-w-sm rounded-[28px] bg-[#0d0d11]/95 border border-white/10 p-8 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl">
+      <div className="admin-control-room min-h-screen bg-[#090a0f] text-neutral-100 flex items-center justify-center p-4 selection:bg-neutral-800">
+        <div className="w-full max-w-sm rounded-2xl bg-neutral-900/90 border border-neutral-800 p-8 shadow-2xl backdrop-blur-xl">
           <div className="flex justify-center mb-6">
-            <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/20">
-              <Shield className="w-8 h-8 text-rose-400" />
+            <div className="p-3 rounded-xl bg-neutral-800 border border-neutral-700/60 text-white">
+              <Shield className="w-7 h-7" />
             </div>
           </div>
-          <h1 className="text-xl font-semibold text-white text-center mb-1">Admin Access</h1>
-          <p className="text-xs text-[#8c8f9c] text-center mb-6">Enter the admin key to continue</p>
+          <div className="text-center space-y-1 mb-6">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md bg-neutral-800 border border-neutral-700/50 text-neutral-400 text-[10px] font-mono uppercase tracking-wider mb-1">
+              Admin Gateway
+            </div>
+            <h1 className="text-xl font-bold text-white tracking-tight">NOVA Control Room</h1>
+            <p className="text-xs text-neutral-400">Enter your administrative credentials to continue</p>
+          </div>
 
           <input
             type="password"
@@ -1453,22 +1453,22 @@ export default function AdminPage() {
               if (e.key === "Enter") handleLogin();
             }}
             placeholder="Enter admin key..."
-            className="w-full bg-white/[0.05] border border-white/10 rounded-2xl px-4 py-3 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all mb-3"
+            className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-sm text-neutral-100 placeholder-neutral-500 focus:outline-none focus:border-neutral-600 transition-all mb-3 font-mono"
           />
 
           {loginError && (
-            <p className="text-xs text-rose-400 mb-3 flex items-center gap-1.5">
-              <AlertTriangle className="w-3 h-3" />
-              {loginError}
-            </p>
+            <div className="p-2.5 rounded-lg bg-neutral-800 border border-red-500/30 text-xs text-red-300 mb-3 flex items-center gap-2">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-red-400" />
+              <span>{loginError}</span>
+            </div>
           )}
 
           <button
             type="button"
             onClick={handleLogin}
-            className="w-full px-4 py-3 rounded-2xl bg-white text-black hover:bg-white/90 text-xs font-semibold transition-all active:scale-95 shadow-md"
+            className="w-full px-4 py-3 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold tracking-wide transition-all active:scale-95 shadow-sm"
           >
-            Unlock
+            Authenticate
           </button>
         </div>
       </div>
@@ -1476,11 +1476,11 @@ export default function AdminPage() {
   }
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white">
+    <div className="admin-control-room min-h-screen bg-[#090a0f] text-neutral-100 selection:bg-neutral-800">
       
       {expandScreen && (
         <div
-          className="fixed inset-0 z-[100] flex flex-col bg-[#0d0d11]"
+          className="fixed inset-0 z-[100] flex flex-col bg-[#090a0f]"
           style={{ position: "fixed" }}
           onClick={() => setExpandScreen(false)}
           role="dialog"
@@ -1492,20 +1492,20 @@ export default function AdminPage() {
             onClick={(e) => e.stopPropagation()}
           >
             
-            <div className="flex items-center justify-between border-b border-white/10 px-5 py-3 flex-shrink-0">
-              <div className="flex items-center gap-2">
-                <p className="text-sm font-semibold text-white">System Prompt — Expanded Editor</p>
+            <div className="flex items-center justify-between border-b border-neutral-800 px-6 py-4 flex-shrink-0 bg-neutral-900/60 backdrop-blur-md">
+              <div className="flex items-center gap-3">
+                <p className="text-sm font-semibold text-white">System Prompt — Fullscreen Editor</p>
                 <span className={cn(
-                  "rounded-md border px-2 py-0.5 text-[10px] font-semibold",
-                  isSystemPromptEmpty ? "border-white/10 bg-white/5 text-[#8c8f9c]" : "border-amber-500/20 bg-amber-500/10 text-amber-400"
+                  "rounded-md border px-2 py-0.5 text-[10px] font-mono",
+                  isSystemPromptEmpty ? "border-neutral-800 bg-neutral-900 text-neutral-400" : "border-neutral-700 bg-neutral-800 text-neutral-200"
                 )}>
-                  {isSystemPromptEmpty ? "Not set" : "Custom override"}
+                  {isSystemPromptEmpty ? "Default (Not Set)" : "Custom Override"}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={() => setExpandScreen(false)}
-                className="rounded-full bg-white/5 p-2 text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white"
+                className="rounded-lg bg-neutral-900 border border-neutral-800 p-2 text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white"
                 aria-label="Close expanded editor"
               >
                 <X className="h-4 w-4" />
@@ -1513,30 +1513,26 @@ export default function AdminPage() {
             </div>
 
             
-            <div className="space-y-3 border-b border-white/10 px-5 py-3 flex-shrink-0">
-              <div className="flex flex-wrap items-center gap-2.5">
+            <div className="space-y-3 border-b border-neutral-800 px-6 py-3.5 flex-shrink-0 bg-neutral-900/30">
+              <div className="flex flex-wrap items-center gap-3">
                 <div className="flex flex-1 gap-2">
-                  <label className="mb-1 block text-[10px] font-medium text-[#8c8f9c]">Find <span className="text-[9px] text-[#5e616e]">(Ctrl+F)</span></label>
                   <input
                     type="text"
                     value={findText}
                     onChange={(e) => setFindText(e.target.value)}
-                    className="flex-1 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 font-mono text-xs text-white placeholder-[#5e616e] focus:border-white/20 focus:outline-none"
-                    placeholder="Text to find"
+                    className="flex-1 rounded-xl border border-neutral-800 bg-neutral-950 px-3.5 py-2 font-mono text-xs text-neutral-100 placeholder-neutral-500 focus:border-neutral-600 focus:outline-none"
+                    placeholder="Find (Ctrl+F)..."
                   />
                 </div>
                 <div className="flex flex-1 gap-2">
-                  <label className="mb-1 block text-[10px] font-medium text-[#8c8f9c]">Replace <span className="text-[9px] text-[#5e616e]">(Ctrl+H)</span></label>
                   <input
                     type="text"
                     value={replaceText}
                     onChange={(e) => setReplaceText(e.target.value)}
-                    className="flex-1 rounded-lg border border-white/10 bg-white/[0.05] px-3 py-2 font-mono text-xs text-white placeholder-[#5e616e] focus:border-white/20 focus:outline-none"
-                    placeholder="Replacement text"
+                    className="flex-1 rounded-xl border border-neutral-800 bg-neutral-950 px-3.5 py-2 font-mono text-xs text-neutral-100 placeholder-neutral-500 focus:border-neutral-600 focus:outline-none"
+                    placeholder="Replace (Ctrl+H)..."
                   />
                 </div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
                 <button
                   type="button"
                   onClick={() => {
@@ -1545,72 +1541,72 @@ export default function AdminPage() {
                     setSettings((s) => ({ ...s, SYSTEM_PROMPT: current.split(findText).join(replaceText) }));
                   }}
                   disabled={!findText}
-                  className="rounded-lg bg-white/10 px-3 py-1.5 text-[11px] font-semibold text-white transition-all active:scale-95 hover:bg-white/15 disabled:opacity-50"
+                  className="rounded-xl bg-white hover:bg-neutral-200 text-black px-4 py-2 text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                 >
                   Replace All
                 </button>
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 bg-neutral-900 border border-neutral-800 rounded-xl p-1">
                   <button
                     type="button"
                     onClick={() => goToMatch(matchIndex - 1)}
                     disabled={!findText}
-                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+                    className="rounded-lg px-2.5 py-1 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40"
                     aria-label="Previous match"
                   >
-                    Previous
+                    Prev
                   </button>
-                  <span className="text-[10px] text-[#6d7288]">
+                  <span className="text-[11px] text-neutral-400 font-mono px-1">
                     {findText
-                      ? `match ${findMatches.length ? matchIndex + 1 : 0} of ${findMatches.length}`
-                      : "Enter text to find"}
+                      ? `${findMatches.length ? matchIndex + 1 : 0}/${findMatches.length}`
+                      : "0/0"}
                   </span>
                   <button
                     type="button"
                     onClick={() => goToMatch(matchIndex + 1)}
                     disabled={!findText}
-                    className="rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-[11px] font-medium text-white transition-colors hover:bg-white/10 disabled:opacity-50"
+                    className="rounded-lg px-2.5 py-1 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-800 disabled:opacity-40"
                     aria-label="Next match"
                   >
                     Next
                   </button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <div className="flex items-center gap-1.5 p-1 rounded-lg bg-white/5 border border-white/5">
-                  <label className="text-[10px] text-[#6d7288] mr-1">Go to line <span className="text-[9px]">(Ctrl+G)</span></label>
+              <div className="flex flex-wrap items-center gap-3">
+                <div className="flex items-center gap-2 p-1 rounded-xl bg-neutral-900 border border-neutral-800">
+                  <span className="text-[11px] text-neutral-400 ml-2">Go to line</span>
                   <input
                     type="number"
                     min="1"
                     value={goToLineValue}
                     onChange={(e) => setGoToLineValue(e.target.value)}
                     onKeyDown={(e) => e.key === "Enter" && handleGoToLine()}
-                    className="w-16 rounded-md border border-white/10 bg-white/[0.05] px-2 py-1 font-mono text-[10px] text-white placeholder-[#5e616e] focus:border-white/20 focus:outline-none"
+                    className="w-16 rounded-lg border border-neutral-800 bg-neutral-950 px-2 py-1 font-mono text-xs text-neutral-100 placeholder-neutral-500 focus:border-neutral-600 focus:outline-none"
                     placeholder="Line"
                   />
                   <button
                     type="button"
                     onClick={handleGoToLine}
-                    className="px-2 py-1 rounded-md bg-white/10 hover:bg-white/15 text-[10px] font-medium text-white transition-colors"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-800 hover:bg-neutral-700 text-xs font-medium text-neutral-200 transition-colors"
                   >
                     Go
                   </button>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-[#6d7288] border-l border-white/10 pl-2">
-                  <label className="flex items-center gap-1.5 cursor-pointer">
+                <div className="flex items-center gap-4 text-xs text-neutral-400 border-l border-neutral-800 pl-3">
+                  <label className="flex items-center gap-2 cursor-pointer hover:text-neutral-200 transition-colors">
                     <input
                       type="checkbox"
                       checked={showLineNumbers}
                       onChange={(e) => setShowLineNumbers(e.target.checked)}
-                      className="rounded border-white/20 text-amber-400 w-3.5 h-3.5"
+                      className="rounded border-neutral-700 bg-neutral-900 text-white w-3.5 h-3.5 accent-neutral-200"
                     />
                     Line numbers
                   </label>
-                  <label className="flex items-center gap-1.5 cursor-pointer">
+                  <label className="flex items-center gap-2 cursor-pointer hover:text-neutral-200 transition-colors">
                     <input
                       type="checkbox"
                       checked={wrapLines}
                       onChange={(e) => setWrapLines(e.target.checked)}
-                      className="rounded border-white/20 text-amber-400 w-3.5 h-3.5"
+                      className="rounded border-neutral-700 bg-neutral-900 text-white w-3.5 h-3.5 accent-neutral-200"
                     />
                     Word wrap
                   </label>
@@ -1618,13 +1614,11 @@ export default function AdminPage() {
               </div>
             </div>
 
-            
-            <div className="relative flex-1 overflow-hidden min-h-0">
-              
+            <div className="relative flex-1 overflow-hidden min-h-0 bg-neutral-950">
               {showLineNumbers && (
                 <div
                   ref={lineNumbersRef}
-                  className="absolute left-0 top-0 bottom-0 w-10 bg-[#0a0a0c]/80 border-r border-white/5 flex flex-col overflow-hidden pointer-events-none z-10"
+                  className="absolute left-0 top-0 bottom-0 w-12 bg-neutral-900/60 border-r border-neutral-800 flex flex-col overflow-hidden pointer-events-none z-10 select-none"
                 >
                   {generateLineNumbers(settings.SYSTEM_PROMPT ?? "", getActiveLineNumber())}
                 </div>
@@ -1632,7 +1626,7 @@ export default function AdminPage() {
               <div
                 ref={backdropRef}
                 aria-hidden="true"
-                className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words p-4 font-mono text-sm leading-relaxed text-transparent"
+                className="pointer-events-none absolute inset-0 overflow-hidden whitespace-pre-wrap break-words p-5 font-mono text-sm leading-relaxed text-transparent"
               >
                 <HighlightedText text={settings.SYSTEM_PROMPT ?? ""} find={findText} activeIndex={matchIndex} />
               </div>
@@ -1643,28 +1637,27 @@ export default function AdminPage() {
                 onScroll={syncBackdropScroll}
                 onKeyDown={handleEditorKeyDown}
                 spellCheck={false}
-                className="absolute inset-0 h-full w-full resize-none whitespace-pre-wrap break-words border-0 bg-transparent p-4 font-mono text-sm leading-relaxed text-white caret-white outline-none placeholder-[#5e616e] focus:outline-none"
+                className="absolute inset-0 h-full w-full resize-none whitespace-pre-wrap break-words border-0 bg-transparent p-5 font-mono text-sm leading-relaxed text-neutral-100 caret-white outline-none placeholder-neutral-600 focus:outline-none"
                 style={{ 
-                  paddingLeft: showLineNumbers ? "44px" : "16px",
+                  paddingLeft: showLineNumbers ? "56px" : "20px",
                   whiteSpace: wrapLines ? "pre-wrap" : "pre" 
                 }}
                 placeholder="Enter the system prompt…"
               />
             </div>
 
-            
-            <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-3 flex-shrink-0">
+            <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-6 py-4 flex-shrink-0 bg-neutral-900/60 backdrop-blur-md">
               <div className="flex items-center gap-3">
                 <button
                   type="button"
                   onClick={() => setSettings((s) => ({ ...s, SYSTEM_PROMPT: "" }))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
+                  className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
                 >
                   Clear
                 </button>
               </div>
               <div className="flex items-center gap-3">
-                <span className="text-[10px] text-[#6d7288]">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
+                <span className="text-xs text-neutral-500 font-mono">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
                 <button
                   type="button"
                   onClick={() =>
@@ -1674,14 +1667,14 @@ export default function AdminPage() {
                     )
                   }
                   disabled={loading}
-                  className="rounded-full bg-white px-4 py-2 text-xs font-semibold text-black transition-all active:scale-95 hover:bg-white/90 disabled:opacity-50"
+                  className="rounded-xl bg-white px-5 py-2 text-xs font-semibold text-black transition-all active:scale-95 hover:bg-neutral-200 disabled:opacity-40"
                 >
                   Save System Prompt
                 </button>
                 <button
                   type="button"
                   onClick={() => setExpandScreen(false)}
-                  className="rounded-full bg-white/10 px-4 py-2 text-xs font-semibold text-white transition-all active:scale-95 hover:bg-white/15"
+                  className="rounded-xl bg-neutral-900 border border-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 transition-all hover:bg-neutral-800 hover:text-white"
                 >
                   Done
                 </button>
@@ -1691,242 +1684,218 @@ export default function AdminPage() {
         </div>
       )}
       
-      <div className="sticky top-0 z-50 bg-[#0b0c0f]/95 backdrop-blur-xl border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-rose-500/10 border border-rose-500/20 shadow-[0_0_24px_rgba(244,63,94,0.08)]">
-              <Shield className="w-5 h-5 text-rose-400" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-semibold tracking-tight text-white">NOVA Control Room</h1>
-                <span className="rounded-md border border-emerald-400/20 bg-emerald-400/10 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-[0.12em] text-emerald-300">Admin</span>
-              </div>
-              <p className="text-[11px] text-[#8c8f9c]">Runtime configuration and access management</p>
-            </div>
-          </div>
-          <nav className="hidden md:flex items-center gap-1 rounded-xl border border-white/10 bg-white/[0.03] p-1" aria-label="Admin sections">
-            <a href="#runtime" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">Runtime</a>
-            <a href="#paid-codes" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">Paid codes</a>
-            <Link href="/gihreheiedjvdkvhdkjpp1/history" className="rounded-lg px-3 py-1.5 text-[11px] font-medium text-[#b7bbc7] transition-colors hover:bg-white/10 hover:text-white">History</Link>
-          </nav>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={loadCodes}
-              disabled={refreshingCodes}
-              className="rounded-lg p-2 text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white disabled:opacity-50"
-              title="Refresh code list"
-              aria-label="Refresh code list"
-            >
-              <RefreshCw className={cn("w-4 h-4", refreshingCodes && "animate-spin")} />
-            </button>
-            <button
-              type="button"
-              onClick={handleLogout}
-              className="rounded-lg border border-rose-400/20 bg-rose-500/10 px-3 py-1.5 text-xs font-medium text-rose-300 transition-colors hover:bg-rose-500/20"
-            >
-              Logout
-            </button>
-          </div>
-        </div>
-      </div>
-
-      
-      {message && (
-        <div className={cn(
-          "fixed top-4 right-4 z-50 px-4 py-2.5 rounded-2xl text-xs font-medium shadow-lg animate-in slide-in-from-top-2 duration-200",
-          message.type === "success" ? "bg-emerald-500/20 border border-emerald-500/30 text-emerald-400" : "bg-rose-500/20 border border-rose-500/30 text-rose-400"
-        )}>
+      <header className="sticky top-0 z-40 bg-[#090a0f]/90 backdrop-blur-md border-b border-neutral-800/80 px-6 sm:px-12 py-4 flex items-center justify-between">
+        <div className="flex items-center gap-3">
+          <Link
+            href="/"
+            className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-neutral-400 hover:text-white border border-neutral-800 text-xs font-medium transition-colors"
+          >
+            <ArrowLeft className="w-4 h-4" />
+            <span>Back to Chat</span>
+          </Link>
+          <div className="h-4 w-px bg-neutral-800 hidden sm:block" />
           <div className="flex items-center gap-2">
-            {message.type === "success" ? <CheckCircle className="w-3.5 h-3.5" /> : <AlertTriangle className="w-3.5 h-3.5" />}
-            {message.text}
+            <span className="text-xs font-semibold uppercase tracking-widest text-neutral-400 hidden sm:inline-block">
+              NOVA Control Room
+            </span>
+            <span className="px-2 py-0.5 rounded bg-neutral-800 border border-neutral-700/60 text-neutral-300 text-[10px] font-mono">
+              ADMIN
+            </span>
           </div>
         </div>
-      )}
 
-      
-      {storageStatus && (
-        <>
-          {storageStatus.mode === "local" && (
-            <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-blue-500/15 border-b border-blue-500/30">
-              <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-blue-300">
-                <Database className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-blue-200">LOCAL MODE</span>{" "}
-                  Running with local file-based storage. Data persists to .nova-data/ and survives server restarts.
-                </div>
-              </div>
-            </div>
-          )}
-          {!storageStatus.persisting && storageStatus.mode !== "local" && (
-            <div className="sticky top-[57px] z-40 px-4 py-2.5 bg-rose-500/15 border-b border-rose-500/30">
-              <div className="max-w-6xl mx-auto flex items-start gap-2 text-xs text-rose-300">
-                <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                <div>
-                  <span className="font-semibold text-rose-200">⚠ Storage is not persisting.</span>{" "}
-                  {storageStatus.mode === "memory"
-                    ? "No persistent store is configured (missing REDIS_URL / UPSTASH_REDIS_REST_URL). Admin edits, paid codes, and history are kept in memory only and will be lost on restart or across instances."
-                    : storageStatus.degraded
-                    ? "The configured store is unreachable/degraded, so writes are falling back to in-memory only. Check connectivity and credentials."
-                    : storageStatus.probeError
-                    ? `Storage roundtrip failed: ${storageStatus.probeError}`
-                    : "The storage roundtrip did not return the written value."}
-                  {" "}
-                  <span className="text-rose-400/80">Set the correct database env var in your host's environment settings.</span>
-                </div>
-              </div>
-            </div>
-          )}
-        </>
-      )}
+        <div className="flex items-center gap-3">
+          <nav className="hidden md:flex items-center gap-1 rounded-xl border border-neutral-800 bg-neutral-900/60 p-1" aria-label="Admin sections">
+            <a href="#runtime" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">Runtime</a>
+            <a href="#paid-codes" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">Paid Codes</a>
+            <Link href="/gihreheiedjvdkvhdkjpp1/history" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">History</Link>
+          </nav>
+          <button
+            type="button"
+            onClick={loadCodes}
+            disabled={refreshingCodes}
+            className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800/80 transition-colors disabled:opacity-40"
+            title="Refresh code list"
+            aria-label="Refresh code list"
+          >
+            <RefreshCw className={cn("w-4 h-4", refreshingCodes && "animate-spin")} />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="rounded-lg border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-800 hover:text-white"
+          >
+            Logout
+          </button>
+        </div>
+      </header>
 
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+      <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10 space-y-8">
+        <div className="space-y-3">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs font-mono">
+            <span>ADMINISTRATION</span>
+            <span>•</span>
+            <span>CONTROL ROOM</span>
+          </div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+            System & Runtime Management
+          </h1>
+          <p className="text-sm text-neutral-400 max-w-2xl leading-relaxed">
+            Configure live endpoints, provider credentials, model routing, system instructions, and paid access tokens.
+          </p>
+        </div>
+
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
-            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Active codes</p>
-            <p className="mt-1 text-xl font-semibold tracking-tight text-white">{activeCodeCount}</p>
+          <div className="border-y border-neutral-800 bg-neutral-900/30 p-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Active Codes</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-white">{activeCodeCount}</p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
-            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Redemptions</p>
-            <p className="mt-1 text-xl font-semibold tracking-tight text-white">{redeemedCodeCount}</p>
+          <div className="border-y border-neutral-800 bg-neutral-900/30 p-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Redemptions</p>
+            <p className="mt-2 text-2xl font-bold tracking-tight text-white">{redeemedCodeCount}</p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
-            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Storage</p>
-            <p className={cn("mt-1 text-sm font-semibold", storageStatus?.persisting || (storageStatus?.mode as string | undefined) === "local" ? "text-emerald-300" : "text-rose-300")}>
-              {(storageStatus?.mode as string | undefined) === "local" ? "Local" : storageStatus?.persisting ? "Persistent" : "Check connection"}
+          <div className="border-y border-neutral-800 bg-neutral-900/30 p-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Storage Mode</p>
+            <p className={cn("mt-2 text-sm font-semibold font-mono", storageStatus?.persisting || (storageStatus?.mode as string | undefined) === "local" ? "text-emerald-400" : "text-red-400")}>
+              {(storageStatus?.mode as string | undefined) === "local" ? "LOCAL PERSIST" : storageStatus?.persisting ? "REDIS PERSIST" : "IN-MEMORY ONLY"}
             </p>
           </div>
-          <div className="rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3.5">
-            <p className="text-[10px] font-medium uppercase tracking-[0.16em] text-[#747987]">Maintenance</p>
-            <p className={cn("mt-1 text-sm font-semibold", settings.maintenanceMode ? "text-amber-300" : "text-emerald-300")}>
-              {settings.maintenanceMode ? "Enabled" : "Operational"}
+          <div className="border-y border-neutral-800 bg-neutral-900/30 p-3">
+            <p className="text-xs font-medium uppercase tracking-wider text-neutral-400">Maintenance</p>
+            <p className={cn("mt-2 text-sm font-semibold font-mono", settings.maintenanceMode ? "text-amber-400" : "text-emerald-400")}>
+              {settings.maintenanceMode ? "ENABLED" : "OPERATIONAL"}
             </p>
           </div>
         </div>
 
-        {/* Global Settings Section */}
-        <section id="runtime" className="scroll-mt-24">
-          <div className="flex flex-wrap items-center gap-2.5 mb-4">
-            <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
-              <Key className="w-4 h-4 text-[#8c8f9c]" />
-            </div>
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">Runtime Configuration</h2>
-              <p className="text-[10px] text-[#8c8f9c]">Edit the active runtime configuration values and audit previous changes.</p>
+        <section id="runtime" className="space-y-4 scroll-mt-24">
+          <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <div className="flex items-center gap-2">
+              <Key className="w-4 h-4 text-neutral-400" />
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+                Runtime Configuration
+              </h2>
             </div>
             <Link
               href="/gihreheiedjvdkvhdkjpp1/history"
-              className="ml-auto text-[10px] font-semibold text-amber-400 bg-amber-500/10 px-3 py-1.5 rounded-full hover:bg-amber-500/15 transition-colors"
+              className="text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 px-3 py-1.5 rounded-lg hover:bg-neutral-800 transition-colors"
             >
-              History
+              Audit History
             </Link>
           </div>
-          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-5 space-y-6">
-            {/* System Prompt (live, runtime-editable) */}
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5">
+
+          <div className="space-y-5">
+            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="bg-neutral-900/45 border-y border-neutral-800 py-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-sm font-semibold tracking-tight text-white">System Prompt</p>
+                  <p className="text-xs text-neutral-400 mt-0.5">Live runtime editor — applied on next chat request.</p>
+                </div>
                 <div className="flex items-center gap-2">
+                  <span className={cn(
+                    "px-2.5 py-1 rounded-md text-[10px] font-mono font-medium",
+                    isSystemPromptEmpty ? "bg-neutral-900 text-neutral-500 border border-neutral-800" : "bg-neutral-800 text-neutral-200 border border-neutral-700"
+                  )}>
+                    {isSystemPromptEmpty ? "Default" : "Custom Override"}
+                  </span>
                   <button
                     type="button"
                     onClick={() => setExpandScreen(true)}
-                    className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-xs font-medium text-neutral-200 transition-colors"
                   >
                     <Maximize2 className="w-3.5 h-3.5" />
-                    Expand Screen
+                    Fullscreen
                   </button>
                 </div>
-                <span className={cn(
-                  "px-2 py-0.5 rounded-md text-[10px] font-semibold shrink-0",
-                  isSystemPromptEmpty ? "bg-white/5 text-[#8c8f9c] border border-white/10" : "bg-amber-500/10 text-amber-400 border border-amber-500/20"
-                )}>
-                  {isSystemPromptEmpty ? "Not set" : "Custom override"}
-                </span>
-              </div>
-
-              <div>
-                <p className="text-xs font-semibold tracking-tight text-white">System Prompt</p>
-                <p className="text-[11px] text-[#6d7288]">Live runtime editor — changes apply on the next chat request. Use Expand Screen for find &amp; replace and line jumps.</p>
               </div>
 
               <textarea
                 value={settings.SYSTEM_PROMPT ?? ""}
                 onChange={(e) => setSettings((s) => ({ ...s, SYSTEM_PROMPT: e.target.value }))}
-                rows={10}
+                rows={6}
                 spellCheck={false}
-                className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-y leading-relaxed"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl p-4 text-xs text-neutral-200 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all resize-y leading-relaxed"
                 placeholder="Enter the system prompt…"
               />
-              <div className="flex items-center gap-3 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, SYSTEM_PROMPT: "" }))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
-                >
-                  Clear
-                </button>
-                <span className="text-[10px] text-[#6d7288]">{(settings.SYSTEM_PROMPT ?? "").length} chars</span>
+              <div className="flex items-center justify-between pt-1">
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, SYSTEM_PROMPT: "" }))}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
+                  >
+                    Clear
+                  </button>
+                  <span className="text-xs text-neutral-500 font-mono">{(settings.SYSTEM_PROMPT ?? "").length} characters</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => saveGlobalSettings({ SYSTEM_PROMPT: settings.SYSTEM_PROMPT ?? "" }, { label: "Update system prompt", successText: "System prompt applied!" })}
                   disabled={loading}
-                  className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                 >
                   <Save className="w-3.5 h-3.5" />
-                  Apply
+                  Apply Prompt
                 </button>
               </div>
             </div>
 
-            {/* Initial Chat Prompt (live, runtime-editable) */}
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5">
+            <div className="bg-neutral-900/45 border-y border-neutral-800 py-4 space-y-3">
               <div>
-                <p className="text-xs font-semibold tracking-tight text-white">Initial Chat Prompt</p>
-                <p className="text-[11px] text-[#6d7288]">Appended to the system prompt on every message (or chat start). Live runtime editor — changes apply on the next chat request. Clear the field to fall back to the default.</p>
+                <p className="text-sm font-semibold tracking-tight text-white">Initial Chat Prompt</p>
+                <p className="text-xs text-neutral-400 mt-0.5">Appended to the system prompt. Clear the field to fall back to the default file.</p>
               </div>
 
               <textarea
                 value={settings.INITIAL_CHAT_PROMPT ?? ""}
                 onChange={(e) => setSettings((s) => ({ ...s, INITIAL_CHAT_PROMPT: e.target.value }))}
-                rows={4}
+                rows={5}
                 spellCheck={false}
-                className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-xs text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-y leading-relaxed"
+                className="w-full bg-neutral-950 border border-neutral-800 rounded-xl p-4 text-xs text-neutral-200 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all resize-y leading-relaxed"
                 placeholder="Enter the initial chat prompt…"
               />
-              <div className="flex items-center gap-3 flex-wrap">
-                <button
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, INITIAL_CHAT_PROMPT: fileInitialPrompt }))}
-                  disabled={!fileInitialPrompt}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  Load from initial_prompt.txt
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setSettings((s) => ({ ...s, INITIAL_CHAT_PROMPT: "" }))}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
-                >
-                  Clear (use default)
-                </button>
-                <span className="text-[10px] text-[#6d7288]">{(settings.INITIAL_CHAT_PROMPT ?? "").length} chars</span>
+              <div className="flex items-center justify-between pt-1 flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, INITIAL_CHAT_PROMPT: fileInitialPrompt }))}
+                    disabled={!fileInitialPrompt}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors disabled:opacity-40"
+                  >
+                    Load File Default
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSettings((s) => ({ ...s, INITIAL_CHAT_PROMPT: "" }))}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
+                  >
+                    Clear
+                  </button>
+                  <span className="text-xs text-neutral-500 font-mono">{(settings.INITIAL_CHAT_PROMPT ?? "").length} chars</span>
+                </div>
                 <button
                   type="button"
                   onClick={() => saveGlobalSettings({ INITIAL_CHAT_PROMPT: settings.INITIAL_CHAT_PROMPT ?? "" }, { label: "Update initial chat prompt", successText: "Initial chat prompt applied!" })}
                   disabled={loading}
-                  className="ml-auto flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                 >
                   <Save className="w-3.5 h-3.5" />
                   Apply
                 </button>
               </div>
             </div>
+            </div>
 
-            {/* Apply Initial Prompt to Every Message Toggle */}
-            <div className="rounded-xl bg-white/[0.03] border border-white/10 p-4 space-y-2.5">
+            <div className="border-y border-neutral-800 py-4 space-y-3">
               <div className="flex items-center justify-between gap-3">
-                <div className="flex items-center gap-2">
-                  <p className="text-xs font-semibold tracking-tight text-white">Apply Initial Prompt to Every Message</p>
+                <div>
+                  <p className="text-sm font-semibold tracking-tight text-white">Apply Initial Prompt to Every Message</p>
+                  <p className="text-xs text-neutral-400 mt-0.5">
+                    {settings.applyInitialPromptToEveryMessage
+                      ? "Enabled — Initial prompt is prepended to the system prompt on every turn."
+                      : "Disabled — Initial prompt is prepended only on the conversation start."}
+                  </p>
                 </div>
                 <button
                   type="button"
@@ -1934,20 +1903,15 @@ export default function AdminPage() {
                   aria-checked={Boolean(settings.applyInitialPromptToEveryMessage)}
                   onClick={() => setSettings((s) => ({ ...s, applyInitialPromptToEveryMessage: !s.applyInitialPromptToEveryMessage }))}
                   className={cn(
-                    "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                    settings.applyInitialPromptToEveryMessage ? "bg-amber-500" : "bg-white/10"
+                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer",
+                    settings.applyInitialPromptToEveryMessage ? "bg-white" : "bg-neutral-800"
                   )}
                   aria-label={settings.applyInitialPromptToEveryMessage ? "Enabled" : "Disabled"}
                 >
-                  <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", settings.applyInitialPromptToEveryMessage ? "translate-x-4" : "translate-x-0.5")} />
+                  <span className={cn("inline-block h-5 w-5 transform rounded-full bg-neutral-950 transition-transform", settings.applyInitialPromptToEveryMessage ? "translate-x-[22px]" : "translate-x-0.5")} />
                 </button>
               </div>
-              <p className="text-[11px] text-[#6d7288]">
-                {settings.applyInitialPromptToEveryMessage
-                  ? "Initial prompt is prepended to the system prompt on every message."
-                  : "Initial prompt is only prepended on chat start (first message)."}
-              </p>
-              <div className="flex justify-end">
+              <div className="flex justify-end pt-1">
                 <button
                   type="button"
                   onClick={() =>
@@ -1960,7 +1924,7 @@ export default function AdminPage() {
                     )
                   }
                   disabled={loading}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                 >
                   <Save className="w-3.5 h-3.5" />
                   Apply
@@ -1970,174 +1934,173 @@ export default function AdminPage() {
 
             <div className="grid gap-6 lg:grid-cols-2">
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-3 border-b border-neutral-800 pb-2">
                   <div>
-                    <p className="text-xs font-semibold tracking-tight text-white">Environment &amp; Provider Access</p>
-                    <p className="text-[11px] text-[#6d7288]">These values are used by the runtime when paid access is not active.</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Environment & Endpoints</p>
+                    <p className="text-[11px] text-neutral-500">Default fallback credentials for free tier.</p>
                   </div>
                   <button
                     type="button"
                     onClick={handleResetEnvironmentValues}
-                    className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.04] px-3 py-2 text-[11px] font-semibold text-[#c1c5d0] transition-colors hover:bg-white/10"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-xs font-medium text-neutral-300 hover:bg-neutral-800 transition-colors"
                   >
-                    <RefreshCw className="w-3.5 h-3.5" />
+                    <RefreshCw className="w-3 h-3" />
                     Reset
                   </button>
                 </div>
 
-                {/* Toggle row: fallback primary */}
-                <label className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] border border-white/10 px-4 py-3 cursor-pointer hover:bg-white/[0.05] transition-colors">
-                  <div className="pr-3">
-                    <span className="text-xs font-medium text-white">Make fallback endpoint primary</span>
-                    <p className="text-[10px] text-[#6d7288] mt-0.5">Swap primary/fallback endpoints and model IDs.</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(settings.useFallbackAsPrimary)}
-                    onClick={() => {
-                      const nextSettings = { ...settings, useFallbackAsPrimary: !settings.useFallbackAsPrimary };
-                      setSettings(nextSettings);
-                      setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(nextSettings, envValues));
-                    }}
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                      Boolean(settings.useFallbackAsPrimary) ? "bg-amber-400" : "bg-white/10"
-                    )}
-                  >
-                    <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", Boolean(settings.useFallbackAsPrimary) ? "translate-x-4" : "translate-x-0.5")} />
-                  </button>
-                </label>
+                <div className="space-y-2">
+                  <label className="flex items-center justify-between gap-3 rounded-xl bg-neutral-900/60 border border-neutral-800 p-3.5 cursor-pointer hover:bg-neutral-900 transition-colors">
+                    <div className="pr-2">
+                      <span className="text-xs font-medium text-white">Make fallback endpoint primary</span>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Swap primary and fallback provider endpoints.</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(settings.useFallbackAsPrimary)}
+                      onClick={() => {
+                        const nextSettings = { ...settings, useFallbackAsPrimary: !settings.useFallbackAsPrimary };
+                        setSettings(nextSettings);
+                        setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(nextSettings, envValues));
+                      }}
+                      className={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+                        Boolean(settings.useFallbackAsPrimary) ? "bg-white" : "bg-neutral-800"
+                      )}
+                    >
+                      <span className={cn("inline-block h-4 w-4 transform rounded-full bg-neutral-950 transition-transform", Boolean(settings.useFallbackAsPrimary) ? "translate-x-4" : "translate-x-0.5")} />
+                    </button>
+                  </label>
 
-                {/* Toggle row: string-based chat history */}
-                <label className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] border border-white/10 px-4 py-3 cursor-pointer hover:bg-white/[0.05] transition-colors">
-                  <div className="pr-3">
-                    <span className="text-xs font-medium text-white">String-based chat history</span>
-                    <p className="text-[10px] text-[#6d7288] mt-0.5">Inject history as text (for web-cookie models that reject message arrays).</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(settings.stringBasedChatHistory)}
-                    onClick={() => {
-                      const nextSettings = { ...settings, stringBasedChatHistory: !settings.stringBasedChatHistory };
-                      setSettings(nextSettings);
-                    }}
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                      Boolean(settings.stringBasedChatHistory) ? "bg-amber-400" : "bg-white/10"
-                    )}
-                  >
-                    <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", Boolean(settings.stringBasedChatHistory) ? "translate-x-4" : "translate-x-0.5")} />
-                  </button>
-                </label>
+                  <label className="flex items-center justify-between gap-3 rounded-xl bg-neutral-900/60 border border-neutral-800 p-3.5 cursor-pointer hover:bg-neutral-900 transition-colors">
+                    <div className="pr-2">
+                      <span className="text-xs font-medium text-white">String-based chat history</span>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Inject history as string (for web-cookie providers).</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(settings.stringBasedChatHistory)}
+                      onClick={() => {
+                        const nextSettings = { ...settings, stringBasedChatHistory: !settings.stringBasedChatHistory };
+                        setSettings(nextSettings);
+                      }}
+                      className={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+                        Boolean(settings.stringBasedChatHistory) ? "bg-white" : "bg-neutral-800"
+                      )}
+                    >
+                      <span className={cn("inline-block h-4 w-4 transform rounded-full bg-neutral-950 transition-transform", Boolean(settings.stringBasedChatHistory) ? "translate-x-4" : "translate-x-0.5")} />
+                    </button>
+                  </label>
 
-                {/* Toggle row: auto-detect web cookie models */}
-                <label className="flex items-center justify-between gap-3 rounded-xl bg-white/[0.03] border border-white/10 px-4 py-3 cursor-pointer hover:bg-white/[0.05] transition-colors">
-                  <div className="pr-3">
-                    <span className="text-xs font-medium text-white">Auto-detect web-cookie models</span>
-                    <p className="text-[10px] text-[#6d7288] mt-0.5">Auto-apply string history when a model ID contains "web".</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={Boolean(settings.autoDetectWebCookieModels)}
-                    onClick={() => {
-                      const nextSettings = { ...settings, autoDetectWebCookieModels: !settings.autoDetectWebCookieModels };
-                      setSettings(nextSettings);
-                    }}
-                    className={cn(
-                      "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                      Boolean(settings.autoDetectWebCookieModels) ? "bg-amber-400" : "bg-white/10"
-                    )}
-                  >
-                    <span className={cn("inline-block h-4 w-4 transform rounded-full bg-white transition-transform", Boolean(settings.autoDetectWebCookieModels) ? "translate-x-4" : "translate-x-0.5")} />
-                  </button>
-                </label>
+                  <label className="flex items-center justify-between gap-3 rounded-xl bg-neutral-900/60 border border-neutral-800 p-3.5 cursor-pointer hover:bg-neutral-900 transition-colors">
+                    <div className="pr-2">
+                      <span className="text-xs font-medium text-white">Auto-detect web-cookie models</span>
+                      <p className="text-[10px] text-neutral-400 mt-0.5">Auto-apply string history when model ID contains "web".</p>
+                    </div>
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={Boolean(settings.autoDetectWebCookieModels)}
+                      onClick={() => {
+                        const nextSettings = { ...settings, autoDetectWebCookieModels: !settings.autoDetectWebCookieModels };
+                        setSettings(nextSettings);
+                      }}
+                      className={cn(
+                        "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
+                        Boolean(settings.autoDetectWebCookieModels) ? "bg-white" : "bg-neutral-800"
+                      )}
+                    >
+                      <span className={cn("inline-block h-4 w-4 transform rounded-full bg-neutral-950 transition-transform", Boolean(settings.autoDetectWebCookieModels) ? "translate-x-4" : "translate-x-0.5")} />
+                    </button>
+                  </label>
+                </div>
 
-                <div className="grid gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">ADMIN_KEY</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">ADMIN_KEY</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.ADMIN_KEY}
                       onChange={(e) => handleAdminKeyChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="Admin key"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_URL</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">SEARXNG_URL</label>
                     <input
                       type="url"
                       value={currentEnvironmentInputs.SEARXNG_URL}
                       onChange={(e) => handleSearxngUrlChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="https://priv.au/search"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_FALLBACK_URLS</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">SEARXNG_FALLBACK_URLS</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.SEARXNG_FALLBACK_URLS}
                       onChange={(e) => handleSearxngFallbackUrlsChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="https://search.lumy.live/search,https://paulgo.io/search"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">SEARXNG_API_KEY</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">SEARXNG_API_KEY</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.SEARXNG_API_KEY}
                       onChange={(e) => handleSearxngApiKeyChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="SearXNG API key"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">PRIMARY_KEY</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">PRIMARY_KEY</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.PRIMARY_KEY}
                       onChange={(e) => handlePrimaryApiKeyChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="Primary API key"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">FALLBACK_KEY</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_KEY</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.FALLBACK_KEY}
                       onChange={(e) => handleFallbackApiKeyChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="Fallback API key"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">PRIMARY_ENDPOINT</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">PRIMARY_ENDPOINT</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.PRIMARY_ENDPOINT}
                       onChange={(e) => handlePrimaryBaseURLChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="Primary endpoint URL"
                     />
                   </div>
                   <div>
-                    <label className="block text-[10px] font-medium text-[#8c8f9c]">FALLBACK_ENDPOINT</label>
+                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_ENDPOINT</label>
                     <input
                       type="text"
                       value={currentEnvironmentInputs.FALLBACK_ENDPOINT}
                       onChange={(e) => handleFallbackBaseURLChange(e.target.value)}
-                      className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                       placeholder="Fallback endpoint URL"
                     />
                   </div>
                 </div>
-                <div className="flex justify-end pt-1">
+                <div className="flex justify-end pt-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -2158,67 +2121,71 @@ export default function AdminPage() {
                       )
                     }
                     disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    Apply
+                    Apply Endpoints
                   </button>
                 </div>
               </div>
 
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-3">
+                <div className="flex items-center justify-between gap-3 border-b border-neutral-800 pb-2">
                   <div>
-                    <p className="text-xs font-semibold tracking-tight text-white">Model Routing</p>
-                    <p className="text-[11px] text-[#6d7288]">Configure primary and fallback model IDs used by the provider layer.</p>
+                    <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Model Routing</p>
+                    <p className="text-[11px] text-neutral-500">Configure primary and fallback model IDs.</p>
                   </div>
                   <button
                     type="button"
                     onClick={resetPrimaryModelsToDefault}
-                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
                   >
-                    Reset primary defaults
+                    Reset Defaults
                   </button>
                 </div>
-                <div className="space-y-2">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {MODEL_KEYS.map((key) => (
                     <div key={key} className="grid gap-1">
-                      <label className="text-[10px] font-medium text-[#8c8f9c]">Primary model for {key}</label>
+                      <label className="text-[11px] font-medium text-neutral-400">Primary model for {key}</label>
                       <input
                         type="text"
                         value={effectivePrimaryModels[key] ?? ""}
                         onChange={(e) => setEffectivePrimaryModel(key, e.target.value)}
-                        className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                        className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                         placeholder={`Primary model for ${key}`}
                       />
                     </div>
                   ))}
                 </div>
-                <div className="flex items-center justify-between gap-3 pt-4 border-t border-white/10">
-                  <p className="text-[10px] font-medium text-[#8c8f9c]">Fallback model mappings</p>
+
+                <div className="flex items-center justify-between gap-3 pt-3 border-t border-neutral-800">
+                  <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">Fallback Mappings</p>
                   <button
                     type="button"
                     onClick={resetFallbackModelsToDefault}
-                    className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
+                    className="px-2.5 py-1 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
                   >
-                    Reset fallback defaults
+                    Reset Defaults
                   </button>
                 </div>
-                <div className="space-y-2">
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {MODEL_KEYS.map((key) => (
                     <div key={key} className="grid gap-1">
-                      <label className="text-[10px] font-medium text-[#8c8f9c]">Fallback model for {key}</label>
+                      <label className="text-[11px] font-medium text-neutral-400">Fallback model for {key}</label>
                       <input
                         type="text"
                         value={effectiveFallbackModels[key] ?? ""}
                         onChange={(e) => setEffectiveFallbackModel(key, e.target.value)}
-                        className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                        className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                         placeholder={`Fallback model for ${key}`}
                       />
                     </div>
                   ))}
                 </div>
-                <div className="flex justify-end pt-1">
+
+                <div className="flex justify-end pt-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -2231,80 +2198,80 @@ export default function AdminPage() {
                       )
                     }
                     disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    Apply
+                    Apply Routing
                   </button>
                 </div>
               </div>
             </div>
 
-            <div className="space-y-4 pt-4 border-t border-white/10">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold tracking-tight text-white">Free Tier &amp; Experience</p>
-                  <p className="text-[11px] text-[#6d7288]">Messages per chat before the free limit blocks the user.</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setFreeLimitText("20");
-                    setSettings((s) => ({ ...s, freeTierMessageLimit: 20 }));
-                  }}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
-                  title="Reset to the built-in default of 20"
-                >
-                  Reset to 20
-                </button>
-              </div>
-              <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Message limit per chat</label>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={freeLimitText}
-                  onChange={(e) => setFreeLimitText(e.target.value)}
-                  placeholder="20"
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
-                />
-                <p className="text-[9px] text-[#5e616e] mt-1">
-                  {(() => {
-                    const n = Number(freeLimitText);
-                    if (freeLimitText.trim().length === 0 || !Number.isFinite(n) || n < 0) return "Invalid or empty — will save as 20.";
-                    if (Math.floor(n) === 0) return "Free users are UNLIMITED — no message cap.";
-                    return `Free users get ${Math.floor(n)} messages per chat.`;
-                  })()}
-                </p>
-              </div>
-              <div className="flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => {
-                    
-                    const parsed = Number(freeLimitText);
-                    const limit =
-                      freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 0
-                        ? Math.floor(parsed)
-                        : 20;
-                    void saveGlobalSettings(
-                      { freeTierMessageLimit: limit },
-                      { label: `Update free tier message limit to ${limit === 0 ? "unlimited" : limit}`, successText: "Free tier limit applied!" }
-                    );
-                  }}
-                  disabled={loading}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Apply
-                </button>
-              </div>
-
-              <div className="space-y-3 pt-2">
+            <div className="space-y-5 pt-4 border-t border-neutral-800">
+              <div className="grid gap-4 lg:grid-cols-2">
+              <div className="border-y border-neutral-800 py-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold tracking-tight text-white">Welcome Screen</p>
-                    <p className="text-[11px] text-[#6d7288]">Optional text under "Start chatting with NOVA".</p>
+                    <p className="text-sm font-semibold tracking-tight text-white">Free Tier Message Limit</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">Maximum messages per chat before quota triggers (0 = unlimited).</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setFreeLimitText("20");
+                      setSettings((s) => ({ ...s, freeTierMessageLimit: 20 }));
+                    }}
+                    className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors whitespace-nowrap"
+                  >
+                    Reset to 20
+                  </button>
+                </div>
+                <div>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={freeLimitText}
+                    onChange={(e) => setFreeLimitText(e.target.value)}
+                    placeholder="20"
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
+                  />
+                  <p className="text-[11px] text-neutral-500 mt-1">
+                    {(() => {
+                      const n = Number(freeLimitText);
+                      if (freeLimitText.trim().length === 0 || !Number.isFinite(n) || n < 0) return "Invalid or empty — will save as 20.";
+                      if (Math.floor(n) === 0) return "Free users are UNLIMITED — no message cap.";
+                      return `Free users get ${Math.floor(n)} messages per chat.`;
+                    })()}
+                  </p>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const parsed = Number(freeLimitText);
+                      const limit =
+                        freeLimitText.trim().length > 0 && Number.isFinite(parsed) && parsed >= 0
+                          ? Math.floor(parsed)
+                          : 20;
+                      void saveGlobalSettings(
+                        { freeTierMessageLimit: limit },
+                        { label: `Update free tier message limit to ${limit === 0 ? "unlimited" : limit}`, successText: "Free tier limit applied!" }
+                      );
+                    }}
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply Limit
+                  </button>
+                </div>
+              </div>
+
+              <div className="border-y border-neutral-800 py-4 space-y-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-semibold tracking-tight text-white">Welcome Screen Subtitle</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">Optional subtitle shown beneath "Start chatting with NOVA".</p>
                   </div>
                   <button
                     type="button"
@@ -2312,17 +2279,16 @@ export default function AdminPage() {
                       setSettings((s) => ({ ...s, showWelcomeSubtitle: !s.showWelcomeSubtitle }))
                     }
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap",
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap",
                       settings.showWelcomeSubtitle
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
-                        : "bg-white/5 hover:bg-white/10 border-white/10 text-white"
+                        ? "bg-neutral-800 border-neutral-700 text-white"
+                        : "bg-neutral-950 hover:bg-neutral-900 border-neutral-800 text-neutral-400"
                     )}
-                    title={settings.showWelcomeSubtitle ? "Subtitle is visible on the welcome screen" : "Subtitle is hidden"}
                   >
                     {settings.showWelcomeSubtitle ? (
                       <>
                         <Eye className="w-3.5 h-3.5" />
-                        Shown
+                        Visible
                       </>
                     ) : (
                       <>
@@ -2338,10 +2304,10 @@ export default function AdminPage() {
                   rows={2}
                   maxLength={200}
                   placeholder="e.g. Ask anything — no filters, no limits."
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-none"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all resize-none"
                 />
-                <p className="text-[9px] text-[#5e616e] -mt-1.5">
-                  {(settings.welcomeSubtitle ?? "").length}/200 · Empty text hides the subtitle even when shown.
+                <p className="text-[11px] text-neutral-500 -mt-1">
+                  {(settings.welcomeSubtitle ?? "").length}/200 chars
                 </p>
                 <div className="flex justify-end">
                   <button
@@ -2356,20 +2322,19 @@ export default function AdminPage() {
                       )
                     }
                     disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    Apply
+                    Apply Subtitle
                   </button>
                 </div>
               </div>
 
-              {/* Thinking context */}
-              <div className="space-y-3 pt-2">
+              <div className="border-y border-neutral-800 py-4 space-y-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold tracking-tight text-white">Thinking Display</p>
-                    <p className="text-[11px] text-[#6d7288]">Show the model's reasoning text under the "Thinking…" timer. Off shows only the timer.</p>
+                    <p className="text-sm font-semibold tracking-tight text-white">Thinking Display Mode</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">Show the reasoning thoughts stream under the timer.</p>
                   </div>
                   <button
                     type="button"
@@ -2379,17 +2344,16 @@ export default function AdminPage() {
                       setSettings((s) => ({ ...s, showThinkingContext: !s.showThinkingContext }))
                     }
                     className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-[11px] font-medium transition-colors whitespace-nowrap",
+                      "flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-colors whitespace-nowrap",
                       settings.showThinkingContext
-                        ? "bg-emerald-500/15 border-emerald-500/30 text-emerald-300 hover:bg-emerald-500/25"
-                        : "bg-white/5 hover:bg-white/10 border-white/10 text-white"
+                        ? "bg-neutral-800 border-neutral-700 text-white"
+                        : "bg-neutral-950 hover:bg-neutral-900 border-neutral-800 text-neutral-400"
                     )}
-                    title={settings.showThinkingContext ? "Reasoning context is visible while thinking" : "Only the thinking timer is shown"}
                   >
                     {settings.showThinkingContext ? (
                       <>
                         <Eye className="w-3.5 h-3.5" />
-                        Shown
+                        Visible
                       </>
                     ) : (
                       <>
@@ -2409,141 +2373,27 @@ export default function AdminPage() {
                       )
                     }
                     disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
                     Apply
                   </button>
                 </div>
               </div>
-            </div>
 
-            
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
-              <div className="flex items-center justify-between gap-3 mb-4">
-                <div>
-                  <p className="text-xs font-semibold tracking-tight text-white">Maintenance Mode</p>
-                  <p className="text-[11px] text-[#6d7288]">Show a "site under fixes" page to all visitors. The admin page stays accessible so you can turn it off.</p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={Boolean(settings.maintenanceMode)}
-                  disabled={maintenanceSaving}
-                  onClick={async () => {
-                    const next = !settings.maintenanceMode;
-                    
-                    setSettings((s) => ({ ...s, maintenanceMode: next }));
-                    setMaintenanceSaving(true);
-                    try {
-                      
-                      
-                      
-                      
-                      
-                      
-                      
-                      if (next) {
-                        writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
-                      } else {
-                        clearLocalMaintenance();
-                      }
-                      broadcastMaintenanceChange();
-                      const ok = await saveGlobalSettings(
-                        {
-                          maintenanceMode: next,
-                          maintenanceMessage: settings.maintenanceMessage ?? "",
-                        },
-                        {
-                          label: `Maintenance mode ${next ? "ON" : "OFF"}`,
-                          successText: `Maintenance ${next ? "enabled" : "disabled"}!`,
-                        }
-                      );
-                      
-                      
-                      if (!ok) {
-                        setSettings((s) => ({ ...s, maintenanceMode: !next }));
-                        if (next) clearLocalMaintenance();
-                        else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
-                        broadcastMaintenanceChange();
-                      }
-                    } catch {
-                      setSettings((s) => ({ ...s, maintenanceMode: !next }));
-                      if (next) clearLocalMaintenance();
-                      else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
-                      broadcastMaintenanceChange();
-                    } finally {
-                      setMaintenanceSaving(false);
-                    }
-                  }}
-                  className={cn(
-                    "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
-                    settings.maintenanceMode ? "bg-emerald-500/80" : "bg-white/10"
-                  )}
-                  title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
-                >
-                  <span
-                    className={cn(
-                      "inline-block h-5 w-5 transform rounded-full bg-white shadow-sm transition-transform",
-                      settings.maintenanceMode ? "translate-x-[22px]" : "translate-x-0.5"
-                    )}
-                  />
-                </button>
               </div>
-              <div className="space-y-2">
-                <label className="block text-[10px] uppercase tracking-[0.18em] text-[#7a7e8a]">Custom message</label>
-                <textarea
-                  value={settings.maintenanceMessage ?? ""}
-                  onChange={(e) => setSettings((s) => ({ ...s, maintenanceMessage: e.target.value }))}
-                  rows={2}
-                  maxLength={280}
-                  placeholder="Website under fixes. Will be back soon."
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all resize-none"
-                />
-                <p className="text-[9px] text-[#5e616e] -mt-1.5">
-                  {(settings.maintenanceMessage ?? "").length}/280 · Empty = default "Website under fixes. Will be back soon."
-                </p>
-              </div>
-              <div className="flex justify-end mt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    
-                    
-                    if (Boolean(settings.maintenanceMode)) {
-                      writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
-                    } else {
-                      clearLocalMaintenance();
-                    }
-                    broadcastMaintenanceChange();
-                    saveGlobalSettings(
-                      {
-                        maintenanceMode: Boolean(settings.maintenanceMode),
-                        maintenanceMessage: settings.maintenanceMessage ?? "",
-                      },
-                      { label: "Update maintenance mode", successText: "Maintenance mode updated!" }
-                    );
-                  }}
-                  disabled={loading}
-                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Apply
-                </button>
-              </div>
-            </div>
 
-              <div className="space-y-4">
+              <div className="border-y border-neutral-800 py-4 space-y-4">
                 <div className="flex items-center justify-between gap-3">
                   <div>
-                    <p className="text-xs font-semibold tracking-tight text-white">Thinking Effort by Model</p>
-                    <p className="text-[11px] text-[#6d7288]">Default reasoning depth when DeepThink is enabled. Blank = built-in default.</p>
+                    <p className="text-sm font-semibold tracking-tight text-white">Thinking Effort Defaults</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">Default reasoning intensity when DeepThink is enabled.</p>
                   </div>
                   {allDefaultSnapshot ? (
                     <button
                       type="button"
                       onClick={handleUndoAllDefault}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
+                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors whitespace-nowrap"
                     >
                       <RotateCcw className="w-3.5 h-3.5" />
                       Undo
@@ -2552,8 +2402,7 @@ export default function AdminPage() {
                     <button
                       type="button"
                       onClick={handleSetAllAsDefault}
-                      className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors whitespace-nowrap"
-                      title="Copy every model's current value into the built-in defaults users get before customizing settings"
+                      className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors whitespace-nowrap"
                     >
                       Set all as default
                     </button>
@@ -2568,17 +2417,17 @@ export default function AdminPage() {
                     const overrideValue = settings.thinkEffort?.[key];
                     return (
                       <div key={key} className="grid gap-1">
-                        <label className="flex items-center gap-2">
-                          <span className="text-[10px] font-medium text-[#8c8f9c] min-w-[140px]">{key}</span>
+                        <label className="flex items-center gap-3">
+                          <span className="text-xs font-medium text-neutral-400 min-w-[140px] font-mono">{key}</span>
                           <EffortCombo
                             value={overrideValue ?? ""}
                             ariaLabel={`Thinking effort for ${key}`}
                             onChange={(v) => setThinkEffort(key, v)}
                           />
                         </label>
-                        <p className="text-[9px] text-[#5e616e] pl-[148px] -mt-0.5">
-                          default: <span className={cn("font-mono", overrideValue ? "text-[#6d7288]" : "text-[#8c8f9c]")}>{builtinDefault}</span>
-                          {overrideValue && <span> · override active</span>}
+                        <p className="text-[10px] text-neutral-500 pl-[152px] -mt-0.5 font-mono">
+                          default: <span className={overrideValue ? "text-neutral-500" : "text-neutral-300"}>{builtinDefault}</span>
+                          {overrideValue && <span className="text-neutral-400"> (override active)</span>}
                         </p>
                       </div>
                     );
@@ -2594,147 +2443,234 @@ export default function AdminPage() {
                       )
                     }
                     disabled={loading}
-                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    Apply
+                    Apply Thinking Defaults
                   </button>
                 </div>
-            </div>
+              </div>
 
-            
-            <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 space-y-4">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-xs font-semibold tracking-tight text-white">Connection Diagnostics</p>
-                  <p className="text-[11px] text-[#6d7288]">Ping the configured endpoint with a chosen model + thinking effort to verify wiring.</p>
+              <div className="border-y border-neutral-800 py-4">
+                <div className="flex items-center justify-between gap-3 mb-4">
+                  <div>
+                    <p className="text-sm font-semibold tracking-tight text-white">Maintenance Mode</p>
+                    <p className="text-xs text-neutral-400 mt-0.5">Displays a maintenance gate page to all visitors.</p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={Boolean(settings.maintenanceMode)}
+                    disabled={maintenanceSaving}
+                    onClick={async () => {
+                      const next = !settings.maintenanceMode;
+                      setSettings((s) => ({ ...s, maintenanceMode: next }));
+                      setMaintenanceSaving(true);
+                      try {
+                        if (next) {
+                          writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                        } else {
+                          clearLocalMaintenance();
+                        }
+                        broadcastMaintenanceChange();
+                        const ok = await saveGlobalSettings(
+                          {
+                            maintenanceMode: next,
+                            maintenanceMessage: settings.maintenanceMessage ?? "",
+                          },
+                          {
+                            label: `Maintenance mode ${next ? "ON" : "OFF"}`,
+                            successText: `Maintenance ${next ? "enabled" : "disabled"}!`,
+                          }
+                        );
+                        if (!ok) {
+                          setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                          if (next) clearLocalMaintenance();
+                          else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                          broadcastMaintenanceChange();
+                        }
+                      } catch {
+                        setSettings((s) => ({ ...s, maintenanceMode: !next }));
+                        if (next) clearLocalMaintenance();
+                        else writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                        broadcastMaintenanceChange();
+                      } finally {
+                        setMaintenanceSaving(false);
+                      }
+                    }}
+                    className={cn(
+                      "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
+                      settings.maintenanceMode ? "bg-white" : "bg-neutral-800"
+                    )}
+                    title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
+                  >
+                    <span
+                      className={cn(
+                        "inline-block h-5 w-5 transform rounded-full bg-neutral-950 shadow-sm transition-transform",
+                        settings.maintenanceMode ? "translate-x-[22px]" : "translate-x-0.5"
+                      )}
+                    />
+                  </button>
+                </div>
+                <div className="space-y-2">
+                  <label className="block text-[11px] font-medium text-neutral-400">Custom maintenance message</label>
+                  <textarea
+                    value={settings.maintenanceMessage ?? ""}
+                    onChange={(e) => setSettings((s) => ({ ...s, maintenanceMessage: e.target.value }))}
+                    rows={2}
+                    maxLength={280}
+                    placeholder="Website under fixes. Will be back soon."
+                    className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all resize-none"
+                  />
+                  <p className="text-[11px] text-neutral-500 -mt-1">
+                    {(settings.maintenanceMessage ?? "").length}/280 chars
+                  </p>
+                </div>
+                <div className="flex justify-end mt-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (Boolean(settings.maintenanceMode)) {
+                        writeLocalMaintenance({ mode: true, message: settings.maintenanceMessage ?? "" });
+                      } else {
+                        clearLocalMaintenance();
+                      }
+                      broadcastMaintenanceChange();
+                      saveGlobalSettings(
+                        {
+                          maintenanceMode: Boolean(settings.maintenanceMode),
+                          maintenanceMessage: settings.maintenanceMessage ?? "",
+                        },
+                        { label: "Update maintenance mode", successText: "Maintenance mode updated!" }
+                      );
+                    }}
+                    disabled={loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    Apply Maintenance
+                  </button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-end gap-3">
-                <div className="space-y-1">
-                  <label className="block text-[10px] font-medium text-[#8c8f9c]">Model</label>
-                  <SelectDropdown
-                    value={testModel}
-                    options={TEST_MODELS}
-                    ariaLabel="Model to test"
-                    onChange={setTestModel}
-                  />
+
+              <div className="border-y border-neutral-800 py-4 space-y-4">
+                <div>
+                  <p className="text-sm font-semibold tracking-tight text-white">Connection Diagnostics</p>
+                  <p className="text-xs text-neutral-400 mt-0.5">Ping the configured endpoint with chosen model and reasoning depth.</p>
                 </div>
-                <div className="space-y-1">
-                  <label className="block text-[10px] font-medium text-[#8c8f9c]">Thinking effort</label>
-                  <SelectDropdown
-                    value={testEffort}
-                    options={["none", "minimal", "low", "medium", "high", "xhigh"]}
-                    ariaLabel="Thinking effort to test"
-                    onChange={setTestEffort}
-                  />
+                <div className="flex flex-wrap items-end gap-3">
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-neutral-400">Model</label>
+                    <SelectDropdown
+                      value={testModel}
+                      options={TEST_MODELS}
+                      ariaLabel="Model to test"
+                      onChange={setTestModel}
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-[11px] font-medium text-neutral-400">Thinking Effort</label>
+                    <SelectDropdown
+                      value={testEffort}
+                      options={["none", "minimal", "low", "medium", "high", "xhigh"]}
+                      ariaLabel="Thinking effort to test"
+                      onChange={setTestEffort}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleRunTest}
+                    disabled={testLoading || loading}
+                    className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
+                  >
+                    {testLoading ? (
+                      <>
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                        Testing…
+                      </>
+                    ) : (
+                      <>
+                        <Zap className="w-3.5 h-3.5" />
+                        Run Test
+                      </>
+                    )}
+                  </button>
+                </div>
+
+                {testResult && (
+                  <div
+                    className={cn(
+                      "rounded-xl border p-4 text-xs font-mono",
+                      testResult.ok
+                        ? "border-emerald-500/30 bg-neutral-950 text-emerald-400"
+                        : "border-red-500/30 bg-neutral-950 text-red-400"
+                    )}
+                  >
+                    <div className="flex items-center gap-2 font-semibold">
+                      {testResult.ok ? (
+                        <CheckCircle className="w-4 h-4 text-emerald-400" />
+                      ) : (
+                        <AlertTriangle className="w-4 h-4 text-red-400" />
+                      )}
+                      {testResult.ok ? "Success" : "Failed"}
+                      <span className="ml-auto font-normal text-neutral-400 text-[11px]">
+                        {testResult.model} · effort {testResult.effort}
+                        {typeof testResult.latencyMs === "number" && ` · ${testResult.latencyMs}ms`}
+                      </span>
+                    </div>
+                    {testResult.ok ? (
+                      <p className="mt-2 text-neutral-300">
+                        Reply length: {testResult.replyLength} chars
+                        {testResult.replyPreview ? (
+                          <span className="block text-neutral-400 mt-1 truncate">“{testResult.replyPreview}”</span>
+                        ) : null}
+                      </p>
+                    ) : (
+                      <p className="mt-2 text-red-300 break-words">{testResult.error}</p>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="rounded-xl border border-red-500/20 bg-neutral-900/40 p-5 flex flex-wrap items-center justify-between gap-4">
+                <div>
+                  <p className="text-sm font-semibold tracking-tight text-red-400">Factory Reset</p>
+                  <p className="text-xs text-neutral-400 mt-0.5">Wipe all global configurations back to defaults with a 10s cancelable countdown.</p>
                 </div>
                 <button
                   type="button"
-                  onClick={handleRunTest}
-                  disabled={testLoading || loading}
-                  className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
+                  onClick={startResetCountdown}
+                  disabled={loading}
+                  className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-950/60 hover:bg-red-900/60 border border-red-500/40 text-red-400 text-xs font-medium transition-all active:scale-95 disabled:opacity-40"
                 >
-                  {testLoading ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      Testing…
-                    </>
-                  ) : (
-                    <>
-                      <Zap className="w-3.5 h-3.5" />
-                      Run Test
-                    </>
-                  )}
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset All Settings
                 </button>
               </div>
 
-              {testResult && (
-                <div
-                  className={cn(
-                    "rounded-xl border p-3.5 text-xs",
-                    testResult.ok
-                      ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
-                      : "border-red-500/30 bg-red-500/10 text-red-200"
-                  )}
-                >
-                  <div className="flex items-center gap-2 font-semibold">
-                    {testResult.ok ? (
-                      <CheckCircle className="w-4 h-4 text-emerald-400" />
-                    ) : (
-                      <AlertTriangle className="w-4 h-4 text-red-400" />
-                    )}
-                    {testResult.ok ? "Success" : "Failed"}
-                    <span className="ml-auto font-normal text-[#9aa0ad]">
-                      {testResult.model} · effort {testResult.effort}
-                      {typeof testResult.latencyMs === "number" && ` · ${testResult.latencyMs}ms`}
-                    </span>
-                  </div>
-                  {testResult.ok ? (
-                    <p className="mt-1.5 text-[#bdf0d3]">
-                      Reply length: {testResult.replyLength} chars
-                      {testResult.replyPreview ? (
-                        <span className="block text-[#8fbfa3] mt-1 truncate">“{testResult.replyPreview}”</span>
-                      ) : null}
-                    </p>
-                  ) : (
-                    <p className="mt-1.5 text-red-200/90 break-words">{testResult.error}</p>
-                  )}
-                </div>
-              )}
-            </div>
-
-            
-            <div className="rounded-2xl border border-red-500/20 bg-red-500/[0.04] p-5 flex flex-wrap items-center justify-between gap-4">
               <div>
-                <p className="text-xs font-semibold tracking-tight text-red-300/90">Global Reset</p>
-                <p className="text-[11px] text-[#6d7288] mt-0.5">Wipe every setting back to factory defaults. Requires confirmation and a 10s cancelable countdown.</p>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">Change Reason</label>
+                <input
+                  type="text"
+                  value={changeReason}
+                  onChange={(e) => setChangeReason(e.target.value)}
+                  placeholder="Brief description for audit log"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
+                />
               </div>
-              <button
-                type="button"
-                onClick={startResetCountdown}
-                disabled={loading}
-                className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-red-500/15 hover:bg-red-500/25 border border-red-500/30 text-red-300 text-xs font-semibold transition-all active:scale-95 disabled:opacity-50"
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-                Reset all settings
-              </button>
+              <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-neutral-800">
+                <p className="text-xs text-neutral-500">Each section saves independently and writes to the audit log.</p>
+                <button
+                  type="button"
+                  onClick={() => saveGlobalSettings({}, { label: "Updated global settings", successText: "Settings applied!" })}
+                  disabled={loading}
+                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  Apply All Settings
+                </button>
+              </div>
             </div>
-
-            
-            {resetConfirmOpen && (
-              <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm px-4">
-                <div className="w-full max-w-sm rounded-2xl border border-red-500/30 bg-[#15161c] p-6 space-y-4 shadow-2xl shadow-black/50">
-                  <div className="flex items-center gap-2 text-red-300">
-                    <AlertTriangle className="w-5 h-5" />
-                    <h3 className="text-sm font-semibold">Reset all settings?</h3>
-                  </div>
-                  <p className="text-[11px] text-[#8c8f9c] leading-relaxed">
-                    This will erase every global setting (endpoints, keys, models, prompts, free-tier limit, toggles) and restore factory defaults. This cannot be undone.
-                  </p>
-                  <div className="flex items-center justify-center gap-2 text-[11px] text-[#9aa0ad]">
-                    <Clock className="w-4 h-4" />
-                    Resetting in <span className="font-mono text-red-300 text-sm">{resetCountdown}s</span>
-                  </div>
-                  <div className="flex gap-3 pt-1">
-                    <button
-                      type="button"
-                      onClick={cancelResetCountdown}
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all active:scale-95"
-                    >
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      onClick={executeGlobalReset}
-                      className="flex-1 px-4 py-2.5 rounded-xl bg-red-500 hover:bg-red-500/90 text-white text-xs font-semibold transition-all active:scale-95"
-                    >
-                      Reset now
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
 
             <div>
               <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Change reason</label>
@@ -2763,20 +2699,19 @@ export default function AdminPage() {
 
         
         <section id="paid-codes" className="scroll-mt-24">
-          <div className="flex items-center gap-2.5 mb-4">
-            <div className="p-1.5 rounded-lg bg-white/5 border border-white/10">
-              <Crown className="w-4 h-4 text-amber-400" />
+          <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
+            <div className="flex items-center gap-2.5">
+              <Crown className="w-4 h-4 text-neutral-300" />
+              <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+                Paid Tier Codes
+              </h2>
+              <span className="text-[11px] text-neutral-400 bg-neutral-900 border border-neutral-800 px-2.5 py-0.5 rounded-md font-mono">{codes.length} codes</span>
             </div>
-            <div>
-              <h2 className="text-base font-semibold tracking-tight">Paid Tier Codes</h2>
-              <p className="text-[10px] text-[#8c8f9c]">Create, monitor, and revoke access codes.</p>
-            </div>
-            <span className="text-[10px] text-[#5e616e] bg-white/[0.04] px-2 py-0.5 rounded-md">{codes.length} codes</span>
             <button
               type="button"
               onClick={loadCodes}
               disabled={refreshingCodes}
-              className="ml-auto flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-medium text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors disabled:opacity-50"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 transition-colors disabled:opacity-40"
               title="Refresh code list"
             >
               <RefreshCw className={cn("w-3.5 h-3.5", refreshingCodes && "animate-spin")} />
@@ -2784,75 +2719,80 @@ export default function AdminPage() {
             </button>
           </div>
 
-          
-          <div className="rounded-2xl bg-white/[0.03] border border-white/10 p-5 mb-4">
-            <h3 className="text-xs font-semibold text-[#ccc] mb-3 flex items-center gap-1.5">
+          {/* Create New Code Card */}
+          <div className="border-y border-neutral-800 py-4 space-y-4">
+            <h3 className="text-xs font-semibold text-neutral-300 uppercase tracking-wider flex items-center gap-2">
               <Plus className="w-3.5 h-3.5" />
-              Create New Code
+              Create New Access Code
             </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-3">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Code</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">Code</label>
                 <div className="flex gap-2">
                   <input
                     type="text"
                     value={newCode}
-                    onChange={(e) => setNewCode(e.target.value)}
-                    className="flex-1 bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                    onChange={(e) => setNewCode(e.target.value.toUpperCase().slice(0, PAID_CODE_MAX_LENGTH))}
+                    maxLength={PAID_CODE_MAX_LENGTH}
+                    autoComplete="off"
+                    autoCorrect="off"
+                    autoCapitalize="characters"
+                    spellCheck={false}
+                    className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                     placeholder="e.g. NOVA-PREMIUM-2025"
                   />
                   <button
                     type="button"
                     onClick={() => setNewCode(generateRandomCode())}
-                    className="flex items-center gap-1.5 px-3.5 py-2 text-[10px] font-medium text-[#8c8f9c] hover:text-white hover:bg-white/10 border border-white/10 rounded-xl transition-colors whitespace-nowrap"
-                    title="Generate random code: NOVA-{duration}-{3letters}{3numbers}"
+                    className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-300 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl transition-colors whitespace-nowrap"
+                    title="Generate a cryptographically random paid code"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
-                    Generate
+                    Gen
                   </button>
                 </div>
               </div>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Access Duration (Hours)</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">Access Duration (Hours)</label>
                 <input
                   type="number"
                   min="0.02"
                   step="0.01"
                   value={newDurationHours}
                   onChange={(e) => setNewDurationHours(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Maximum Redemptions</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">Maximum Redemptions</label>
                 <input
                   type="number"
                   min="1"
                   step="1"
                   value={newMaxRedemptions}
                   onChange={(e) => setNewMaxRedemptions(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                 />
               </div>
             </div>
-            <div className="space-y-3 mb-3">
+            <div className="space-y-3">
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">MAIN_BASED_URL_KEY (for this code)</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">MAIN_BASED_URL_KEY (for this code)</label>
                 <input
                   type="text"
                   value={newBlockrunApiKey}
                   onChange={(e) => setNewBlockrunApiKey(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                   placeholder="Enter primary API key for this code..."
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">FALLBACK_API_KEY (for this code)</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_API_KEY (for this code)</label>
                 <input
                   type="text"
                   value={newFallbackApiKey}
                   onChange={(e) => setNewFallbackApiKey(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                   placeholder="Enter fallback API key for this code..."
                 />
               </div>
@@ -2860,37 +2800,37 @@ export default function AdminPage() {
                 type="button"
                 onClick={handleSetCurrentCodeTokens}
                 disabled={loading}
-                className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors disabled:opacity-40"
               >
                 Use current global key values
               </button>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">MAIN_BASED_URL (for this code)</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">MAIN_BASED_URL (for this code)</label>
                 <input
                   type="text"
                   value={newBaseUrl}
                   onChange={(e) => setNewBaseUrl(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                   placeholder="Enter primary endpoint URL for this code..."
                 />
               </div>
               <div>
-                <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">FALLBACK_BASED_URL (for this code)</label>
+                <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_BASED_URL (for this code)</label>
                 <input
                   type="text"
                   value={newFallbackBaseUrl}
                   onChange={(e) => setNewFallbackBaseUrl(e.target.value)}
-                  className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2 text-sm text-white font-mono placeholder-[#5e616e] focus:outline-none focus:border-white/20 transition-all"
+                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
                   placeholder="Enter fallback endpoint URL for this code..."
                 />
               </div>
             </div>
-            <div className="flex justify-end">
+            <div className="flex justify-end pt-1">
               <button
                 type="button"
                 onClick={handleAddCode}
                 disabled={loading || !newCode.trim() || Number(newDurationHours) <= 0 || Number(newMaxRedemptions) < 1}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500/20 border border-amber-500/30 text-amber-400 text-xs font-semibold hover:bg-amber-500/30 transition-all active:scale-95 disabled:opacity-50"
+                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Create Code
@@ -2898,13 +2838,13 @@ export default function AdminPage() {
             </div>
           </div>
 
-          
+          {/* Code List */}
           {codes.length === 0 ? (
-            <div className="text-center py-8 text-xs text-[#5e616e] bg-white/[0.02] border border-white/5 rounded-2xl">
-              No codes created yet
+            <div className="text-center py-10 text-xs text-neutral-500 bg-neutral-900/20 border border-neutral-800 rounded-2xl">
+              No access codes created yet
             </div>
           ) : (
-            <div className="space-y-2">
+            <div className="space-y-3">
               {codes.map((code) => {
                 const redemptionCount = code.redemptionCount ?? code.redeemedUserIds?.length ?? Number(code.redeemed);
                 const maxRedemptions = code.maxRedemptions ?? 1;
@@ -2914,42 +2854,35 @@ export default function AdminPage() {
                 return (
                   <div
                     key={code.code}
-                    className={cn(
-                      "rounded-2xl border p-4 transition-colors",
-                      isExpired
-                        ? "bg-rose-500/5 border-rose-500/20"
-                        : redemptionCount > 0
-                        ? "bg-emerald-500/5 border-emerald-500/20"
-                        : "bg-white/[0.03] border-white/10"
-                    )}
+                    className="border-y border-neutral-800 bg-neutral-900/25 px-2 py-4 transition-colors"
                   >
                     <div className="flex items-center justify-between mb-3">
-                      <div className="flex items-center gap-2.5">
-                        <span className="text-sm font-mono font-semibold text-white">{code.code}</span>
+                      <div className="flex items-center gap-3">
+                        <span className="text-sm font-mono font-bold text-white">{code.code}</span>
                         {isExpired ? (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-neutral-800 text-neutral-400 border border-neutral-700">
                             Expired
                           </span>
                         ) : isAtCapacity ? (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-500/30">
                             Fully Redeemed
                           </span>
                         ) : redemptionCount > 0 ? (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-emerald-950/60 text-emerald-400 border border-emerald-500/30">
                             Active
                           </span>
                         ) : (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                          <span className="px-2.5 py-0.5 rounded-md text-[10px] font-mono font-semibold bg-neutral-800 text-neutral-300 border border-neutral-700">
                             Ready
                           </span>
                         )}
                       </div>
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleResetCode(code.code)}
                           disabled={loading}
-                          className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors"
+                          className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
                           title="Reset code (make available again)"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
@@ -2958,7 +2891,7 @@ export default function AdminPage() {
                           type="button"
                           onClick={() => handleDeleteCode(code.code)}
                           disabled={loading}
-                          className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-rose-400 hover:bg-rose-500/10 transition-colors"
+                          className="p-2 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors"
                           title="Delete code"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -2966,100 +2899,102 @@ export default function AdminPage() {
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-[#8c8f9c] mb-2 flex items-center gap-1.5">
-                      <Clock className="w-3 h-3" />
-                      {hasStarted && code.expiresAt
-                        ? `Expires: ${new Date(code.expiresAt).toLocaleString()}`
-                        : `Duration: ${(code.durationMinutes ?? 0) / 60} hours`}
+                    <div className="text-xs text-neutral-400 mb-1 flex items-center gap-2">
+                      <Clock className="w-3.5 h-3.5 text-neutral-500" />
+                      <span>
+                        {hasStarted && code.expiresAt
+                          ? `Expires: ${new Date(code.expiresAt).toLocaleString()}`
+                          : `Duration: ${(code.durationMinutes ?? 0) / 60} hours`}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-[#8c8f9c] mb-2">
+                    <div className="text-xs text-neutral-500 font-mono mb-2">
                       Redemptions: {redemptionCount} / {maxRedemptions}
                     </div>
 
-                    
+                    {/* Edit Form */}
                     {editingCode === code.code ? (
-                      <div className="space-y-2 mt-2 p-3 rounded-xl bg-white/[0.03] border border-white/10">
+                      <div className="space-y-3 mt-3 p-4 rounded-xl bg-neutral-950 border border-neutral-800">
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">Access Duration (Hours)</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">Access Duration (Hours)</label>
                           <input
                             type="number"
                             min="0.02"
                             step="0.01"
                             value={editDurationHours}
                             onChange={(e) => setEditDurationHours(e.target.value)}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">Maximum Redemptions</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">Maximum Redemptions</label>
                           <input
                             type="number"
                             min="1"
                             step="1"
                             value={editMaxRedemptions}
                             onChange={(e) => setEditMaxRedemptions(e.target.value)}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         {hasStarted && (
-                        <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">Expiry Date</label>
-                          <input
-                            type="datetime-local"
-                            value={editExpiry}
-                            onChange={(e) => setEditExpiry(e.target.value)}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-white/20 transition-all"
-                          />
-                        </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-neutral-400 mb-1">Expiry Date</label>
+                            <input
+                              type="datetime-local"
+                              value={editExpiry}
+                              onChange={(e) => setEditExpiry(e.target.value)}
+                              className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
+                            />
+                          </div>
                         )}
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">MAIN_BASED_URL_KEY</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">MAIN_BASED_URL_KEY</label>
                           <input
                             type="text"
                             value={editTokens?.MAIN_BASED_URL_KEY || ""}
                             onChange={(e) => setEditTokens({ ...editTokens!, MAIN_BASED_URL_KEY: e.target.value })}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">FALLBACK_API_KEY</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_API_KEY</label>
                           <input
                             type="text"
                             value={editTokens?.FALLBACK_API_KEY || ""}
                             onChange={(e) => setEditTokens({ ...editTokens!, FALLBACK_API_KEY: e.target.value })}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">MAIN_BASED_URL</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">MAIN_BASED_URL</label>
                           <input
                             type="text"
                             value={editTokens?.MAIN_BASED_URL || ""}
                             onChange={(e) => setEditTokens({ ...editTokens!, MAIN_BASED_URL: e.target.value })}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         <div>
-                          <label className="block text-[10px] font-medium text-[#8c8f9c] mb-0.5">FALLBACK_BASED_URL</label>
+                          <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_BASED_URL</label>
                           <input
                             type="text"
                             value={editTokens?.FALLBACK_BASED_URL || ""}
                             onChange={(e) => setEditTokens({ ...editTokens!, FALLBACK_BASED_URL: e.target.value })}
-                            className="w-full bg-white/[0.05] border border-white/10 rounded-lg px-2.5 py-1.5 text-xs text-white font-mono focus:outline-none focus:border-white/20 transition-all"
+                            className="w-full bg-neutral-900 border border-neutral-800 rounded-lg px-3 py-1.5 text-xs text-neutral-100 font-mono focus:outline-none focus:border-neutral-600 transition-all"
                           />
                         </div>
                         <button
                           type="button"
                           onClick={handleSetCurrentEditTokens}
-                          className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-medium text-white transition-colors"
+                          className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 text-xs font-medium text-neutral-300 transition-colors"
                         >
-                          Set the current one from global settings
+                          Use Current Global Values
                         </button>
-                        <div className="flex justify-end gap-2">
+                        <div className="flex justify-end gap-2 pt-2">
                           <button
                             type="button"
                             onClick={() => { setEditingCode(null); setEditTokens(null); setEditExpiry(""); setEditDurationHours(""); setEditMaxRedemptions(""); }}
-                            className="px-3 py-1.5 rounded-lg text-[10px] font-medium text-[#ccc] hover:bg-white/10 transition-colors"
+                            className="px-3.5 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
                           >
                             Cancel
                           </button>
@@ -3067,9 +3002,9 @@ export default function AdminPage() {
                             type="button"
                             onClick={() => handleEditCode(code.code)}
                             disabled={loading || Number(editDurationHours) <= 0 || Number(editMaxRedemptions) < redemptionCount}
-                            className="flex items-center gap-1 px-3 py-1.5 rounded-lg bg-white/10 text-white text-[10px] font-semibold hover:bg-white/15 transition-all active:scale-95"
+                            className="flex items-center gap-1.5 px-4 py-1.5 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold transition-all active:scale-95 disabled:opacity-40"
                           >
-                            <Save className="w-3 h-3" />
+                            <Save className="w-3.5 h-3.5" />
                             Save Code
                           </button>
                         </div>
@@ -3084,10 +3019,10 @@ export default function AdminPage() {
                           setEditDurationHours(String((code.durationMinutes ?? 0) / 60));
                           setEditMaxRedemptions(String(maxRedemptions));
                         }}
-                        className="text-[11px] text-[#8c8f9c] hover:text-white transition-colors flex items-center gap-1"
+                        className="text-xs text-neutral-400 hover:text-white transition-colors flex items-center gap-1 mt-1"
                       >
-                        <Key className="w-3 h-3" />
-                        Edit code
+                        <Key className="w-3.5 h-3.5" />
+                        Edit Code Details
                       </button>
                     )}
                   </div>

@@ -21,7 +21,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { SettingsDialog } from "@/components/settings-dialog";
-import { ModelSettings, clearAllChatFiles } from "@/lib/storage";
+import { ModelSettings, clearClientCaches } from "@/lib/storage";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
 import { useIsMobile } from "@/lib/use-is-mobile";
 
@@ -232,6 +232,11 @@ function SectionLabel({ label, count }: { label: string; count?: number }) {
   );
 }
 
+const SIDEBAR_WIDTH_KEY = "nova_sidebar_width_v1";
+const MIN_SIDEBAR_WIDTH = 280;
+const DEFAULT_SIDEBAR_WIDTH = 280;
+const MAX_SIDEBAR_WIDTH = 480;
+
 export function NovaSidebar({
   chats,
   activeChatId,
@@ -257,9 +262,66 @@ export function NovaSidebar({
   const [selectionMode, setSelectionMode] = useState(false);
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
   const isMobile = useIsMobile();
+  const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_SIDEBAR_WIDTH);
+  const [isResizing, setIsResizing] = useState(false);
+  const isResizingRef = useRef(false);
 
-  
-  
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
+      if (saved) {
+        const parsed = parseInt(saved, 10);
+        if (!isNaN(parsed) && parsed >= MIN_SIDEBAR_WIDTH && parsed <= MAX_SIDEBAR_WIDTH) {
+          setSidebarWidth(parsed);
+        }
+      }
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const handleResizeStart = useCallback((e: React.MouseEvent) => {
+    if (isMobile) return;
+    e.preventDefault();
+    setIsResizing(true);
+    isResizingRef.current = true;
+    document.body.style.cursor = "col-resize";
+    document.body.style.userSelect = "none";
+
+    const handleMouseMove = (moveEvent: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      const newWidth = Math.min(Math.max(moveEvent.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
+      setSidebarWidth(newWidth);
+    };
+
+    const handleMouseUp = (upEvent: MouseEvent) => {
+      if (!isResizingRef.current) return;
+      isResizingRef.current = false;
+      setIsResizing(false);
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+      window.removeEventListener("mousemove", handleMouseMove);
+      window.removeEventListener("mouseup", handleMouseUp);
+      
+      const finalWidth = Math.min(Math.max(upEvent.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
+      try {
+        localStorage.setItem(SIDEBAR_WIDTH_KEY, String(finalWidth));
+      } catch {
+        // ignore
+      }
+    };
+
+    window.addEventListener("mousemove", handleMouseMove);
+    window.addEventListener("mouseup", handleMouseUp);
+  }, [isMobile]);
+
+  useEffect(() => {
+    return () => {
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, []);
+
   useEffect(() => {
     sidebarHistoryOpenPersist = historyOpen;
   }, [historyOpen]);
@@ -484,18 +546,24 @@ export function NovaSidebar({
         />
       )}
 
-      {}
+      {/* Main Sidebar Panel */}
       <aside
+        style={{
+          width: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
+          minWidth: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
+          maxWidth: isMobile ? "280px" : `${MAX_SIDEBAR_WIDTH}px`,
+        }}
         className={cn(
-          "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full bg-[#0a0a0c]/95 md:bg-[#0a0a0c]/90 border-r border-white/10 backdrop-blur-xl transition-all duration-300 ease-in-out select-none transform-gpu",
+          "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full bg-[#0a0a0c]/95 md:bg-[#0a0a0c]/90 border-r border-white/10 backdrop-blur-xl will-change-[width,transform] select-none transform-gpu",
+          isResizing ? "transition-none" : "transition-[width,min-width,transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
           historyOpen
-            ? "w-[280px] min-w-[280px] translate-x-0"
-            : "w-0 min-w-0 -translate-x-full md:translate-x-0 overflow-hidden border-none"
+            ? "translate-x-0 opacity-100"
+            : "-translate-x-full md:translate-x-0 opacity-0 md:opacity-100 overflow-hidden border-none"
         )}
       >
         <div
           className={cn(
-            "flex flex-col h-full w-[280px] transition-opacity duration-200 ease-in-out overflow-hidden",
+            "flex flex-col h-full w-full transition-opacity duration-200 ease-out overflow-hidden",
             historyOpen ? "opacity-100 delay-100" : "opacity-0 pointer-events-none"
           )}
         >
@@ -607,21 +675,35 @@ export function NovaSidebar({
 
             <button
               type="button"
-              onClick={onToggleTemporary}
+              onClick={() => {
+                onToggleTemporary();
+                if (isMobile) {
+                  onHistoryOpenChange(false);
+                  setSearchOpen(false);
+                  setMenuOpenId(null);
+                }
+              }}
               className={cn(
-                "w-full flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-medium transition-all duration-200 active:scale-[0.98]",
+                "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-300 active:scale-[0.98]",
                 temporaryMode
-                  ? "bg-slate-500/20 border border-slate-400/25 text-slate-200"
-                  : "bg-white/[0.03] border border-transparent text-[#8c8f9c] hover:bg-white/[0.08] hover:text-white"
+                  ? "bg-slate-700/30 border border-slate-500/40 text-slate-100 shadow-sm"
+                  : "bg-white/[0.03] border border-white/[0.05] text-[#8c8f9c] hover:bg-white/[0.08] hover:text-white"
               )}
               aria-pressed={temporaryMode}
-              title={temporaryMode ? "Leave temporary chat" : "Start a temporary chat"}
+              title={temporaryMode ? "Leave temporary chat (return to standard)" : "Start a temporary chat"}
             >
               <span className="flex items-center gap-2.5">
-                <Ghost className="w-3.5 h-3.5" />
-                <span>Temporary chat</span>
+                <Ghost className={cn("w-4 h-4 transition-transform duration-300", temporaryMode ? "text-slate-200 scale-110" : "text-[#8c8f9c]")} />
+                <span className="font-medium">{temporaryMode ? "Temporary Mode Active" : "Temporary Chat"}</span>
               </span>
-              <span className={cn("h-1.5 w-1.5 rounded-full", temporaryMode ? "bg-slate-300" : "bg-[#5e616e]")} />
+              <span className="flex items-center gap-1.5">
+                <span
+                  className={cn(
+                    "h-2 w-2 rounded-full transition-all duration-300",
+                    temporaryMode ? "bg-slate-300 ring-2 ring-slate-400/30 animate-pulse" : "bg-[#454854]"
+                  )}
+                />
+              </span>
             </button>
           </div>
 
@@ -650,7 +732,8 @@ export function NovaSidebar({
           )}
 
           {}
-          <nav className="flex-1 overflow-y-auto px-1 py-1 space-y-0.5 scrollbar-thin scrollbar-thumb-white/10">
+          <div className="relative flex-1 min-h-0 overflow-hidden">
+          <nav className="h-full overflow-y-auto px-1 py-1 space-y-0.5 scrollbar-thin scrollbar-thumb-white/10">
             {filtered ? (
               filtered.length > 0 ? (
                 renderList(filtered)
@@ -698,6 +781,11 @@ export function NovaSidebar({
               </>
             )}
           </nav>
+          <div
+            className="pointer-events-none absolute inset-x-0 bottom-0 h-14 bg-gradient-to-t from-[#0a0a0c] via-[#0a0a0c]/80 to-transparent"
+            aria-hidden="true"
+          />
+          </div>
 
           {}
           <div className="p-3 flex-shrink-0">
@@ -745,6 +833,27 @@ export function NovaSidebar({
             )}
           </div>
         </div>
+
+        {/* Resizer handle (Desktop only) */}
+        {!isMobile && historyOpen && (
+          <div
+            onMouseDown={handleResizeStart}
+            className={cn(
+              "absolute top-0 right-0 w-2 -mr-1 h-full cursor-col-resize z-50 group transition-colors select-none",
+              isResizing ? "bg-white/20" : "hover:bg-white/10"
+            )}
+            title="Drag to resize sidebar"
+          >
+            <div
+              className={cn(
+                "absolute top-1/2 right-0.5 -translate-y-1/2 w-0.5 h-8 rounded-full transition-all duration-200",
+                isResizing
+                  ? "bg-white/60 h-12"
+                  : "bg-white/20 group-hover:bg-white/40 group-hover:h-10"
+              )}
+            />
+          </div>
+        )}
       </aside>
 
       {}
@@ -754,7 +863,7 @@ export function NovaSidebar({
         settings={modelSettings}
         onUpdateSettings={onUpdateModelSettings}
         onDeleteAllChats={onDeleteAllChats}
-        onDeleteAllFiles={() => clearAllChatFiles()}
+        onDeleteAllFiles={() => clearClientCaches()}
       />
 
       {}
