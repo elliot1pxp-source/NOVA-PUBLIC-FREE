@@ -28,12 +28,26 @@ export function scopeFreeTierSubjects(subjects: FreeTierSubjects, chatId: string
   };
 }
 
+function telegramBonusKey(subject: string, chatId: string): string {
+  return `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:telegram-bonus:${createHash("sha256").update(`${subject}:${chatId}`).digest("base64url")}`;
+}
+
+export async function grantTelegramBonus(subject: string, chatId: string): Promise<void> {
+  await writeData(telegramBonusKey(subject, chatId), { grantedAt: new Date().toISOString() });
+}
+
+export async function hasTelegramBonus(subject: string, chatId: string): Promise<boolean> {
+  const value = await readData<{ grantedAt?: string } | null>(telegramBonusKey(subject, chatId), null, { bypassCache: true });
+  return Boolean(value?.grantedAt);
+}
+
 export class FreeTierLimitError extends Error {}
 export class FreeTierStorageError extends Error {}
 
 export const FREE_TIER_MESSAGE_LIMIT = 20;
 export const FREE_TIER_BLOCK_DURATION_MS = 3 * 60 * 60 * 1000;
 export const FREE_TIER_USAGE_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const TELEGRAM_BONUS_MESSAGES = 20;
 
 const USAGE_KEY_PREFIX = `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:`;
 const USAGE_TTL_MS = FREE_TIER_USAGE_WINDOW_MS * 2;
@@ -207,16 +221,20 @@ function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[]
   return Array.from(new Set([subject, networkSubject].filter((value): value is string => Boolean(value))));
 }
 
-export async function enforceFreeTierLimit(subjects: FreeTierSubjects): Promise<void> {
+export async function enforceFreeTierLimit(
+  subjects: FreeTierSubjects,
+  chatId?: string
+): Promise<void> {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
+  const effectiveLimit = chatId && await hasTelegramBonus(subjects.subject, chatId)
+    ? limit + TELEGRAM_BONUS_MESSAGES
+    : limit;
 
   for (const subject of uniqueSubjects(subjects)) {
-    const result = await consumeSubject(subject, limit);
+    const result = await consumeSubject(subject, effectiveLimit);
     if (!result.allowed) {
-      throw new FreeTierLimitError(
-        `Free tier message limit reached: ${limit} messages. Please wait 3 hours for the reset.`
-      );
+      throw new FreeTierLimitError(`Free tier message limit reached: ${effectiveLimit} messages. Please wait 3 hours for the reset.`);
     }
   }
 }

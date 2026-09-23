@@ -17,7 +17,7 @@ import { fetchStatus } from "@/lib/status-cache";
 
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
-import { readLocalFreeTierStatus, syncLocalFreeTierMessageCount } from "@/lib/local-free-tier";
+import { grantLocalTelegramBonus, hasLocalTelegramBonus, readLocalFreeTierStatus, syncLocalFreeTierMessageCount, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
 
 type Model = "instant" | "expert" | "coding";
 
@@ -238,6 +238,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
   const [freeTierStatusError, setFreeTierStatusError] = useState("");
+  const [telegramCountdown, setTelegramCountdown] = useState<number | null>(null);
+  const [telegramBonusError, setTelegramBonusError] = useState("");
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
@@ -245,6 +247,45 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const regeneratingAssistantIdRef = useRef<string | null>(null);
   const clientId = getPaidTierClientId();
   const freeTierLimitRef = useRef(20);
+  const [telegramBonusGranted, setTelegramBonusGranted] = useState(hasLocalTelegramBonus(clientId, chatId));
+
+  const handleTelegramJoin = useCallback(() => {
+    window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
+    if (hasPaidAccessRef.current || telegramCountdown !== null || telegramBonusGranted) return;
+    setTelegramBonusError("");
+    setTelegramCountdown(10);
+  }, [telegramCountdown, telegramBonusGranted]);
+
+  useEffect(() => {
+    if (telegramCountdown === null) return;
+    if (telegramCountdown === 0) {
+      let cancelled = false;
+      void fetch("/api/free-tier/telegram-bonus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        cache: "no-store",
+        body: JSON.stringify({ chatId }),
+      })
+        .then(async (response) => {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) throw new Error(data.error || "Unable to unlock the bonus.");
+          if (cancelled) return;
+          grantLocalTelegramBonus(clientId, chatId);
+          setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
+          setTelegramBonusGranted(true);
+          setTelegramCountdown(null);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          setTelegramBonusError(error instanceof Error ? error.message : "Unable to unlock the bonus.");
+          setTelegramCountdown(null);
+        });
+      return () => { cancelled = true; };
+    }
+    const timer = window.setTimeout(() => setTelegramCountdown((value) => value === null ? null : value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [chatId, clientId, telegramCountdown]);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -1514,7 +1555,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             </div>
           </div>
 
-          
           <div className="w-full max-w-3xl z-10">
             <ChatInput
               input={input}
@@ -1541,19 +1581,30 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
-            {!hasPaidAccess && (
+            {!hasPaidAccess && !telegramBonusGranted && (
               <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
                   JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
                 </p>
-                <a
-                  href="https://t.me/+Fv7JwuwKhcU2Zjdl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="mt-3 inline-flex min-w-28 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25"
+                <button
+                  type="button"
+                  onClick={handleTelegramJoin}
+                  disabled={telegramCountdown !== null}
+                  className="mt-3 inline-flex min-w-36 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-70"
                 >
-                  <Send className="h-3.5 w-3.5" /> JOIN
-                </a>
+                  {telegramCountdown !== null ? `Checking join… ${telegramCountdown}s` : <><Send className="h-3.5 w-3.5" /> JOIN &amp; UNLOCK +{TELEGRAM_BONUS_MESSAGES}</>}
+                </button>
+                {telegramBonusError && <p className="mt-2 text-[10px] text-rose-300">{telegramBonusError}</p>}
+              </div>
+            )}
+            {telegramBonusGranted && (
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
+                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-emerald-300">
+                  Telegram Bonus Unlocked ✓
+                </p>
+                <p className="mt-1.5 text-[10px] sm:text-[11px] text-emerald-200/80">
+                  You now have {freeTierStatus ? `${freeTierStatus.limit}` : ""} messages available in this chat.
+                </p>
               </div>
             )}
             <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">

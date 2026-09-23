@@ -3,6 +3,7 @@
 const LOCAL_USAGE_PREFIX = "nova_local_free_tier_v1:";
 const WINDOW_MS = 24 * 60 * 60 * 1000;
 const BLOCK_MS = 3 * 60 * 60 * 1000;
+export const TELEGRAM_BONUS_MESSAGES = 20;
 
 export type LocalFreeTierStatus = {
   count: number;
@@ -20,6 +21,26 @@ type StoredUsage = {
 
 function usageKey(clientId: string, chatId: string): string {
   return `${LOCAL_USAGE_PREFIX}${clientId}:${chatId}`;
+}
+
+function bonusKey(clientId: string, chatId: string): string {
+  return `${LOCAL_USAGE_PREFIX}telegram-bonus:${clientId}:${chatId}`;
+}
+
+export function hasLocalTelegramBonus(clientId: string, chatId: string): boolean {
+  try {
+    return window.localStorage.getItem(bonusKey(clientId, chatId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function grantLocalTelegramBonus(clientId: string, chatId: string): void {
+  try {
+    window.localStorage.setItem(bonusKey(clientId, chatId), "1");
+  } catch {
+    // Server-side quota enforcement remains authoritative if storage is unavailable.
+  }
 }
 
 function readUsage(clientId: string, chatId: string): StoredUsage {
@@ -47,7 +68,10 @@ function readUsage(clientId: string, chatId: string): StoredUsage {
 export function readLocalFreeTierStatus(clientId: string, chatId: string, limit = 20): LocalFreeTierStatus {
   const usage = readUsage(clientId, chatId);
   const now = Date.now();
-  const normalizedLimit = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 20;
+  const baseLimit = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 20;
+  const normalizedLimit = hasLocalTelegramBonus(clientId, chatId) && baseLimit > 0
+    ? baseLimit + TELEGRAM_BONUS_MESSAGES
+    : baseLimit;
   const blocked = normalizedLimit > 0 && Boolean(usage.blockedUntil && usage.blockedUntil > now);
   return {
     count: usage.count,

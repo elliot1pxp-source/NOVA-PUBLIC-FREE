@@ -276,7 +276,7 @@ export async function POST(req: Request) {
       if (typeof chatId !== "string" || chatId.length < 1 || chatId.length > 256) {
         throw new Error("A valid chat ID is required for free-tier usage tracking.");
       }
-      await enforceFreeTierLimit(scopeFreeTierSubjects(identity, chatId));
+      await enforceFreeTierLimit(scopeFreeTierSubjects(identity, chatId), chatId);
     }
 
     const invalidAttachment = messages.some((message) =>
