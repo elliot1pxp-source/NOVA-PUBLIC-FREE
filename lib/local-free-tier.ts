@@ -23,21 +23,21 @@ function usageKey(clientId: string, chatId: string): string {
   return `${LOCAL_USAGE_PREFIX}${clientId}:${chatId}`;
 }
 
-function bonusKey(clientId: string, chatId: string): string {
-  return `${LOCAL_USAGE_PREFIX}telegram-bonus:${clientId}:${chatId}`;
+function bonusKey(clientId: string): string {
+  return `${LOCAL_USAGE_PREFIX}telegram-bonus:${clientId}`;
 }
 
-export function hasLocalTelegramBonus(clientId: string, chatId: string): boolean {
+export function hasLocalTelegramBonus(clientId: string): boolean {
   try {
-    return window.localStorage.getItem(bonusKey(clientId, chatId)) === "1";
+    return window.localStorage.getItem(bonusKey(clientId)) === "1";
   } catch {
     return false;
   }
 }
 
-export function grantLocalTelegramBonus(clientId: string, chatId: string): void {
+export function grantLocalTelegramBonus(clientId: string): void {
   try {
-    window.localStorage.setItem(bonusKey(clientId, chatId), "1");
+    window.localStorage.setItem(bonusKey(clientId), "1");
   } catch {
     // Server-side quota enforcement remains authoritative if storage is unavailable.
   }
@@ -69,7 +69,7 @@ export function readLocalFreeTierStatus(clientId: string, chatId: string, limit 
   const usage = readUsage(clientId, chatId);
   const now = Date.now();
   const baseLimit = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 20;
-  const normalizedLimit = hasLocalTelegramBonus(clientId, chatId) && baseLimit > 0
+  const normalizedLimit = hasLocalTelegramBonus(clientId) && baseLimit > 0
     ? baseLimit + TELEGRAM_BONUS_MESSAGES
     : baseLimit;
   const blocked = normalizedLimit > 0 && Boolean(usage.blockedUntil && usage.blockedUntil > now);

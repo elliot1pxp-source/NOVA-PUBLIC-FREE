@@ -247,7 +247,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const regeneratingAssistantIdRef = useRef<string | null>(null);
   const clientId = getPaidTierClientId();
   const freeTierLimitRef = useRef(20);
-  const [telegramBonusGranted, setTelegramBonusGranted] = useState(hasLocalTelegramBonus(clientId, chatId));
+  const [telegramBonusGranted, setTelegramBonusGranted] = useState(hasLocalTelegramBonus(clientId));
 
   const handleTelegramJoin = useCallback(() => {
     window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
@@ -271,7 +271,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           const data = await response.json().catch(() => ({}));
           if (!response.ok || !data.success) throw new Error(data.error || "Unable to unlock the bonus.");
           if (cancelled) return;
-          grantLocalTelegramBonus(clientId, chatId);
+          grantLocalTelegramBonus(clientId);
           setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
           setTelegramBonusGranted(true);
           setTelegramCountdown(null);

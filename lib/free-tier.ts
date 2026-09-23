@@ -28,16 +28,16 @@ export function scopeFreeTierSubjects(subjects: FreeTierSubjects, chatId: string
   };
 }
 
-function telegramBonusKey(subject: string, chatId: string): string {
-  return `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:telegram-bonus:${createHash("sha256").update(`${subject}:${chatId}`).digest("base64url")}`;
+function telegramBonusKey(subject: string): string {
+  return `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:telegram-bonus:${createHash("sha256").update(subject).digest("base64url")}`;
 }
 
-export async function grantTelegramBonus(subject: string, chatId: string): Promise<void> {
-  await writeData(telegramBonusKey(subject, chatId), { grantedAt: new Date().toISOString() });
+export async function grantTelegramBonus(subject: string): Promise<void> {
+  await writeData(telegramBonusKey(subject), { grantedAt: new Date().toISOString() });
 }
 
-export async function hasTelegramBonus(subject: string, chatId: string): Promise<boolean> {
-  const value = await readData<{ grantedAt?: string } | null>(telegramBonusKey(subject, chatId), null, { bypassCache: true });
+export async function hasTelegramBonus(subject: string): Promise<boolean> {
+  const value = await readData<{ grantedAt?: string } | null>(telegramBonusKey(subject), null, { bypassCache: true });
   return Boolean(value?.grantedAt);
 }
 
@@ -227,7 +227,7 @@ export async function enforceFreeTierLimit(
 ): Promise<void> {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
-  const effectiveLimit = chatId && await hasTelegramBonus(subjects.subject, chatId)
+  const effectiveLimit = await hasTelegramBonus(subjects.subject)
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;
 
