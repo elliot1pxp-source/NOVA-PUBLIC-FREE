@@ -358,22 +358,17 @@ export default function Home() {
 
   const handleDeleteChat = useCallback((chatId: string) => {
     deleteChat(chatId);
-    
+
     setChats((prev) => prev.filter((chat) => chat.id !== chatId));
-    setActiveChatId((current) => {
-      if (current === chatId) {
-        
-        
-        const nextId = generateId();
-        pendingChatIdRef.current = nextId;
-        setPendingChatId(nextId);
-        saveLastChatId(nextId);
-        updateChatUrl(null);
-        return null;
-      }
-      return current;
-    });
-  }, []);
+    if (activeChatId !== chatId) return;
+
+    const nextId = generateId();
+    pendingChatIdRef.current = nextId;
+    setPendingChatId(nextId);
+    saveLastChatId(nextId);
+    setActiveChatId(null);
+    updateChatUrl(null);
+  }, [activeChatId]);
 
   const handleDeleteAllChats = useCallback(() => {
     clearAllChats();

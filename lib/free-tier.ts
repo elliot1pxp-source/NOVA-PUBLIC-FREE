@@ -7,6 +7,7 @@ import {
   withLock,
   writeData,
 } from "@/lib/server-storage";
+import { createHash } from "crypto";
 
 export type FreeTierUsage = {
   count: number;
@@ -18,6 +19,14 @@ export type FreeTierSubjects = {
   subject: string;
   networkSubject?: string;
 };
+
+export function scopeFreeTierSubjects(subjects: FreeTierSubjects, chatId: string): FreeTierSubjects {
+  const chatHash = createHash("sha256").update(chatId).digest("base64url");
+  return {
+    subject: `${subjects.subject}${chatHash}`,
+    networkSubject: subjects.networkSubject ? `${subjects.networkSubject}${chatHash}` : undefined,
+  };
+}
 
 export class FreeTierLimitError extends Error {}
 export class FreeTierStorageError extends Error {}

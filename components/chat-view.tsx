@@ -17,7 +17,7 @@ import { fetchStatus } from "@/lib/status-cache";
 
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
-import { readLocalFreeTierStatus, recordLocalFreeTierMessage } from "@/lib/local-free-tier";
+import { readLocalFreeTierStatus, syncLocalFreeTierMessageCount } from "@/lib/local-free-tier";
 
 type Model = "instant" | "expert" | "coding";
 
@@ -328,6 +328,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const browserDate = `${String(currentDate.getMonth() + 1).padStart(2, "0")}/${String(currentDate.getDate()).padStart(2, "0")}/${currentDate.getFullYear()}`;
     const browserTime = `${String(currentDate.getHours()).padStart(2, "0")}:${String(currentDate.getMinutes()).padStart(2, "0")}`;
     return {
+      chatId,
       model,
       deepThink,
       webSearch,
@@ -587,11 +588,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [cleanupPartialAssistantMessages, clearStreamTimer, sendMessage, stop, clearError, regenerate]);
 
   const startSendWithRetry = useCallback((payload: any) => {
-    if (!hasPaidAccessRef.current) {
-      const nextStatus = recordLocalFreeTierMessage(clientId, chatId, freeTierLimitRef.current);
-      setFreeTierStatus(nextStatus);
-      setShowFreeTierUsage(true);
-    }
     lastOutgoingRef.current = { type: "send", payload, retryable: false, retryFn: "sendMessage" };
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
@@ -604,11 +600,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const startRegenerateWithRetry = useCallback(
     (payload: any, options?: { retryable?: boolean; editedMessageId?: string }) => {
-      if (!hasPaidAccessRef.current) {
-        const nextStatus = recordLocalFreeTierMessage(clientId, chatId, freeTierLimitRef.current);
-        setFreeTierStatus(nextStatus);
-        setShowFreeTierUsage(true);
-      }
       const retryable = options?.retryable ?? false;
       lastOutgoingRef.current = {
         type: "regenerate",
@@ -628,7 +619,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         startAttempt(5000);
       }
     },
-    [chatId, clientId, regenerate, startAttempt]
+    [regenerate, startAttempt]
   );
 
   const handleStop = useCallback(() => {
@@ -653,10 +644,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
     setFreeTierStatusError("");
     if (!hasPaidAccessRef.current) {
-      setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
+      const localCount = messages.filter((message) => message.role === "user").length;
+      setFreeTierStatus(syncLocalFreeTierMessageCount(clientId, chatId, localCount, freeTierLimitRef.current));
       setShowFreeTierUsage(true);
     }
-  }, [clientId, chatId, hasPaidAccess, messages.length, status]);
+  }, [clientId, chatId, hasPaidAccess, messages, status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1139,6 +1131,21 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const handleSubmit = async () => {
     if ((!input.trim() && attachments.length === 0) || isLoading) return;
+
+    if (!hasPaidAccessRef.current) {
+      const localCount = messagesRef.current.filter((message) => message.role === "user").length;
+      const localStatus = syncLocalFreeTierMessageCount(
+        clientId,
+        chatId,
+        localCount,
+        freeTierLimitRef.current
+      );
+      setFreeTierStatus(localStatus);
+      setShowFreeTierUsage(true);
+      if (localStatus.blocked || (localStatus.limit > 0 && localCount >= localStatus.limit)) {
+        return;
+      }
+    }
 
     const text = input;
     const pending = attachments;

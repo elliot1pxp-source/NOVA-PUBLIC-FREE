@@ -58,13 +58,17 @@ export function readLocalFreeTierStatus(clientId: string, chatId: string, limit 
   };
 }
 
-export function recordLocalFreeTierMessage(clientId: string, chatId: string, limit = 20): LocalFreeTierStatus {
+export function syncLocalFreeTierMessageCount(clientId: string, chatId: string, count: number, limit = 20): LocalFreeTierStatus {
   const usage = readUsage(clientId, chatId);
   const normalizedLimit = Number.isFinite(limit) && limit >= 0 ? Math.floor(limit) : 20;
   const now = Date.now();
-  const count = usage.count + 1;
-  const blockedUntil = normalizedLimit > 0 && count >= normalizedLimit ? now + BLOCK_MS : undefined;
-  const next: StoredUsage = { count, windowStart: usage.windowStart, blockedUntil };
+  const normalizedCount = Math.max(0, Math.floor(count));
+  const blockedUntil = normalizedLimit > 0 && normalizedCount >= normalizedLimit
+    ? usage.blockedUntil && usage.blockedUntil > now
+      ? usage.blockedUntil
+      : now + BLOCK_MS
+    : undefined;
+  const next: StoredUsage = { count: normalizedCount, windowStart: usage.windowStart, blockedUntil };
   try {
     window.localStorage.setItem(usageKey(clientId, chatId), JSON.stringify(next));
   } catch {
