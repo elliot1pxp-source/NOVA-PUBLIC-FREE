@@ -55,6 +55,7 @@ type ChatInputProps = {
   onAttachExistingFile?: (file: ChatFile) => void;
   freeTierStatus?: FreeTierStatus | null;
   showFreeTierUsage?: boolean;
+  freeTierStatusError?: string;
   
   isPaidUser?: boolean;
   
@@ -82,6 +83,7 @@ export function ChatInput({
   onAttachExistingFile,
   freeTierStatus = null,
   showFreeTierUsage = false,
+  freeTierStatusError = "",
   isPaidUser = false,
   isEmpty = false,
 }: ChatInputProps) {
@@ -284,14 +286,15 @@ export function ChatInput({
 
             
             <div className="flex items-center gap-2">
-              {showFreeTierUsage && freeTierStatus && !isPaidUser && (
+              {showFreeTierUsage && !isPaidUser && (freeTierStatus || freeTierStatusError) && (
                 <span
                   className={cn(
                     "text-[10px] sm:text-[11px] font-semibold whitespace-nowrap",
-                    freeTierStatus.blocked ? "text-rose-300" : "text-[#8c8f9c]"
+                    freeTierStatus?.blocked || freeTierStatusError ? "text-rose-300" : "text-[#8c8f9c]"
                   )}
                 >
-                  {(() => {
+                  {freeTierStatusError ? "Usage unavailable" : (() => {
+                    if (!freeTierStatus) return "Usage unavailable";
                     const lim = freeTierStatus.limit ?? 20;
                     
                     if (lim === 0) {

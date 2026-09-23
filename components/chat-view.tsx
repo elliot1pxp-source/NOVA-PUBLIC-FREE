@@ -17,6 +17,7 @@ import { fetchStatus } from "@/lib/status-cache";
 
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
+import { readLocalFreeTierStatus, recordLocalFreeTierMessage } from "@/lib/local-free-tier";
 
 type Model = "instant" | "expert" | "coding";
 
@@ -236,16 +237,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     blockedUntil?: string;
   } | null>(null);
   const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
+  const [freeTierStatusError, setFreeTierStatusError] = useState("");
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
   const regeneratingAssistantIdRef = useRef<string | null>(null);
   const clientId = getPaidTierClientId();
-
-  const handleTelegramJoin = useCallback(() => {
-    window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
-  }, []);
+  const freeTierLimitRef = useRef(20);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -292,7 +291,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [attachments.length, webSearch]);
 
   const fetchTransport = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const response = await fetch(input, init);
+    const response = await fetch(input, {
+      ...init,
+      credentials: "include",
+      cache: "no-store",
+    });
     if (!response.ok) {
       let message = "Something went wrong while contacting the AI service.";
       try {
@@ -584,6 +587,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [cleanupPartialAssistantMessages, clearStreamTimer, sendMessage, stop, clearError, regenerate]);
 
   const startSendWithRetry = useCallback((payload: any) => {
+    if (!hasPaidAccessRef.current) {
+      const nextStatus = recordLocalFreeTierMessage(clientId, chatId, freeTierLimitRef.current);
+      setFreeTierStatus(nextStatus);
+      setShowFreeTierUsage(true);
+    }
     lastOutgoingRef.current = { type: "send", payload, retryable: false, retryFn: "sendMessage" };
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
@@ -592,10 +600,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     settledStoppedRef.current = false;
     lastAssistantIdForStopRef.current = null;
     sendMessage(payload);
-  }, [sendMessage]);
+  }, [chatId, clientId, sendMessage]);
 
   const startRegenerateWithRetry = useCallback(
     (payload: any, options?: { retryable?: boolean; editedMessageId?: string }) => {
+      if (!hasPaidAccessRef.current) {
+        const nextStatus = recordLocalFreeTierMessage(clientId, chatId, freeTierLimitRef.current);
+        setFreeTierStatus(nextStatus);
+        setShowFreeTierUsage(true);
+      }
       const retryable = options?.retryable ?? false;
       lastOutgoingRef.current = {
         type: "regenerate",
@@ -615,7 +628,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         startAttempt(5000);
       }
     },
-    [regenerate, startAttempt]
+    [chatId, clientId, regenerate, startAttempt]
   );
 
   const handleStop = useCallback(() => {
@@ -634,27 +647,16 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   useEffect(() => {
     if (hasPaidAccess) {
       setShowFreeTierUsage(false);
+      setFreeTierStatusError("");
       return;
     }
 
-    const loadFreeTier = async () => {
-      try {
-        const response = await fetch(
-          "/api/free-tier"
-        );
-        if (!response.ok) return;
-        const data = await response.json();
-        if (data && typeof data.remaining === "number" && !hasPaidAccessRef.current) {
-          setFreeTierStatus(data);
-          setShowFreeTierUsage(true);
-        }
-      } catch {
-        
-      }
-    };
-
-    void loadFreeTier();
-  }, [clientId, chatId, hasPaidAccess, messages.length]);
+    setFreeTierStatusError("");
+    if (!hasPaidAccessRef.current) {
+      setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
+      setShowFreeTierUsage(true);
+    }
+  }, [clientId, chatId, hasPaidAccess, messages.length, status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -662,6 +664,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       try {
         const status = await fetchStatus(clientId, chatId);
         if (cancelled || !status) return;
+        freeTierLimitRef.current = status.freeTierLimit;
+        if (!hasPaidAccessRef.current) {
+          setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, status.freeTierLimit));
+          setShowFreeTierUsage(true);
+        }
         const welcome = status.welcome;
         setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
         setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
@@ -1523,6 +1530,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               onAttachExistingFile={handleAttachExistingFile}
               freeTierStatus={freeTierStatus}
               showFreeTierUsage={showFreeTierUsage}
+              freeTierStatusError={freeTierStatusError}
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
@@ -1531,13 +1539,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
                   JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
                 </p>
-                <button
-                  type="button"
-                  onClick={handleTelegramJoin}
+                <a
+                  href="https://t.me/+Fv7JwuwKhcU2Zjdl"
+                  target="_blank"
+                  rel="noopener noreferrer"
                   className="mt-3 inline-flex min-w-28 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25"
                 >
                   <Send className="h-3.5 w-3.5" /> JOIN
-                </button>
+                </a>
               </div>
             )}
             <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">
@@ -1690,6 +1699,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 onAttachExistingFile={handleAttachExistingFile}
                 freeTierStatus={freeTierStatus}
                 showFreeTierUsage={showFreeTierUsage}
+                freeTierStatusError={freeTierStatusError}
                 isPaidUser={hasPaidAccess}
                 isEmpty={isEmpty}
               />

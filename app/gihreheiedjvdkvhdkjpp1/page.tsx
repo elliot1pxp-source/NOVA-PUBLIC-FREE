@@ -119,6 +119,12 @@ type GlobalSettings = {
 
 const THINKING_EFFORTS: ReadonlyArray<string> = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
+const settingLabel = (key: string) =>
+  key
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
+    .replace(/_/g, " ")
+    .replace(/\b\w/g, (character) => character.toUpperCase());
+
 
 
 
@@ -825,8 +831,8 @@ export default function AdminPage() {
     ) as Partial<GlobalSettings> & Record<string, unknown>;
 
     if (Object.keys(changedPatch).length === 0) {
-      setMessage({ type: "success", text: "No changes to apply." });
-      setTimeout(() => setMessage(null), 2000);
+      setMessage({ type: "success", text: "No changes detected. Nothing was saved." });
+      setTimeout(() => setMessage(null), 4000);
       return true;
     }
 
@@ -834,7 +840,7 @@ export default function AdminPage() {
     const validationError = validateSettingsFor(candidate, changedPatch as Record<string, unknown>);
     if (validationError) {
       setMessage({ type: "error", text: validationError });
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 6000);
       return false;
     }
 
@@ -855,7 +861,11 @@ export default function AdminPage() {
       const data = await res.json();
       if (data.success) {
         ok = true;
-        setMessage({ type: "success", text: opts?.successText ?? "Settings updated successfully!" });
+        const changedFields = Object.keys(changedPatch).map(settingLabel).join(", ");
+        setMessage({
+          type: "success",
+          text: `${opts?.successText ?? "Settings updated successfully!"} Changed: ${changedFields}.`,
+        });
         setChangeReason("");
         
         
@@ -874,13 +884,13 @@ export default function AdminPage() {
           broadcastMaintenanceChange();
         }
       } else {
-        setMessage({ type: "error", text: data.error || "Failed to update settings" });
+        setMessage({ type: "error", text: data.error || `Failed to update settings (${res.status} ${res.statusText}).` });
       }
     } catch (error) {
       setMessage({ type: "error", text: `Failed to update settings: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 6000);
     }
     return ok;
   };
@@ -1729,6 +1739,36 @@ export default function AdminPage() {
           </button>
         </div>
       </header>
+
+      {message && (
+        <div
+          className={cn(
+            "fixed right-4 top-20 z-50 w-[min(34rem,calc(100vw-2rem))] border px-4 py-3 shadow-2xl backdrop-blur-md",
+            message.type === "success"
+              ? "border-emerald-500/30 bg-[#101915]/95 text-emerald-300"
+              : "border-rose-500/40 bg-[#1b1013]/95 text-rose-300"
+          )}
+          role="status"
+          aria-live="polite"
+        >
+          <div className="flex items-start gap-3">
+            {message.type === "success" ? (
+              <CheckCircle className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+            ) : (
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+            )}
+            <p className="min-w-0 text-xs leading-relaxed">{message.text}</p>
+            <button
+              type="button"
+              onClick={() => setMessage(null)}
+              className="ml-auto min-h-0 shrink-0 border-0 bg-transparent p-0 text-neutral-500 hover:text-white"
+              aria-label="Dismiss notification"
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        </div>
+      )}
 
       <main className="max-w-6xl w-full mx-auto px-4 sm:px-8 py-8 sm:py-10 space-y-8">
         <div className="space-y-3">
