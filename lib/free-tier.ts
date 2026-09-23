@@ -223,11 +223,12 @@ function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[]
 
 export async function enforceFreeTierLimit(
   subjects: FreeTierSubjects,
-  chatId?: string
+  chatId?: string,
+  bonusSubject?: string
 ): Promise<void> {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
-  const effectiveLimit = await hasTelegramBonus(subjects.subject)
+  const effectiveLimit = await hasTelegramBonus(bonusSubject ?? subjects.subject)
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;
 

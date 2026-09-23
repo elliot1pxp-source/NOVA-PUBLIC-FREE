@@ -240,6 +240,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [freeTierStatusError, setFreeTierStatusError] = useState("");
   const [telegramCountdown, setTelegramCountdown] = useState<number | null>(null);
   const [telegramBonusError, setTelegramBonusError] = useState("");
+  const [telegramBonusSuccess, setTelegramBonusSuccess] = useState(false);
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
@@ -273,8 +274,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           if (cancelled) return;
           grantLocalTelegramBonus(clientId);
           setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
-          setTelegramBonusGranted(true);
+          setTelegramBonusSuccess(true);
           setTelegramCountdown(null);
+          window.setTimeout(() => setTelegramBonusGranted(true), 4000);
         })
         .catch((error) => {
           if (cancelled) return;
@@ -1581,7 +1583,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
-            {!hasPaidAccess && !telegramBonusGranted && (
+            {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
               <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
                   JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
@@ -1597,7 +1599,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 {telegramBonusError && <p className="mt-2 text-[10px] text-rose-300">{telegramBonusError}</p>}
               </div>
             )}
-            {telegramBonusGranted && (
+            {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
               <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-emerald-300">
                   Telegram Bonus Unlocked ✓
