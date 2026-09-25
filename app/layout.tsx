@@ -3,6 +3,7 @@ import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
 import MaintenanceGate from '@/components/maintenance-gate'
+import { TooltipDismissal } from '@/components/tooltip-dismissal'
 
 const inter = Inter({ subsets: ['latin'] })
 
@@ -32,6 +33,7 @@ export default function RootLayout({
   return (
     <html lang="en" className="dark bg-[#0d0d0d]">
       <body className={`${inter.className} antialiased`}>
+        <TooltipDismissal />
         <MaintenanceGate>
           {children}
         </MaintenanceGate>

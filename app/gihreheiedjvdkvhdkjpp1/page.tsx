@@ -1720,7 +1720,7 @@ export default function AdminPage() {
             onClick={loadCodes}
             disabled={refreshingCodes}
             className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800/80 transition-colors disabled:opacity-40"
-            title="Refresh code list"
+            data-tooltip="Refresh code list"
             aria-label="Refresh code list"
           >
             <RefreshCw className={cn("w-4 h-4", refreshingCodes && "animate-spin")} />
@@ -2521,7 +2521,7 @@ export default function AdminPage() {
                       "relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60",
                       settings.maintenanceMode ? "bg-white" : "bg-neutral-800"
                     )}
-                    title={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
+                    data-tooltip={settings.maintenanceMode ? "Maintenance mode is ON" : "Maintenance mode is OFF"}
                   >
                     <span
                       className={cn(
@@ -2711,7 +2711,7 @@ export default function AdminPage() {
               onClick={loadCodes}
               disabled={refreshingCodes}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium text-neutral-400 hover:text-white bg-neutral-900 border border-neutral-800 hover:bg-neutral-800 transition-colors disabled:opacity-40"
-              title="Refresh code list"
+              data-tooltip="Refresh code list"
             >
               <RefreshCw className={cn("w-3.5 h-3.5", refreshingCodes && "animate-spin")} />
               Refresh
@@ -2744,7 +2744,6 @@ export default function AdminPage() {
                     type="button"
                     onClick={() => setNewCode(generateRandomCode())}
                     className="flex items-center gap-1.5 px-3 py-2 text-xs font-medium text-neutral-300 hover:text-white bg-neutral-900 hover:bg-neutral-800 border border-neutral-800 rounded-xl transition-colors whitespace-nowrap"
-                    title="Generate a cryptographically random paid code"
                   >
                     <RefreshCw className="w-3.5 h-3.5" />
                     Gen
@@ -2882,7 +2881,7 @@ export default function AdminPage() {
                           onClick={() => handleResetCode(code.code)}
                           disabled={loading}
                           className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors"
-                          title="Reset code (make available again)"
+                          data-tooltip="Reset code (make available again)"
                         >
                           <RefreshCw className="w-3.5 h-3.5" />
                         </button>
@@ -2891,7 +2890,7 @@ export default function AdminPage() {
                           onClick={() => handleDeleteCode(code.code)}
                           disabled={loading}
                           className="p-2 rounded-lg text-neutral-400 hover:text-red-400 hover:bg-neutral-800 transition-colors"
-                          title="Delete code"
+                          data-tooltip="Delete code"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

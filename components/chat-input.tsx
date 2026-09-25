@@ -180,7 +180,6 @@ export function ChatInput({
                 type="button"
                 disabled={model === "expert"}
                 onClick={onToggleDeepThink}
-                title={model === "expert" ? "DeepThink is required for Expert mode" : "Toggle DeepThink"}
                 className={cn(
                   "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-300 border select-none",
                   model === "expert"
@@ -202,11 +201,6 @@ export function ChatInput({
                 type="button"
                 onClick={webSearchDisabled ? undefined : onToggleWebSearch}
                 disabled={webSearchDisabled}
-                title={
-                  webSearchDisabled
-                    ? "Web search is unavailable while files are attached"
-                    : "Toggle web search"
-                }
                 className={cn(
                   "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-300 border select-none",
                   webSearchDisabled
@@ -225,7 +219,8 @@ export function ChatInput({
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
                 className="p-1.5 sm:p-2 rounded-full text-[#8c8f9c] hover:text-white hover:bg-white/10 transition duration-200"
-                title="Attach files"
+                data-tooltip="Attach files"
+                data-tooltip-placement="bottom"
                 aria-label="Attach files"
               >
                 <Paperclip className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -248,7 +243,8 @@ export function ChatInput({
                     type="button"
                     onClick={() => setIsExistingFilesOpen((open) => !open)}
                     className="p-1.5 sm:p-2 rounded-full text-[#8c8f9c] hover:text-white hover:bg-white/10 transition duration-200"
-                    title="Reuse existing chat files"
+                    data-tooltip="Reuse existing chat files"
+                    data-tooltip-placement="bottom"
                     aria-label="Reuse existing chat files"
                     aria-expanded={isExistingFilesOpen}
                     aria-haspopup="menu"
@@ -314,7 +310,7 @@ export function ChatInput({
                   onClick={onStop}
                   className="p-2 sm:p-2.5 rounded-full bg-white/15 text-white border border-white/20 hover:bg-white/25 hover:scale-105 active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer"
                   aria-label="Stop generating"
-                  title="Stop generating"
+                  data-tooltip="Stop generating"
                 >
                   <Square className="w-4 h-4 sm:w-[18px] sm:h-[18px] fill-current" />
                 </button>
@@ -330,7 +326,7 @@ export function ChatInput({
                       : "bg-white/10 text-white/30 cursor-not-allowed"
                   )}
                   aria-label="Send message"
-                  title="Send message"
+                  data-tooltip="Send message"
                 >
                   <ArrowUp className="w-4 h-4 sm:w-[18px] sm:h-[18px] stroke-[2.5]" />
                 </button>

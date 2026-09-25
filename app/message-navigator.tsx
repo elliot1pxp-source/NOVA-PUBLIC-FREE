@@ -39,7 +39,7 @@ export function MessageNavigator({
                 key={item.id}
                 onClick={() => onSelect(item.id)}
                 className="group focus:outline-none"
-                title={item.text}
+                data-tooltip={item.text}
               >
                 <div
                   className={`h-[2px] sm:h-[2.5px] rounded-full transition-all duration-200 ${

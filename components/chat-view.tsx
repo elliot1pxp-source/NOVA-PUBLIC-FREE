@@ -1553,7 +1553,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                           ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
                           : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                     )}
-                    title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
                   >
                     {tab.icon}
                     <span>{tab.label}</span>
@@ -1673,7 +1672,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                             ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
                             : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
                       )}
-                      title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
                     >
                       {tab.icon}
                       <span>{tab.label}</span>

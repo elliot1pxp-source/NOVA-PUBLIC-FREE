@@ -140,7 +140,7 @@ function ChatItem({
         )}
         {}
 
-        <span className="truncate flex-1 leading-snug">{chat.title}</span>
+        <span className="min-w-0 flex-1 truncate leading-snug">{chat.title}</span>
 
         <span
           role="button"
@@ -233,8 +233,8 @@ function SectionLabel({ label, count }: { label: string; count?: number }) {
 }
 
 const SIDEBAR_WIDTH_KEY = "nova_sidebar_width_v1";
-const MIN_SIDEBAR_WIDTH = 280;
-const DEFAULT_SIDEBAR_WIDTH = 280;
+const MIN_SIDEBAR_WIDTH = 320;
+const DEFAULT_SIDEBAR_WIDTH = 320;
 const MAX_SIDEBAR_WIDTH = 480;
 
 export function NovaSidebar({
@@ -511,7 +511,9 @@ export function NovaSidebar({
               }}
               className="flex h-8 w-8 items-center justify-center rounded-full text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white"
               aria-label="Open chat history"
-              title="Open chat history"
+              data-tooltip="Open chat history"
+              data-tooltip-placement="bottom"
+              data-tooltip-align="start"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
@@ -519,7 +521,9 @@ export function NovaSidebar({
               onClick={openHistoryWithSearch}
               className="hidden h-8 w-8 items-center justify-center rounded-full text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white md:flex"
               aria-label="Search chats"
-              title="Search chats"
+              data-tooltip="Search chats"
+              data-tooltip-placement="bottom"
+              data-tooltip-align="start"
             >
               <Search className="w-4 h-4" />
             </button>
@@ -530,7 +534,9 @@ export function NovaSidebar({
               }}
               className="hidden h-8 w-8 items-center justify-center rounded-full text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white md:flex"
               aria-label="New chat"
-              title="New chat"
+              data-tooltip="New chat"
+              data-tooltip-placement="bottom"
+              data-tooltip-align="start"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -563,13 +569,14 @@ export function NovaSidebar({
       >
         <div
           className={cn(
-            "flex flex-col h-full w-full transition-opacity duration-200 ease-out overflow-hidden",
+            "flex flex-col h-full w-full transition-opacity duration-200 ease-out",
+            historyOpen ? "overflow-visible" : "overflow-hidden",
             historyOpen ? "opacity-100 delay-100" : "opacity-0 pointer-events-none"
           )}
         >
           {}
           {selectionMode ? (
-            <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
+            <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 flex-shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="relative group/logo">
                   <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
@@ -590,23 +597,24 @@ export function NovaSidebar({
                   onClick={exitSelectionMode}
                   className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors"
                   aria-label="Close selection"
-                  title="Close selection"
+                  data-tooltip="Close selection"
+                  data-tooltip-placement="bottom"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
             </div>
           ) : (
-            <div className="flex items-center justify-between px-4 pt-4 pb-3 flex-shrink-0">
+            <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 flex-shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="relative group/logo">
                   <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
                 </div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-white font-semibold text-sm tracking-wide">NOVA</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="whitespace-nowrap text-white font-semibold text-sm tracking-wide">NOVA</span>
                   <span
                     className={cn(
-                      "text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
+                      "shrink-0 whitespace-nowrap text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
                       isPaidTierActive
                         ? "text-amber-300 bg-amber-500/15"
                         : "text-white/90 bg-white/15"
@@ -617,7 +625,7 @@ export function NovaSidebar({
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              <div className="flex shrink-0 items-center gap-1">
                 <button
                   onClick={() => setSearchOpen((v) => !v)}
                   className={cn(
@@ -625,7 +633,8 @@ export function NovaSidebar({
                     searchOpen && "bg-white/10 text-white"
                   )}
                   aria-label="Search chats"
-                  title="Search chats"
+                  data-tooltip="Search chats"
+                  data-tooltip-placement="bottom"
                 >
                   <Search className="w-4 h-4" />
                 </button>
@@ -633,7 +642,8 @@ export function NovaSidebar({
                   onClick={enterSelectionMode}
                   className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors"
                   aria-label="Select chats"
-                  title="Select chats"
+                  data-tooltip="Select chats"
+                  data-tooltip-placement="bottom"
                 >
                   <List className="w-4 h-4" />
                 </button>
@@ -645,7 +655,8 @@ export function NovaSidebar({
                   }}
                   className="p-1.5 rounded-lg text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-opacity"
                   aria-label="Close chat history"
-                  title="Close sidebar"
+                  data-tooltip="Close sidebar"
+                  data-tooltip-placement="bottom"
                 >
                   <PanelLeftClose className="w-4 h-4" />
                 </button>
@@ -660,15 +671,15 @@ export function NovaSidebar({
                 onNewChat();
                 openHistoryAndReset();
               }}
-              className="w-full flex items-center justify-between px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all duration-200 active:scale-[0.98]"
+              className="w-full flex items-center justify-between gap-2 whitespace-nowrap px-3.5 py-2.5 rounded-2xl bg-white/10 hover:bg-white/15 text-white text-xs font-semibold transition-all duration-200 active:scale-[0.98]"
             >
-              <div className="flex items-center gap-2.5">
+              <div className="flex min-w-0 items-center gap-2.5">
                 <div className="flex items-center justify-center w-5 h-5 rounded-lg bg-white text-black font-bold">
                   <Plus className="w-3.5 h-3.5 stroke-[2.5]" />
                 </div>
-                <span className="font-semibold text-white">New chat</span>
+                <span className="whitespace-nowrap font-semibold text-white">New chat</span>
               </div>
-              <span className="text-[10px] text-white/70 font-mono bg-white/10 px-1.5 py-0.5 rounded-md">
+              <span className="shrink-0 whitespace-nowrap text-[10px] text-white/70 font-mono bg-white/10 px-1.5 py-0.5 rounded-md">
                 ⌘K
               </span>
             </button>
@@ -684,17 +695,16 @@ export function NovaSidebar({
                 }
               }}
               className={cn(
-                "w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-300 active:scale-[0.98]",
+                "w-full flex items-center justify-between gap-2 whitespace-nowrap px-3.5 py-2.5 rounded-xl text-xs font-medium transition-all duration-300 active:scale-[0.98]",
                 temporaryMode
                   ? "bg-slate-700/30 border border-slate-500/40 text-slate-100 shadow-sm"
                   : "bg-white/[0.03] border border-white/[0.05] text-[#8c8f9c] hover:bg-white/[0.08] hover:text-white"
               )}
               aria-pressed={temporaryMode}
-              title={temporaryMode ? "Leave temporary chat (return to standard)" : "Start a temporary chat"}
             >
-              <span className="flex items-center gap-2.5">
+              <span className="flex min-w-0 items-center gap-2.5">
                 <Ghost className={cn("w-4 h-4 transition-transform duration-300", temporaryMode ? "text-slate-200 scale-110" : "text-[#8c8f9c]")} />
-                <span className="font-medium">{temporaryMode ? "Temporary Mode Active" : "Temporary Chat"}</span>
+                <span className="truncate whitespace-nowrap font-medium">{temporaryMode ? "Temporary Mode Active" : "Temporary Chat"}</span>
               </span>
               <span className="flex items-center gap-1.5">
                 <span
@@ -815,7 +825,6 @@ export function NovaSidebar({
                   onClick={openPaidTierDialog}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
                   aria-label="Paid Tier"
-                  title="Paid Tier"
                 >
                   <Crown className="w-4 h-4" />
                   <span>Paid Tier</span>
@@ -824,7 +833,6 @@ export function NovaSidebar({
                   onClick={() => setSettingsOpen(true)}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors text-xs font-medium"
                   aria-label="Settings"
-                  title="Settings"
                 >
                   <Settings className="w-4 h-4" />
                   <span>Settings</span>
@@ -842,7 +850,6 @@ export function NovaSidebar({
               "absolute top-0 right-0 w-2 -mr-1 h-full cursor-col-resize z-50 group transition-colors select-none",
               isResizing ? "bg-white/20" : "hover:bg-white/10"
             )}
-            title="Drag to resize sidebar"
           >
             <div
               className={cn(
