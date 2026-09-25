@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback, useMemo, type TouchEvent, type WheelEvent } from "react";
+import { useRef, useEffect, useState, useCallback, useMemo, type CSSProperties, type TouchEvent, type WheelEvent } from "react";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
@@ -207,6 +207,9 @@ function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
 export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, temporaryMode = false, isActive = true, sidebarOpen = false }: Props) {
   const isMobile = useIsMobile();
 
+  const chatViewRef = useRef<HTMLDivElement>(null);
+  const landingModelSelectorRef = useRef<HTMLDivElement>(null);
+  const [selectorRiseDistance, setSelectorRiseDistance] = useState<number | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const shouldFollowMessagesRef = useRef(true);
@@ -1186,6 +1189,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     }
 
+    const landingSelectorBounds = landingModelSelectorRef.current?.getBoundingClientRect();
+    const chatViewBounds = chatViewRef.current?.getBoundingClientRect();
+    if (landingSelectorBounds && chatViewBounds) {
+      setSelectorRiseDistance(Math.max(0, landingSelectorBounds.top - chatViewBounds.top - 16));
+    }
+
     const text = input;
     const pending = attachments;
     setRequestFeatures({ deepThink, webSearch });
@@ -1481,7 +1490,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const isEmpty = messages.length === 0;
 
   return (
-    <div className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "bg-[#14161a] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
+    <div ref={chatViewRef} className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "bg-[#14161a] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
       
       <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent opacity-100")} />
 
@@ -1520,7 +1529,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           
-          <div className="relative z-10 nova-welcome-stagger-2">
+          <div ref={landingModelSelectorRef} className="relative z-10 nova-welcome-stagger-2">
             <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
               {MODEL_TABS.map((tab) => {
                 const isPaidOnly = isPaidOnlyModel(tab.id);
@@ -1637,8 +1646,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           
           {/* Floating Model Switcher & Temporary Badge */}
           {!(isMobile && sidebarOpen) && (
-            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all duration-300 flex items-center gap-2 nova-conversation-enter">
-              <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1">
+            <div
+              className="absolute top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-40 flex -translate-x-1/2 items-center justify-center gap-2 nova-model-selector-rise"
+              style={selectorRiseDistance === null ? undefined : ({ "--selector-rise-distance": `${selectorRiseDistance}px` } as CSSProperties)}
+            >
+              <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1 pointer-events-auto">
                 {MODEL_TABS.map((tab) => {
                   const isPaidOnly = isPaidOnlyModel(tab.id);
                   const isActive = model === tab.id;
@@ -1671,7 +1683,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </div>
 
               {temporaryMode && (
-                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 backdrop-blur-md text-[11px] font-medium text-slate-300 shadow-lg animate-in fade-in duration-200">
+                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 backdrop-blur-md text-[11px] font-medium text-slate-300 shadow-lg animate-in fade-in duration-200 pointer-events-auto">
                   <Ghost className="w-3.5 h-3.5 text-slate-300" />
                   <span>Temporary</span>
                 </div>
