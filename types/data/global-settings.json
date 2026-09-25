@@ -1,0 +1,6 @@
+{
+  "MAIN_BASED_URL_KEY": "",
+  "MAIN_BASED_URL": "",
+  "SEARXNG_URL": "https://searxng-production-e405.up.railway.app/search",
+  "SEARXNG_API_KEY": ""
+}

@@ -33,7 +33,7 @@ import {
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
-import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError, scopeFreeTierSubjects } from "@/lib/free-tier";
+import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError } from "@/lib/free-tier";
 import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
 
 export const maxDuration = 300;
@@ -276,7 +276,7 @@ export async function POST(req: Request) {
       if (typeof chatId !== "string" || chatId.length < 1 || chatId.length > 256) {
         throw new Error("A valid chat ID is required for free-tier usage tracking.");
       }
-      await enforceFreeTierLimit(scopeFreeTierSubjects(identity, chatId), chatId, identity.subject);
+      await enforceFreeTierLimit(identity, identity.subject);
     }
 
     const invalidAttachment = messages.some((message) =>

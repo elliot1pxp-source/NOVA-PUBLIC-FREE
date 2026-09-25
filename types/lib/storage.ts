@@ -1,0 +1,589 @@
+"use client";
+
+
+
+
+export type StoredChat = {
+  id: string;
+  title: string;
+  createdAt: string; 
+  pinned?: boolean;
+};
+
+
+export type ChatFile = {
+  id: string;
+  name: string;
+  mimeType: string;
+  size: number;
+  dataUrl: string;
+  createdAt: string; 
+};
+
+
+
+import { DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
+import { clearStatusCache } from "@/lib/status-cache";
+
+export type ModelParams = {
+  temperature: number;
+  topK: number;
+  maxTokens: number;
+  
+  thinkEffort: ThinkingEffort;
+};
+
+export type ModelSettings = {
+  instant: ModelParams;
+  expert: ModelParams;
+  coding: ModelParams;
+};
+
+export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
+  instant: {
+    temperature: 0.5,
+    topK: 40,
+    maxTokens: 32768,
+    thinkEffort: DEFAULT_THINKING_EFFORT.instant,
+  },
+  expert: {
+    temperature: 0.5,
+    topK: 40,
+    maxTokens: 32768,
+    thinkEffort: DEFAULT_THINKING_EFFORT.expert,
+  },
+  coding: {
+    temperature: 0.5,
+    topK: 40,
+    maxTokens: 32768,
+    thinkEffort: DEFAULT_THINKING_EFFORT.coding,
+  },
+};
+
+
+const CHATS_KEY = "nova_chats_v1";
+const MESSAGES_PREFIX = "nova_messages_v1_";
+const FILES_PREFIX = "nova_files_v1_";
+const SETTINGS_KEY = "nova_model_settings_v1";
+const SETTINGS_MIGRATION_KEY = "nova_model_settings_migrated_v2";
+const LAST_CHAT_KEY = "nova_last_chat_v1";
+
+
+
+
+export const BRANCHES_PREFIX = "nova-edit-branches:";
+export const TEMPORARY_CHAT_KEY = "nova_temporary_chat_v1";
+const deletedChatIds = new Set<string>();
+
+const messagesKey = (chatId: string) => `${MESSAGES_PREFIX}${chatId}`;
+const filesKey = (chatId: string) => `${FILES_PREFIX}${chatId}`;
+export const branchesKey = (chatId: string) => `${BRANCHES_PREFIX}${chatId}`;
+
+
+
+
+
+
+const CLIENT_ID_KEY = "nova_client_id_v1";
+const CLIENT_ID_COOKIE = "nova_client_id_v1";
+
+function cookieName(): string {
+  if (!isBrowser()) return CLIENT_ID_COOKIE;
+  
+  
+  
+  
+  
+  const secure = window.location.protocol === "https:";
+  return secure ? `__Host-${CLIENT_ID_COOKIE}` : CLIENT_ID_COOKIE;
+}
+
+function readCookie(name: string): string | null {
+  if (!isBrowser()) return null;
+  const match = document.cookie.match(new RegExp("(?:^|; )" + name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") + "=([^;]*)"));
+  return match ? decodeURIComponent(match[1]) : null;
+}
+
+function writeCookie(name: string, value: string) {
+  if (!isBrowser()) return;
+  
+  
+  
+  
+  
+  const secure = window.location.protocol === "https:";
+  const flags = ["path=/"];
+  if (secure) flags.push("Secure");
+  flags.push("SameSite=Lax");
+  document.cookie = `${name}=${encodeURIComponent(value)}; expires=Fri, 31 Dec 9999 23:59:59 GMT; ${flags.join("; ")}`;
+}
+
+export function getClientId(): string {
+  if (!isBrowser()) return "";
+
+  const fromCookie = readCookie(cookieName());
+  if (fromCookie) {
+    
+    
+    try {
+      if (window.localStorage.getItem(CLIENT_ID_KEY) !== fromCookie) {
+        window.localStorage.setItem(CLIENT_ID_KEY, fromCookie);
+      }
+    } catch {
+      
+    }
+    return fromCookie;
+  }
+
+  const fromStorage = window.localStorage.getItem(CLIENT_ID_KEY);
+  if (fromStorage) {
+    writeCookie(cookieName(), fromStorage);
+    return fromStorage;
+  }
+
+  const generated = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+  try {
+    window.localStorage.setItem(CLIENT_ID_KEY, generated);
+  } catch {
+    
+  }
+  writeCookie(cookieName(), generated);
+  return generated;
+}
+
+
+function isBrowser() {
+  return typeof window !== "undefined";
+}
+
+function dedupeById<T extends { id?: string }>(items: T[]): T[] {
+  const seen = new Set<string>();
+  return items.filter((item) => {
+    const id = item?.id;
+    if (typeof id !== "string" || id.length === 0) return true;
+    if (seen.has(id)) return false;
+    seen.add(id);
+    return true;
+  });
+}
+
+
+export function loadChats(): StoredChat[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(CHATS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? dedupeById(parsed) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveChats(chats: StoredChat[]) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(CHATS_KEY, JSON.stringify(dedupeById(chats)));
+  } catch {
+    
+  }
+}
+
+export function loadLastChatId(): string | null {
+  if (!isBrowser()) return null;
+  try {
+    const raw = window.localStorage.getItem(LAST_CHAT_KEY);
+    return raw && typeof raw === "string" ? raw : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLastChatId(chatId: string) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(LAST_CHAT_KEY, chatId);
+  } catch {
+    
+  }
+}
+
+export function deleteLastChatId() {
+  if (!isBrowser()) return;
+  window.localStorage.removeItem(LAST_CHAT_KEY);
+}
+
+
+export function loadMessages<T = unknown>(chatId: string): T[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(messagesKey(chatId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return dedupeById(parsed as Array<{ id?: string }>) as T[];
+  } catch {
+    return [];
+  }
+}
+
+
+function stripDataUrls(messages: Array<{ id?: string }>) {
+  return messages.map((m: any) => ({
+    ...m,
+    parts: Array.isArray(m?.parts)
+      ? m.parts.map((part: any) =>
+          part?.type === "file" && typeof part?.url === "string" && part.url.startsWith("data:")
+            ? { ...part, url: "" }
+            : part
+        )
+      : m?.parts,
+  }));
+}
+
+
+function stripProgressParts(messages: Array<{ id?: string }>) {
+  return messages.map((m: any) => ({
+    ...m,
+    parts: Array.isArray(m?.parts)
+      ? m.parts.filter((part: any) => !String(part?.type ?? "").startsWith("data-"))
+      : m?.parts,
+  }));
+}
+
+
+function evictOtherChatBranchSnapshots(keepChatId: string): boolean {
+  let evicted = false;
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(BRANCHES_PREFIX) && key !== branchesKey(keepChatId)) {
+        keys.push(key);
+      }
+    }
+    for (const key of keys) {
+      window.localStorage.removeItem(key);
+      evicted = true;
+    }
+  } catch {
+    
+  }
+  return evicted;
+}
+
+
+export function saveMessages(chatId: string, messages: unknown[]) {
+  if (!isBrowser()) return;
+  if (deletedChatIds.has(chatId)) return;
+  const deduped = dedupeById(messages as Array<{ id?: string }>);
+  if (deduped.length === 0) return;
+
+  const key = messagesKey(chatId);
+  const write = (payload: unknown[]): boolean => {
+    try {
+      window.localStorage.setItem(key, JSON.stringify(payload));
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  
+  if (write(deduped)) return;
+  
+  const slim = stripDataUrls(deduped);
+  if (write(slim)) return;
+  
+  if (evictOtherChatBranchSnapshots(chatId) && write(slim)) return;
+  
+  const minimal = stripProgressParts(slim);
+  if (write(minimal)) return;
+  
+  
+  for (const limit of [100, 50, 20, 10, 4]) {
+    if (minimal.length <= limit) continue;
+    if (write(minimal.slice(-limit))) return;
+  }
+  
+  
+  console.warn(`[storage] unable to persist messages for chat ${chatId}`);
+}
+
+export function deleteMessages(chatId: string) {
+  if (!isBrowser()) return;
+  window.localStorage.removeItem(messagesKey(chatId));
+}
+
+export function deleteBranchSnapshots(chatId: string) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(branchesKey(chatId));
+  } catch {
+    
+  }
+}
+
+const BRANCH_GC_KEY = "nova_branch_gc_v1";
+
+
+export function reclaimOrphanedBranchSnapshots() {
+  if (!isBrowser()) return;
+  try {
+    if (window.localStorage.getItem(BRANCH_GC_KEY)) return;
+    const liveChatIds = new Set(loadChats().map((c) => c.id));
+    const orphaned: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (!key || !key.startsWith(BRANCHES_PREFIX)) continue;
+      const chatId = key.slice(BRANCHES_PREFIX.length);
+      if (!liveChatIds.has(chatId)) orphaned.push(key);
+    }
+    for (const key of orphaned) window.localStorage.removeItem(key);
+    window.localStorage.setItem(BRANCH_GC_KEY, "1");
+    if (orphaned.length > 0) {
+      console.info(`[storage] reclaimed ${orphaned.length} orphaned branch snapshot(s)`);
+    }
+  } catch {
+    
+  }
+}
+
+export function deleteChat(chatId: string) {
+  if (!isBrowser()) return;
+  deletedChatIds.add(chatId);
+  const chats = loadChats().filter((c) => c.id !== chatId);
+  saveChats(chats);
+  deleteMessages(chatId);
+  deleteChatFiles(chatId);
+  
+  
+  deleteBranchSnapshots(chatId);
+}
+
+export function setTemporaryChatId(chatId: string) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(TEMPORARY_CHAT_KEY, chatId);
+  } catch {
+    
+  }
+}
+
+export function getTemporaryChatId(): string | null {
+  if (!isBrowser()) return null;
+  try {
+    return window.localStorage.getItem(TEMPORARY_CHAT_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function clearTemporaryChatId() {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(TEMPORARY_CHAT_KEY);
+  } catch {
+    
+  }
+}
+
+
+export function exportAllHistory(): { chats: StoredChat[]; messages: Record<string, unknown[]> } {
+  const chats = loadChats();
+  const messages: Record<string, unknown[]> = {};
+  for (const chat of chats) {
+    const stored = loadMessages(chat.id);
+    if (stored.length > 0) messages[chat.id] = stored;
+  }
+  return { chats, messages };
+}
+
+export function importAllHistory(history: { chats: StoredChat[]; messages?: Record<string, unknown[]> }): boolean {
+  if (!isBrowser()) return false;
+  if (!Array.isArray(history?.chats) || history.chats.length === 0) return false;
+  const existing = new Set(loadChats().map((c) => c.id));
+  const toAdd = history.chats.filter((c) => c && typeof c.id === "string" && !existing.has(c.id));
+  let changed = false;
+  if (toAdd.length > 0) {
+    saveChats(dedupeById([...loadChats(), ...toAdd]));
+    changed = true;
+  }
+  const remoteMessages = history.messages ?? {};
+  for (const chatId of Object.keys(remoteMessages)) {
+    const msgs = remoteMessages[chatId];
+    if (!Array.isArray(msgs) || msgs.length === 0) continue;
+    if (loadMessages(chatId).length > 0) continue; 
+    try {
+      window.localStorage.setItem(messagesKey(chatId), JSON.stringify(dedupeById(msgs as Array<{ id?: string }>)));
+      changed = true;
+    } catch {
+      
+    }
+  }
+  return changed;
+}
+
+export function clearAllChats() {
+  if (!isBrowser()) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (
+        key &&
+        (key === CHATS_KEY ||
+          key.startsWith(MESSAGES_PREFIX) ||
+          key.startsWith(FILES_PREFIX) ||
+          key.startsWith(BRANCHES_PREFIX))
+      ) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+  } catch {
+    
+  }
+}
+
+
+export function loadChatFiles(chatId: string): ChatFile[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(filesKey(chatId));
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+export function saveChatFiles(chatId: string, files: ChatFile[]) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(filesKey(chatId), JSON.stringify(files));
+  } catch {
+    
+  }
+}
+
+export function addChatFile(chatId: string, file: ChatFile) {
+  const files = loadChatFiles(chatId);
+  files.push(file);
+  saveChatFiles(chatId, files);
+}
+
+export function deleteChatFile(chatId: string, fileId: string) {
+  const files = loadChatFiles(chatId).filter((f) => f.id !== fileId);
+  saveChatFiles(chatId, files);
+}
+
+export function deleteChatFiles(chatId: string) {
+  if (!isBrowser()) return;
+  window.localStorage.removeItem(filesKey(chatId));
+}
+
+export type ClientCacheClearResult = {
+  removedFiles: number;
+  removedStatusCache: boolean;
+  error?: string;
+};
+
+export function clearAllChatFiles(): { removedFiles: number; error?: string } {
+  if (!isBrowser()) return { removedFiles: 0, error: "Browser storage is unavailable." };
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && key.startsWith(FILES_PREFIX)) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((k) => window.localStorage.removeItem(k));
+    const remainingFiles = keysToRemove.filter((key) => window.localStorage.getItem(key) !== null);
+    return remainingFiles.length > 0
+      ? { removedFiles: keysToRemove.length - remainingFiles.length, error: "Some uploaded file caches could not be removed." }
+      : { removedFiles: keysToRemove.length };
+  } catch {
+    return { removedFiles: 0, error: "Browser storage could not be written." };
+  }
+}
+
+export function clearClientCaches(): ClientCacheClearResult {
+  const files = clearAllChatFiles();
+  const removedStatusCache = clearStatusCache();
+  const errors = [files.error, !removedStatusCache ? "The status cache could not be removed." : undefined].filter(Boolean);
+  return {
+    removedFiles: files.removedFiles,
+    removedStatusCache,
+    ...(errors.length > 0 ? { error: errors.join(" ") } : {}),
+  };
+}
+
+
+export function loadModelSettings(): ModelSettings {
+  if (!isBrowser()) return DEFAULT_MODEL_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return DEFAULT_MODEL_SETTINGS;
+    const stored = JSON.parse(raw) as Partial<ModelSettings>;
+    const merged: ModelSettings = {
+      instant: { ...DEFAULT_MODEL_SETTINGS.instant, ...stored.instant },
+      expert: { ...DEFAULT_MODEL_SETTINGS.expert, ...stored.expert },
+      coding: { ...DEFAULT_MODEL_SETTINGS.coding, ...stored.coding },
+    };
+    
+    
+    if (!window.localStorage.getItem(SETTINGS_MIGRATION_KEY)) {
+      merged.instant.maxTokens = DEFAULT_MODEL_SETTINGS.instant.maxTokens;
+      merged.expert.maxTokens = DEFAULT_MODEL_SETTINGS.expert.maxTokens;
+      merged.coding.maxTokens = DEFAULT_MODEL_SETTINGS.coding.maxTokens;
+      window.localStorage.setItem(SETTINGS_MIGRATION_KEY, "1");
+      saveModelSettings(merged);
+    }
+    return merged;
+  } catch {
+    return DEFAULT_MODEL_SETTINGS;
+  }
+}
+
+export function saveModelSettings(settings: ModelSettings) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    
+  }
+}
+
+
+export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
+  if (!isBrowser()) return;
+  try {
+    const res = await fetch("/api/think-efforts", { cache: "no-store" });
+    if (!res.ok) return;
+    const data = (await res.json()) as { thinkEffortDefaults?: Record<string, string> };
+    const defaults = data.thinkEffortDefaults;
+    if (!defaults || typeof defaults !== "object") return;
+
+    const current = loadModelSettings();
+    const next = { ...current };
+    let changed = false;
+
+    (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
+      const adminDefault = defaults[key];
+      if (!adminDefault || next[key].thinkEffort === adminDefault) return;
+      
+      
+      if (next[key].thinkEffort === DEFAULT_MODEL_SETTINGS[key].thinkEffort) {
+        next[key] = { ...next[key], thinkEffort: adminDefault as ModelParams["thinkEffort"] };
+        changed = true;
+}
+    });
+
+    if (changed) saveModelSettings(next);
+  } catch {
+    
+  }
+}

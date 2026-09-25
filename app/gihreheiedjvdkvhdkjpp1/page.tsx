@@ -311,7 +311,6 @@ export default function AdminPage() {
     showThinkingContext: false,
   });
   const [envValues, setEnvValues] = useState({
-    ADMIN_KEY: "",
     MAIN_BASED_URL_KEY: "",
     FALLBACK_API_KEY: "",
     SEARXNG_URL: "",
@@ -342,7 +341,6 @@ export default function AdminPage() {
   const resetTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const resetTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [currentEnvironmentInputs, setCurrentEnvironmentInputs] = useState({
-    ADMIN_KEY: "",
     SEARXNG_URL: "",
     SEARXNG_FALLBACK_URLS: "",
     SEARXNG_API_KEY: "",
@@ -356,7 +354,11 @@ export default function AdminPage() {
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [refreshingCodes, setRefreshingCodes] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-  const [changeReason, setChangeReason] = useState<string>("");
+  const [secretsConfigured, setSecretsConfigured] = useState({
+    MAIN_BASED_URL_KEY: false,
+    FALLBACK_API_KEY: false,
+    SEARXNG_API_KEY: false,
+  });
   
   
   const [freeLimitText, setFreeLimitText] = useState("20");
@@ -607,7 +609,6 @@ export default function AdminPage() {
   }, []);
 
   const buildCurrentEnvironmentInputs = (settings: GlobalSettings, env: typeof envValues) => ({
-    ADMIN_KEY: env.ADMIN_KEY ?? "",
     SEARXNG_URL: settings.SEARXNG_URL || env.SEARXNG_URL || "",
     SEARXNG_FALLBACK_URLS: settings.SEARXNG_FALLBACK_URLS || env.SEARXNG_FALLBACK_URLS || "",
     SEARXNG_API_KEY: settings.SEARXNG_API_KEY || env.SEARXNG_API_KEY || "",
@@ -679,8 +680,12 @@ export default function AdminPage() {
         savedSettingsRef.current = loadedSettings;
         setFreeLimitText(String(loadedSettings.freeTierMessageLimit ?? 20));
         setFileInitialPrompt(settingsData.fileInitialPrompt ?? "");
+        setSecretsConfigured({
+          MAIN_BASED_URL_KEY: Boolean(settingsData.secretsConfigured?.MAIN_BASED_URL_KEY),
+          FALLBACK_API_KEY: Boolean(settingsData.secretsConfigured?.FALLBACK_API_KEY),
+          SEARXNG_API_KEY: Boolean(settingsData.secretsConfigured?.SEARXNG_API_KEY),
+        });
         setCurrentEnvironmentInputs(buildCurrentEnvironmentInputs(loadedSettings, settingsData.env ?? {
-          ADMIN_KEY: "",
           MAIN_BASED_URL_KEY: "",
           FALLBACK_API_KEY: "",
           SEARXNG_URL: "",
@@ -825,6 +830,7 @@ export default function AdminPage() {
     const savedSettings = savedSettingsRef.current ?? settings;
     const changedPatch = Object.fromEntries(
       Object.entries(patch).filter(([key, value]) =>
+        !(["MAIN_BASED_URL_KEY", "FALLBACK_API_KEY", "SEARXNG_API_KEY"].includes(key) && value === "") &&
         JSON.stringify((savedSettings as Record<string, unknown>)[key] ?? null) !==
         JSON.stringify(value ?? null)
       )
@@ -840,7 +846,7 @@ export default function AdminPage() {
     const validationError = validateSettingsFor(candidate, changedPatch as Record<string, unknown>);
     if (validationError) {
       setMessage({ type: "error", text: validationError });
-      setTimeout(() => setMessage(null), 6000);
+      setTimeout(() => setMessage(null), 4000);
       return false;
     }
 
@@ -855,7 +861,6 @@ export default function AdminPage() {
         },
         body: JSON.stringify({
           ...changedPatch,
-          label: changeReason.trim() || opts?.label || "Updated global settings",
         }),
       });
       const data = await res.json();
@@ -866,7 +871,6 @@ export default function AdminPage() {
           type: "success",
           text: `${opts?.successText ?? "Settings updated successfully!"} Changed: ${changedFields}.`,
         });
-        setChangeReason("");
         
         
         setSettings((s) => ({ ...s, ...changedPatch }));
@@ -890,7 +894,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: `Failed to update settings: ${error instanceof Error ? error.message : String(error)}` });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 6000);
+      setTimeout(() => setMessage(null), 4000);
     }
     return ok;
   };
@@ -1003,14 +1007,6 @@ export default function AdminPage() {
     }));
   };
 
-  const handleAdminKeyChange = (value: string) => {
-    setEnvValues((current) => ({ ...current, ADMIN_KEY: value }));
-    setCurrentEnvironmentInputs((currentInputs) => ({
-      ...currentInputs,
-      ADMIN_KEY: value,
-    }));
-  };
-
   
   const handleRunTest = async () => {
     setTestLoading(true);
@@ -1098,6 +1094,7 @@ export default function AdminPage() {
       const data = await res.json();
       if (data.success) {
         setMessage({ type: "success", text: "All settings reset to factory defaults." });
+        setSecretsConfigured({ MAIN_BASED_URL_KEY: false, FALLBACK_API_KEY: false, SEARXNG_API_KEY: false });
         
         setSettings((s) => ({
           ...s,
@@ -1135,7 +1132,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: `Failed to reset: ${err instanceof Error ? err.message : String(err)}` });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 4000);
     }
   };
 
@@ -1191,7 +1188,6 @@ export default function AdminPage() {
     : settings.FALLBACK_MODELS ?? FALLBACK_MODELS;
 
   const currentSettingsValues = {
-    ADMIN_KEY: envValues.ADMIN_KEY,
     SEARXNG_URL: settings.SEARXNG_URL || envValues.SEARXNG_URL || "",
     SEARXNG_FALLBACK_URLS: settings.SEARXNG_FALLBACK_URLS || envValues.SEARXNG_FALLBACK_URLS || "",
     SEARXNG_API_KEY: settings.SEARXNG_API_KEY || envValues.SEARXNG_API_KEY || "",
@@ -1331,7 +1327,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: "Failed to create code" });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 4000);
     }
   };
 
@@ -1357,7 +1353,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: "Failed to delete code" });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 4000);
     }
   };
 
@@ -1388,7 +1384,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: "Failed to reset code" });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 4000);
     }
   };
 
@@ -1430,7 +1426,7 @@ export default function AdminPage() {
       setMessage({ type: "error", text: "Failed to update code" });
     } finally {
       setLoading(false);
-      setTimeout(() => setMessage(null), 3000);
+      setTimeout(() => setMessage(null), 4000);
     }
   };
 
@@ -1718,7 +1714,6 @@ export default function AdminPage() {
           <nav className="hidden md:flex items-center gap-1 rounded-xl border border-neutral-800 bg-neutral-900/60 p-1" aria-label="Admin sections">
             <a href="#runtime" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">Runtime</a>
             <a href="#paid-codes" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">Paid Codes</a>
-            <Link href="/gihreheiedjvdkvhdkjpp1/history" className="rounded-lg px-3 py-1.5 text-xs font-medium text-neutral-400 transition-colors hover:bg-neutral-800 hover:text-white">History</Link>
           </nav>
           <button
             type="button"
@@ -1816,12 +1811,6 @@ export default function AdminPage() {
                 Runtime Configuration
               </h2>
             </div>
-            <Link
-              href="/gihreheiedjvdkvhdkjpp1/history"
-              className="text-xs font-medium text-neutral-300 bg-neutral-900 border border-neutral-800 px-3 py-1.5 rounded-lg hover:bg-neutral-800 transition-colors"
-            >
-              Audit History
-            </Link>
           </div>
 
           <div className="space-y-5">
@@ -2060,16 +2049,6 @@ export default function AdminPage() {
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-[11px] font-medium text-neutral-400 mb-1">ADMIN_KEY</label>
-                    <input
-                      type="text"
-                      value={currentEnvironmentInputs.ADMIN_KEY}
-                      onChange={(e) => handleAdminKeyChange(e.target.value)}
-                      className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
-                      placeholder="Admin key"
-                    />
-                  </div>
-                  <div>
                     <label className="block text-[11px] font-medium text-neutral-400 mb-1">SEARXNG_URL</label>
                     <input
                       type="url"
@@ -2092,31 +2071,31 @@ export default function AdminPage() {
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-400 mb-1">SEARXNG_API_KEY</label>
                     <input
-                      type="text"
+                      type="password"
                       value={currentEnvironmentInputs.SEARXNG_API_KEY}
                       onChange={(e) => handleSearxngApiKeyChange(e.target.value)}
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
-                      placeholder="SearXNG API key"
+                      placeholder={secretsConfigured.SEARXNG_API_KEY ? "Configured; enter a new key to replace" : "Enter SearXNG API key"}
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-400 mb-1">PRIMARY_KEY</label>
                     <input
-                      type="text"
+                      type="password"
                       value={currentEnvironmentInputs.PRIMARY_KEY}
                       onChange={(e) => handlePrimaryApiKeyChange(e.target.value)}
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
-                      placeholder="Primary API key"
+                      placeholder={secretsConfigured[settings.useFallbackAsPrimary ? "FALLBACK_API_KEY" : "MAIN_BASED_URL_KEY"] ? "Configured; enter a new key to replace" : "Enter primary API key"}
                     />
                   </div>
                   <div>
                     <label className="block text-[11px] font-medium text-neutral-400 mb-1">FALLBACK_KEY</label>
                     <input
-                      type="text"
+                      type="password"
                       value={currentEnvironmentInputs.FALLBACK_KEY}
                       onChange={(e) => handleFallbackApiKeyChange(e.target.value)}
                       className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 font-mono placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
-                      placeholder="Fallback API key"
+                      placeholder={secretsConfigured[settings.useFallbackAsPrimary ? "MAIN_BASED_URL_KEY" : "FALLBACK_API_KEY"] ? "Configured; enter a new key to replace" : "Enter fallback API key"}
                     />
                   </div>
                   <div>
@@ -2688,18 +2667,8 @@ export default function AdminPage() {
                 </button>
               </div>
 
-              <div>
-                <label className="block text-[11px] font-medium text-neutral-400 mb-1">Change Reason</label>
-                <input
-                  type="text"
-                  value={changeReason}
-                  onChange={(e) => setChangeReason(e.target.value)}
-                  placeholder="Brief description for audit log"
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all"
-                />
-              </div>
               <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-neutral-800">
-                <p className="text-xs text-neutral-500">Each section saves independently and writes to the audit log.</p>
+                <p className="text-xs text-neutral-500">Each section saves independently.</p>
                 <button
                   type="button"
                   onClick={() => saveGlobalSettings({}, { label: "Updated global settings", successText: "Settings applied!" })}
@@ -2712,18 +2681,8 @@ export default function AdminPage() {
               </div>
             </div>
 
-            <div>
-              <label className="block text-[10px] font-medium text-[#8c8f9c] mb-1">Change reason</label>
-              <input
-                type="text"
-                value={changeReason}
-                onChange={(e) => setChangeReason(e.target.value)}
-                placeholder="Brief description for history"
-                className="w-full bg-white/[0.05] border border-white/10 rounded-xl px-3.5 py-2.5 text-sm text-white focus:outline-none focus:border-white/20 transition-all"
-              />
-            </div>
             <div className="flex flex-wrap items-center justify-between gap-3 pt-4 border-t border-white/10">
-              <p className="text-[10px] text-[#6d7288]">Each section has its own Apply button and saves independently. The reason below labels the next history entry.</p>
+              <p className="text-[10px] text-[#6d7288]">Each section has its own Apply button and saves independently.</p>
               <button
                 type="button"
                 onClick={() => saveGlobalSettings({}, { label: "Updated global settings", successText: "Settings applied!" })}

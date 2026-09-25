@@ -20,14 +20,6 @@ export type FreeTierSubjects = {
   networkSubject?: string;
 };
 
-export function scopeFreeTierSubjects(subjects: FreeTierSubjects, chatId: string): FreeTierSubjects {
-  const chatHash = createHash("sha256").update(chatId).digest("base64url");
-  return {
-    subject: `${subjects.subject}${chatHash}`,
-    networkSubject: subjects.networkSubject ? `${subjects.networkSubject}${chatHash}` : undefined,
-  };
-}
-
 function telegramBonusKey(subject: string): string {
   return `${STORAGE_KEYS.FREE_TIER_USAGE_V2}:telegram-bonus:${createHash("sha256").update(subject).digest("base64url")}`;
 }
@@ -223,7 +215,6 @@ function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[]
 
 export async function enforceFreeTierLimit(
   subjects: FreeTierSubjects,
-  chatId?: string,
   bonusSubject?: string
 ): Promise<void> {
   const limit = await getFreeTierMessageLimit();
@@ -261,6 +252,9 @@ export async function getFreeTierStatus(subjects: FreeTierSubjects) {
   }
 
   const usages = await Promise.all(uniqueSubjects(subjects).map(readSubjectUsage));
+  const effectiveLimit = await hasTelegramBonus(subjects.subject)
+    ? limit + TELEGRAM_BONUS_MESSAGES
+    : limit;
   const now = Date.now();
   const count = Math.max(0, ...usages.map((usage) => usage.count));
   const blockedUntil = usages
@@ -271,8 +265,8 @@ export async function getFreeTierStatus(subjects: FreeTierSubjects) {
 
   return {
     count,
-    limit,
-    remaining: Math.max(limit - count, 0),
+    limit: effectiveLimit,
+    remaining: Math.max(effectiveLimit - count, 0),
     blocked: Boolean(blockedUntil),
     blockedUntil,
   };

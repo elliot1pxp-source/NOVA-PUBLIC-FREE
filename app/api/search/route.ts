@@ -1,4 +1,6 @@
 import { NextResponse } from "next/server";
+import { lookup } from "node:dns/promises";
+import { isIP } from "node:net";
 
 export const maxDuration = 20;
 
@@ -30,7 +32,31 @@ const SEARCH_USER_AGENT = "Mozilla/5.0 (compatible; NOVA/1.0; web search)";
 
 
 
-function isPublicHttpUrl(url: string): boolean {
+function isPublicIpAddress(address: string): boolean {
+  const normalized = address.toLowerCase().replace(/^\[|\]$/g, "");
+  const ipVersion = isIP(normalized);
+  if (ipVersion === 4) {
+    const octets = normalized.split(".").map(Number);
+    const [a, b, c] = octets;
+    return !(
+      a === 0 || a === 10 || a === 127 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) ||
+      (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 168 || (b === 0 && (c === 0 || c === 2)) || (b === 88 && c === 99))) ||
+      (a === 198 && (b === 18 || b === 19 || (b === 51 && c === 100))) ||
+      (a === 203 && b === 0 && c === 113) ||
+      a >= 224
+    );
+  }
+  if (ipVersion !== 6) return false;
+
+  if (normalized.startsWith("::ffff:")) return false;
+  const firstHextet = Number.parseInt(normalized.split(":")[0] || "0", 16);
+  return firstHextet >= 0x2000 && firstHextet <= 0x3fff && !normalized.startsWith("2001:db8:");
+}
+
+async function isPublicHttpUrl(url: string): Promise<boolean> {
   let parsed: URL;
   try {
     parsed = new URL(url);
@@ -38,51 +64,22 @@ function isPublicHttpUrl(url: string): boolean {
     return false;
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return false;
+  if (parsed.username || parsed.password) return false;
 
-  const hostname = parsed.hostname.toLowerCase();
+  const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
 
   
   if (hostname === "localhost" || hostname.endsWith(".localhost")) return false;
-  if (hostname === "0.0.0.0" || hostname === "[::]" || hostname === "[::1]") return false;
-
-  
-  
-  
-  
-  
+  if (hostname === "0.0.0.0") return false;
+  if (isIP(hostname)) return isPublicIpAddress(hostname);
   if (!/^[a-z0-9.-]+$/.test(hostname)) return false;
 
-  
-  
-  
-  const ipv6Raw = hostname.replace(/^\[|\]$/g, "");
-  if (
-    ipv6Raw.startsWith("fe80:") ||
-    ipv6Raw.startsWith("fc") ||
-    ipv6Raw.startsWith("fd") ||
-    ipv6Raw === "::1" ||
-    ipv6Raw.startsWith("::")
-  ) {
+  try {
+    const addresses = await lookup(hostname, { all: true, verbatim: true });
+    return addresses.length > 0 && addresses.every(({ address }) => isPublicIpAddress(address));
+  } catch {
     return false;
   }
-
-  
-  
-  
-  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-  if (ipv4) {
-    const octets = [Number(ipv4[1]), Number(ipv4[2]), Number(ipv4[3]), Number(ipv4[4])];
-    
-    if (octets.some((o) => o > 255)) return false;
-    const [a, b] = octets;
-    
-    if (a === 10) return false;
-    if (a === 127) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 169 && b === 254) return false; 
-  }
-  return true;
 }
 
 const MAX_RESULTS = 20;
@@ -147,24 +144,37 @@ function pageHtmlToText(html: string): string {
 
 async function fetchPageContent(url: string): Promise<string | undefined> {
   try {
-    if (!isPublicHttpUrl(url)) return undefined;
+    let currentUrl = new URL(url);
+    for (let redirectCount = 0; redirectCount <= 5; redirectCount++) {
+      if (!(await isPublicHttpUrl(currentUrl.href))) return undefined;
 
-    const response = await fetch(url, {
-      ...SERVER_FETCH_INIT,
-      signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
-      headers: {
-        Accept: "text/html,application/xhtml+xml",
-      },
-    });
+      const response = await fetch(currentUrl, {
+        ...SERVER_FETCH_INIT,
+        redirect: "manual",
+        signal: AbortSignal.timeout(PAGE_FETCH_TIMEOUT_MS),
+        headers: {
+          Accept: "text/html,application/xhtml+xml",
+        },
+      });
 
-    if (!response.ok) return undefined;
-    const contentType = response.headers.get("content-type") ?? "";
-    if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
-      return undefined;
+      if (response.status >= 300 && response.status < 400 && response.status !== 304) {
+        const location = response.headers.get("location");
+        await response.body?.cancel();
+        if (!location || redirectCount === 5) return undefined;
+        currentUrl = new URL(location, currentUrl);
+        continue;
+      }
+
+      if (!response.ok) return undefined;
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+        return undefined;
+      }
+
+      const text = pageHtmlToText(await response.text());
+      return text ? text.slice(0, MAX_PAGE_TEXT_LENGTH) : undefined;
     }
-
-    const text = pageHtmlToText(await response.text());
-    return text ? text.slice(0, MAX_PAGE_TEXT_LENGTH) : undefined;
+    return undefined;
   } catch {
     return undefined;
   }

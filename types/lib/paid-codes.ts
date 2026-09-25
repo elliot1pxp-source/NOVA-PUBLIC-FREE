@@ -1,0 +1,70 @@
+export type PaidCodeTokens = {
+  MAIN_BASED_URL_KEY?: string;
+  FALLBACK_API_KEY?: string;
+  MAIN_BASED_URL?: string;
+  FALLBACK_BASED_URL?: string;
+};
+
+export const PAID_CODE_MIN_LENGTH = 8;
+export const PAID_CODE_MAX_LENGTH = 64;
+const PAID_CODE_PATTERN = /^[A-Z0-9]+(?:-[A-Z0-9]+)*$/;
+
+/** Normalizes user-entered codes and rejects ambiguous or unsafe formats. */
+export function normalizePaidCode(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const normalized = value.trim().toUpperCase();
+  if (
+    normalized.length < PAID_CODE_MIN_LENGTH ||
+    normalized.length > PAID_CODE_MAX_LENGTH ||
+    !PAID_CODE_PATTERN.test(normalized)
+  ) {
+    return null;
+  }
+  return normalized;
+}
+
+export type PaidCode = {
+  code: string;
+  expiresAt?: string | null;
+  durationMinutes?: number;
+  maxRedemptions?: number;
+  redemptionCount?: number;
+  redeemedUserIds?: string[];
+  activatedAt?: string | null;
+  tokens: PaidCodeTokens;
+  redeemed: boolean;
+  redeemedBy?: string | null;
+  redeemedAt?: string | null;
+};
+
+export function getMaxRedemptions(code: PaidCode): number {
+  const maxRedemptions = Number(code.maxRedemptions);
+  return Number.isInteger(maxRedemptions) && maxRedemptions > 0 ? maxRedemptions : 1;
+}
+
+export function getRedeemedUserIds(code: PaidCode): string[] {
+  return Array.isArray(code.redeemedUserIds) ? code.redeemedUserIds : [];
+}
+
+export function getRedemptionCount(code: PaidCode): number {
+  const storedCount = Number(code.redemptionCount);
+  if (Number.isInteger(storedCount) && storedCount >= 0) return storedCount;
+
+  const userIds = getRedeemedUserIds(code);
+  return userIds.length > 0 ? userIds.length : Number(code.redeemed);
+}
+
+export function hasRedeemedCode(code: PaidCode, userId: string): boolean {
+  const userIds = getRedeemedUserIds(code);
+  
+  
+  
+  
+  
+  
+  return userIds.includes(userId);
+}
+
+export function isCodeExpired(code: PaidCode, now = new Date()): boolean {
+  return Boolean(code.expiresAt && new Date(code.expiresAt) <= now);
+}

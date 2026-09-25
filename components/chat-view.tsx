@@ -17,7 +17,7 @@ import { fetchStatus } from "@/lib/status-cache";
 
 import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
-import { grantLocalTelegramBonus, hasLocalTelegramBonus, readLocalFreeTierStatus, syncLocalFreeTierMessageCount, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
+import { grantLocalTelegramBonus, hasLocalTelegramBonus, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
 
 type Model = "instant" | "expert" | "coding";
 
@@ -250,6 +250,20 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const freeTierLimitRef = useRef(20);
   const [telegramBonusGranted, setTelegramBonusGranted] = useState(hasLocalTelegramBonus(clientId));
 
+  const refreshFreeTierStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/free-tier", { credentials: "include", cache: "no-store" });
+      if (!response.ok) throw new Error("Usage status unavailable");
+      const status = await response.json();
+      setFreeTierStatus(status);
+      if (typeof status.limit === "number") freeTierLimitRef.current = status.limit;
+      setFreeTierStatusError("");
+      setShowFreeTierUsage(true);
+    } catch {
+      setFreeTierStatusError("Usage status unavailable");
+    }
+  }, []);
+
   const handleTelegramJoin = useCallback(() => {
     window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
     if (hasPaidAccessRef.current || telegramCountdown !== null || telegramBonusGranted) return;
@@ -273,7 +287,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           if (!response.ok || !data.success) throw new Error(data.error || "Unable to unlock the bonus.");
           if (cancelled) return;
           grantLocalTelegramBonus(clientId);
-          setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, freeTierLimitRef.current));
+          void refreshFreeTierStatus();
           setTelegramBonusSuccess(true);
           setTelegramCountdown(null);
           window.setTimeout(() => setTelegramBonusGranted(true), 4000);
@@ -287,7 +301,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     }
     const timer = window.setTimeout(() => setTelegramCountdown((value) => value === null ? null : value - 1), 1000);
     return () => window.clearTimeout(timer);
-  }, [chatId, clientId, telegramCountdown]);
+  }, [chatId, clientId, refreshFreeTierStatus, telegramCountdown]);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -326,12 +340,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (attachments.length > 0 && webSearch) {
-      setWebSearch(false);
-    }
-  }, [attachments.length, webSearch]);
 
   const fetchTransport = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetch(input, {
@@ -684,14 +692,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setFreeTierStatusError("");
       return;
     }
-
-    setFreeTierStatusError("");
-    if (!hasPaidAccessRef.current) {
-      const localCount = messages.filter((message) => message.role === "user").length;
-      setFreeTierStatus(syncLocalFreeTierMessageCount(clientId, chatId, localCount, freeTierLimitRef.current));
-      setShowFreeTierUsage(true);
-    }
-  }, [clientId, chatId, hasPaidAccess, messages, status]);
+    if (status === "ready" || status === "error") void refreshFreeTierStatus();
+  }, [hasPaidAccess, messages.length, refreshFreeTierStatus, status]);
 
   useEffect(() => {
     let cancelled = false;
@@ -701,8 +703,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         if (cancelled || !status) return;
         freeTierLimitRef.current = status.freeTierLimit;
         if (!hasPaidAccessRef.current) {
-          setFreeTierStatus(readLocalFreeTierStatus(clientId, chatId, status.freeTierLimit));
-          setShowFreeTierUsage(true);
+          void refreshFreeTierStatus();
         }
         const welcome = status.welcome;
         setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
@@ -716,7 +717,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => {
       cancelled = true;
     };
-  }, [clientId, chatId]);
+  }, [clientId, chatId, refreshFreeTierStatus]);
 
   const displayError = useMemo(() => {
     if (!error) return "";
@@ -1176,16 +1177,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     if ((!input.trim() && attachments.length === 0) || isLoading) return;
 
     if (!hasPaidAccessRef.current) {
-      const localCount = messagesRef.current.filter((message) => message.role === "user").length;
-      const localStatus = syncLocalFreeTierMessageCount(
-        clientId,
-        chatId,
-        localCount,
-        freeTierLimitRef.current
-      );
-      setFreeTierStatus(localStatus);
-      setShowFreeTierUsage(true);
-      if (localStatus.blocked || (localStatus.limit > 0 && localCount >= localStatus.limit)) {
+      const currentUsage = freeTierStatus;
+      if (
+        currentUsage?.blocked ||
+        (currentUsage && typeof currentUsage.limit === "number" && currentUsage.limit > 0 && currentUsage.remaining <= 0)
+      ) {
         return;
       }
     }
@@ -1491,12 +1487,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
       
       {isEmpty ? (
-        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 max-w-4xl mx-auto w-full z-10 animate-in fade-in duration-300">
+        <>
+        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-20 max-w-4xl mx-auto w-full z-10 nova-welcome-enter">
           
           <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-500 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
 
           
-          <div className="flex items-center gap-2.5 sm:gap-3 text-center">
+          <div className="flex items-center gap-2.5 sm:gap-3 text-center nova-welcome-stagger-1">
             <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
             <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
           </div>
@@ -1523,7 +1520,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           
-          <div className="relative z-10">
+          <div className="relative z-10 nova-welcome-stagger-2">
             <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
               {MODEL_TABS.map((tab) => {
                 const isPaidOnly = isPaidOnlyModel(tab.id);
@@ -1558,6 +1555,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           </div>
 
           <div className="w-full max-w-3xl z-10">
+            <div className="nova-welcome-stagger-3">
             <ChatInput
               input={input}
               onInputChange={setInput}
@@ -1583,8 +1581,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isPaidUser={hasPaidAccess}
               isEmpty={isEmpty}
             />
+            </div>
             {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
-              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md nova-welcome-stagger-3">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
                   JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
                 </p>
@@ -1600,7 +1599,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </div>
             )}
             {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
-              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-500">
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md nova-welcome-stagger-3">
                 <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-emerald-300">
                   Telegram Bonus Unlocked ✓
                 </p>
@@ -1609,17 +1608,36 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 </p>
               </div>
             )}
-            <p className="absolute bottom-6 sm:bottom-8 left-0 right-0 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10">
+            <p className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-12 right-24 px-2 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10 sm:left-0 sm:right-24">
               By chatting with NOVA, you agree that you use this service entirely at your own risk.
             </p>
 </div>
         </div>
+        <div className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 z-20 flex items-center gap-1.5 nova-welcome-stagger-4">
+          <Image
+            src="/Logo_of_the_True_Crime_Community.png"
+            alt="True Crime Community"
+            width={40}
+            height={40}
+            loading="eager"
+            className="h-9 w-9 object-contain"
+          />
+          <Image
+            src="/1673.avif"
+            alt="Community icon"
+            width={40}
+            height={40}
+            loading="eager"
+            className="h-9 w-9 object-contain"
+          />
+        </div>
+        </>
       ) : (
         <>
           
           {/* Floating Model Switcher & Temporary Badge */}
           {!(isMobile && sidebarOpen) && (
-            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all duration-300 flex items-center gap-2">
+            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all duration-300 flex items-center gap-2 nova-conversation-enter">
               <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1">
                 {MODEL_TABS.map((tab) => {
                   const isPaidOnly = isPaidOnlyModel(tab.id);
@@ -1670,9 +1688,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             onWheel={handleMessagesWheel}
             onTouchStart={handleMessagesTouchStart}
             onTouchMove={handleMessagesTouchMove}
-            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth"
+            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth nova-conversation-enter-delayed"
           >
-            <div className="max-w-3xl mx-auto animate-in fade-in duration-300 space-y-2 sm:space-y-4">
+            <div className="max-w-3xl mx-auto space-y-2 sm:space-y-4">
               {dedupedVisibleMessages.map((message, i) => {
                 const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
                 const isCurrentStreamingAssistant = isLastAssistant && isLoading;
@@ -1737,7 +1755,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
           
           <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "from-[#17191d] via-[#17191d]/95 to-transparent" : "from-[#09090b] via-[#09090b]/95 to-transparent")}>
-            <div className="pointer-events-auto max-w-3xl mx-auto">
+            <div className="pointer-events-auto max-w-3xl mx-auto nova-conversation-enter">
               <ChatInput
                 input={input}
                 onInputChange={setInput}

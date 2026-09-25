@@ -53,16 +53,6 @@ export type GlobalSettings = {
   showThinkingContext?: boolean;
 };
 
-export type GlobalSettingsHistoryEntry = {
-  id: string;
-  timestamp: string;
-  label: string;
-  changedBy: string;
-  before: GlobalSettings;
-  after: GlobalSettings;
-  changes: Record<string, { before: any; after: any }>;
-};
-
 const DEFAULT_SETTINGS: GlobalSettings = {
   MAIN_BASED_URL_KEY: "",
   FALLBACK_API_KEY: "",
@@ -113,66 +103,27 @@ async function writeSettings(settings: GlobalSettings): Promise<void> {
   }
 }
 
-async function readSettingsHistory(): Promise<GlobalSettingsHistoryEntry[]> {
-  try {
-    return await readData<GlobalSettingsHistoryEntry[]>(STORAGE_KEYS.GLOBAL_SETTINGS_HISTORY, []);
-  } catch (err) {
-    console.error("readSettingsHistory error:", err);
-    return [];
-  }
-}
-
-async function writeSettingsHistory(history: GlobalSettingsHistoryEntry[]): Promise<void> {
-  try {
-    await writeData(STORAGE_KEYS.GLOBAL_SETTINGS_HISTORY, history);
-  } catch (err) {
-    console.error("writeSettingsHistory error:", err);
-    throw err;
-  }
-}
-
-function computeChanges(before: GlobalSettings, after: GlobalSettings) {
-  const allKeys = new Set<string>([...Object.keys(before), ...Object.keys(after)]);
-  const changes: Record<string, { before: any; after: any }> = {};
-
-  allKeys.forEach((key) => {
-    const beforeValue = (before as any)[key];
-    const afterValue = (after as any)[key];
-    const beforeJson = JSON.stringify(beforeValue ?? null);
-    const afterJson = JSON.stringify(afterValue ?? null);
-    if (beforeJson !== afterJson) {
-      changes[key] = {
-        before: beforeValue === undefined ? null : beforeValue,
-        after: afterValue === undefined ? null : afterValue,
-      };
-    }
-  });
-
-  return changes;
-}
-
-async function appendSettingsHistory(entry: GlobalSettingsHistoryEntry): Promise<void> {
-  const history = await readSettingsHistory();
-  history.unshift(entry);
-  await writeSettingsHistory(history);
-}
-
 export async function GET(req: Request) {
   if (!isAdminAuthorized(req)) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const settings = await readSettings();
+  const storedSettings = await readSettings();
+  const settings = {
+    ...storedSettings,
+    MAIN_BASED_URL_KEY: "",
+    FALLBACK_API_KEY: "",
+    SEARXNG_API_KEY: "",
+  };
   
   
   
   const env = {
-    ADMIN_KEY: process.env.ADMIN_KEY ?? "",
-    MAIN_BASED_URL_KEY: process.env.MAIN_BASED_URL_KEY ?? process.env.BLOCKRUN_TOKEN ?? process.env.OPENAI_API_KEY ?? "",
-    FALLBACK_API_KEY: process.env.FALLBACK_API_KEY ?? "",
+    MAIN_BASED_URL_KEY: "",
+    FALLBACK_API_KEY: "",
     SEARXNG_URL: process.env.SEARXNG_URL ?? "",
     SEARXNG_FALLBACK_URLS: process.env.SEARXNG_FALLBACK_URLS ?? "",
-    SEARXNG_API_KEY: process.env.SEARXNG_API_KEY ?? "",
+    SEARXNG_API_KEY: "",
     MAIN_BASED_URL: process.env.MAIN_BASED_URL ?? process.env.BASE_URL ?? process.env.BLOCKRUN_BASE_URL ?? process.env.OPENAI_BASE_URL ?? "",
     FALLBACK_BASED_URL: process.env.FALLBACK_BASED_URL ?? "",
   };
@@ -187,7 +138,20 @@ export async function GET(req: Request) {
   const fileInitialPrompt = readInitialPromptFile();
 
   return NextResponse.json(
-    { settings, env, effectiveSystemPrompt, usingFileFallback: false, fileSystemPrompt: "", effectiveInitialPrompt, fileInitialPrompt },
+    {
+      settings,
+      env,
+      secretsConfigured: {
+        MAIN_BASED_URL_KEY: Boolean(storedSettings.MAIN_BASED_URL_KEY || process.env.MAIN_BASED_URL_KEY || process.env.BLOCKRUN_TOKEN || process.env.OPENAI_API_KEY),
+        FALLBACK_API_KEY: Boolean(storedSettings.FALLBACK_API_KEY || process.env.FALLBACK_API_KEY),
+        SEARXNG_API_KEY: Boolean(storedSettings.SEARXNG_API_KEY || process.env.SEARXNG_API_KEY),
+      },
+      effectiveSystemPrompt,
+      usingFileFallback: false,
+      fileSystemPrompt: "",
+      effectiveInitialPrompt,
+      fileInitialPrompt,
+    },
     { headers: { "Cache-Control": "no-store, max-age=0" } },
   );
 }
@@ -226,12 +190,6 @@ export async function PUT(req: Request) {
     } = body;
     
     const settings = await readSettings();
-    const previousSettings: GlobalSettings = {
-      ...settings,
-      PRIMARY_MODELS: settings.PRIMARY_MODELS ? { ...settings.PRIMARY_MODELS } : undefined,
-      FALLBACK_MODELS: settings.FALLBACK_MODELS ? { ...settings.FALLBACK_MODELS } : undefined,
-    };
-
     
     
     
@@ -301,32 +259,12 @@ export async function PUT(req: Request) {
       settings.showThinkingContext = Boolean(showThinkingContext);
     }
 
-    const label = typeof body.label === "string" && body.label.trim().length > 0
-      ? body.label.trim()
-      : "Updated global settings";
-    const authHeader = req.headers.get("authorization") ?? "";
-    const changedBy = authHeader.startsWith("Bearer ")
-      ? `admin-${authHeader.slice(7, 11)}...`
-      : "admin";
-
     await writeSettings(settings);
-    const changes = computeChanges(previousSettings, settings);
-    if (Object.keys(changes).length > 0) {
-      
-      const newVersion = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-      await writeData(STORAGE_KEYS.SETTINGS_VERSION, newVersion);
-      await appendSettingsHistory({
-        id: newVersion,
-        timestamp: new Date().toISOString(),
-        label,
-        changedBy,
-        before: previousSettings,
-        after: settings,
-        changes,
-      });
-    }
+    const newVersion = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    await writeData(STORAGE_KEYS.SETTINGS_VERSION, newVersion);
+    await writeData(STORAGE_KEYS.GLOBAL_SETTINGS_HISTORY, []);
 
-    return NextResponse.json({ success: true, settings });
+    return NextResponse.json({ success: true });
   } catch (err) {
     console.error("PUT /api/admin/global-settings error:", err);
     return NextResponse.json({ error: `Invalid request: ${err instanceof Error ? err.message : "Unknown error"}` }, { status: 400 });

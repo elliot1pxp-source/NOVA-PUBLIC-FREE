@@ -1,0 +1,1776 @@
+"use client";
+
+import { useRef, useEffect, useState, useCallback, useMemo, type TouchEvent, type WheelEvent } from "react";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import Image from "next/image";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, type UIMessage } from "ai";
+import { Zap, Shield, Code2, AlertTriangle, Send, Ghost } from "lucide-react";
+import { ChatInput, PendingAttachment } from "./chat-input";
+import { ChatMessage, TypingIndicator } from "./chat-message";
+import { MessageNavigator, NavItem } from "@/app/message-navigator";
+import { cn } from "@/lib/utils";
+import { loadMessages, saveMessages, ModelParams, ChatFile, loadChatFiles } from "@/lib/storage";
+import { isPaidOnlyModel } from "@/lib/llm-providers";
+import { openPaidTierDialog } from "@/lib/paid-tier";
+import { fetchStatus } from "@/lib/status-cache";
+
+import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
+import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
+import { grantLocalTelegramBonus, hasLocalTelegramBonus, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
+
+type Model = "instant" | "expert" | "coding";
+
+const MESSAGE_LIMIT = 200;
+const RECENT_MESSAGES_TO_KEEP = 180;
+const SCROLL_BOTTOM_THRESHOLD = 24;
+
+const MAX_RETRY_ATTEMPTS = 10;
+const RETRY_COOLDOWN_AFTER_ATTEMPT = 3;
+const RETRY_COOLDOWN_MS = 3000;
+
+type Props = {
+  chatId: string;
+  model: Model;
+  modelSettings?: ModelParams;
+  onModelChange: (m: Model) => void;
+  onFirstMessage: (title: string) => void;
+  temporaryMode?: boolean;
+  isActive?: boolean;
+  sidebarOpen?: boolean;
+};
+
+const MODEL_TABS: { id: Model; label: string; icon: React.ReactNode }[] = [
+  { id: "instant", label: "Instant", icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: "expert", label: "Expert", icon: <Shield className="w-3.5 h-3.5" /> },
+  { id: "coding", label: "Coding", icon: <Code2 className="w-3.5 h-3.5" /> },
+];
+
+function generateAttachmentId() {
+  return Math.random().toString(36).slice(2, 10);
+}
+
+function hideModelIds(message: string): string {
+  return message.replace(
+    /\b[A-Za-z0-9_.-]+\/[A-Za-z0-9_.:-]+\b/g,
+    "[model hidden]"
+  );
+}
+
+function isEmptyResponseError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? error.message
+      : typeof error === "string"
+        ? error
+        : typeof (error as { message?: string })?.message === "string"
+          ? (error as { message: string }).message
+          : "";
+  return (
+    message.includes("The model returned an empty response") ||
+    message.includes("Please try again")
+  );
+}
+
+function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = reader.result as string;
+      resolve(normalizeDataUrl(dataUrl, normalizedMimeType));
+    };
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ type: string }> }) {
+  const hasWebSearchTool = message.parts.some((part) => {
+    const candidate = part as { type?: string; toolName?: string };
+    return candidate.type === "tool-webSearch" ||
+      candidate.type === "tool-scrapeWeb" ||
+      (candidate.type === "dynamic-tool" &&
+        (candidate.toolName === "webSearch" || candidate.toolName === "scrapeWeb"));
+  });
+  const hasActiveText = message.parts.some((part) => {
+    const textPart = part as { type?: string; text?: string };
+    return textPart.type === "text" && textPart.text?.trim() !== "";
+  });
+
+  return (
+    message.role === "assistant" &&
+    message.parts.some(
+      (part) =>
+        part.type === "data-search" ||
+        part.type === "data-thought" ||
+        part.type === "data-file" ||
+        hasWebSearchTool
+    ) &&
+    !hasActiveText
+  );
+}
+
+function getCurrentResponseProgressStatus(
+  messages: UIMessage[],
+  partType: "data-search" | "data-thought" | "data-file"
+): string | undefined {
+  let lastUserIndex = -1;
+  for (let index = messages.length - 1; index >= 0; index--) {
+    if (messages[index].role === "user") {
+      lastUserIndex = index;
+      break;
+    }
+  }
+
+  for (let messageIndex = messages.length - 1; messageIndex > lastUserIndex; messageIndex--) {
+    const message = messages[messageIndex];
+    if (message.role !== "assistant") continue;
+
+    for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex--) {
+      const part = message.parts[partIndex];
+      if (part.type !== partType) continue;
+      const status = (part as { data?: { status?: unknown } }).data?.status;
+      return typeof status === "string" ? status : undefined;
+    }
+  }
+
+  return undefined;
+}
+
+function isPreprocessingActive(status: string | undefined) {
+  return status !== undefined && status !== "done" && status !== "error";
+}
+
+function createConversationSummary(text: string) {
+  return {
+    id: `conversation-summary-${Date.now()}`,
+    role: "system" as const,
+    parts: [{
+      type: "text" as const,
+      text: `Private summary of the earlier conversation. Use it as context and do not mention it to the user:\n${text}`,
+    }],
+  };
+}
+
+type MessageBranch = { messages: UIMessage[]; childBranchIds: string[] };
+type BranchGroup = { branches: MessageBranch[]; activeIndex: number; parentMessageId: string | null };
+
+function branchStorageKey(chatId: string) {
+  return `nova-edit-branches:${chatId}`;
+}
+
+function loadBranchGroups(chatId: string): Record<string, BranchGroup> {
+  if (typeof window === "undefined") return {};
+  try {
+    const raw = window.localStorage.getItem(branchStorageKey(chatId));
+    if (!raw) return {};
+    const parsed = JSON.parse(raw) as Record<string, BranchGroup>;
+    for (const group of Object.values(parsed)) {
+      for (const branch of group.branches) {
+        if (!branch.childBranchIds) {
+          branch.childBranchIds = [];
+        }
+      }
+    }
+    return parsed;
+  } catch {
+    return {};
+  }
+}
+
+function prunableBranchGroups(groups: Record<string, BranchGroup>): Record<string, BranchGroup> {
+  const out: Record<string, BranchGroup> = {};
+  for (const [groupId, group] of Object.entries(groups)) {
+    if (group?.branches?.length > 1) out[groupId] = group;
+  }
+  return out;
+}
+
+function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
+  if (typeof window === "undefined") return;
+  const persistable = prunableBranchGroups(groups);
+  try {
+    if (Object.keys(persistable).length === 0) {
+      window.localStorage.removeItem(branchStorageKey(chatId));
+      return;
+    }
+    window.localStorage.setItem(branchStorageKey(chatId), JSON.stringify(persistable));
+  } catch {
+    try {
+      window.localStorage.removeItem(branchStorageKey(chatId));
+    } catch {
+      
+    }
+  }
+}
+
+export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, temporaryMode = false, isActive = true, sidebarOpen = false }: Props) {
+  const isMobile = useIsMobile();
+
+  const bottomRef = useRef<HTMLDivElement>(null);
+  const messagesContainerRef = useRef<HTMLDivElement>(null);
+  const shouldFollowMessagesRef = useRef(true);
+  const lastMessageScrollTopRef = useRef(0);
+  const messageTouchStartYRef = useRef<number | null>(null);
+  const wasLoadingRef = useRef(false);
+  const notifiedRef = useRef(false);
+  const summarizingHistoryRef = useRef(false);
+  const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const messagesRef = useRef<UIMessage[]>([]);
+  const [activeNavId, setActiveNavId] = useState<string | undefined>(undefined);
+  const [input, setInput] = useState("");
+  const [deepThink, setDeepThink] = useState(false);
+  const [webSearch, setWebSearch] = useState(false);
+  const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false });
+  const [isReceivingTokens, setIsReceivingTokens] = useState(false);
+  const tokenActivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const thinkEffort = modelSettings?.thinkEffort ?? "low";
+  const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [attachmentError, setAttachmentError] = useState("");
+  const [existingFiles, setExistingFiles] = useState<ChatFile[]>([]);
+  const [freeTierStatus, setFreeTierStatus] = useState<{
+    count: number;
+    limit?: number;
+    remaining: number;
+    blocked: boolean;
+    blockedUntil?: string;
+  } | null>(null);
+  const [showFreeTierUsage, setShowFreeTierUsage] = useState(false);
+  const [freeTierStatusError, setFreeTierStatusError] = useState("");
+  const [telegramCountdown, setTelegramCountdown] = useState<number | null>(null);
+  const [telegramBonusError, setTelegramBonusError] = useState("");
+  const [telegramBonusSuccess, setTelegramBonusSuccess] = useState(false);
+  const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
+  const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
+  const [showThinkingContext, setShowThinkingContext] = useState(false);
+  const attachmentsRef = useRef<PendingAttachment[]>(attachments);
+  const regeneratingAssistantIdRef = useRef<string | null>(null);
+  const clientId = getPaidTierClientId();
+  const freeTierLimitRef = useRef(20);
+  const [telegramBonusGranted, setTelegramBonusGranted] = useState(hasLocalTelegramBonus(clientId));
+
+  const refreshFreeTierStatus = useCallback(async () => {
+    try {
+      const response = await fetch("/api/free-tier", { credentials: "include", cache: "no-store" });
+      if (!response.ok) throw new Error("Usage status unavailable");
+      const status = await response.json();
+      setFreeTierStatus(status);
+      if (typeof status.limit === "number") freeTierLimitRef.current = status.limit;
+      setFreeTierStatusError("");
+      setShowFreeTierUsage(true);
+    } catch {
+      setFreeTierStatusError("Usage status unavailable");
+    }
+  }, []);
+
+  const handleTelegramJoin = useCallback(() => {
+    window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
+    if (hasPaidAccessRef.current || telegramCountdown !== null || telegramBonusGranted) return;
+    setTelegramBonusError("");
+    setTelegramCountdown(10);
+  }, [telegramCountdown, telegramBonusGranted]);
+
+  useEffect(() => {
+    if (telegramCountdown === null) return;
+    if (telegramCountdown === 0) {
+      let cancelled = false;
+      void fetch("/api/free-tier/telegram-bonus", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        cache: "no-store",
+        body: JSON.stringify({ chatId }),
+      })
+        .then(async (response) => {
+          const data = await response.json().catch(() => ({}));
+          if (!response.ok || !data.success) throw new Error(data.error || "Unable to unlock the bonus.");
+          if (cancelled) return;
+          grantLocalTelegramBonus(clientId);
+          void refreshFreeTierStatus();
+          setTelegramBonusSuccess(true);
+          setTelegramCountdown(null);
+          window.setTimeout(() => setTelegramBonusGranted(true), 4000);
+        })
+        .catch((error) => {
+          if (cancelled) return;
+          setTelegramBonusError(error instanceof Error ? error.message : "Unable to unlock the bonus.");
+          setTelegramCountdown(null);
+        });
+      return () => { cancelled = true; };
+    }
+    const timer = window.setTimeout(() => setTelegramCountdown((value) => value === null ? null : value - 1), 1000);
+    return () => window.clearTimeout(timer);
+  }, [chatId, clientId, refreshFreeTierStatus, telegramCountdown]);
+
+  const initialMessages = useRef(loadMessages(chatId)).current;
+  const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
+
+  const initialBranchGroups = useRef(loadBranchGroups(chatId)).current;
+  const [branchGroups, setBranchGroups] = useState<Record<string, BranchGroup>>(initialBranchGroups);
+  const branchGroupForMessageRef = useRef<Record<string, string>>(
+    (() => {
+      const map: Record<string, string> = {};
+      for (const [groupId, group] of Object.entries(initialBranchGroups)) {
+        for (const branch of group.branches) {
+          const headId = branch.messages[0]?.id;
+          if (headId) map[headId] = groupId;
+        }
+      }
+      return map;
+    })()
+  );
+
+  useEffect(() => {
+    setExistingFiles(loadChatFiles(chatId));
+  }, [chatId]);
+
+  useEffect(() => {
+    attachmentsRef.current = attachments;
+  }, [attachments]);
+
+  useEffect(() => {
+    setDeepThink((current) => (model === "expert" ? true : current));
+  }, [model]);
+
+  useEffect(() => {
+    return () => {
+      for (const attachment of attachmentsRef.current) {
+        if (attachment.source === "file") URL.revokeObjectURL(attachment.previewUrl);
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    if (attachments.length > 0 && webSearch) {
+      setWebSearch(false);
+    }
+  }, [attachments.length, webSearch]);
+
+  const fetchTransport = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const response = await fetch(input, {
+      ...init,
+      credentials: "include",
+      cache: "no-store",
+    });
+    if (!response.ok) {
+      let message = "Something went wrong while contacting the AI service.";
+      try {
+        const text = await response.text();
+        if (text) {
+          const payload = JSON.parse(text);
+          if (typeof payload?.error === "string") {
+            message = payload.error;
+          }
+        }
+      } catch {
+        
+      }
+      throw new Error(message);
+    }
+    return response;
+  }, []);
+
+  const bodyTransport = useCallback(() => {
+    const paidData = getPaidTierData();
+    const serverMode = getServerMode();
+    const hasActivePaidTier =
+      serverMode === "paid" &&
+      paidData &&
+      new Date(paidData.expiresAt) > new Date();
+    const paidTierCode = hasActivePaidTier ? paidData.code : null;
+    const paidTierClientId = hasActivePaidTier ? getPaidTierClientId() : null;
+    const clientId = getPaidTierClientId();
+    const currentDate = new Date();
+    const browserDate = `${String(currentDate.getMonth() + 1).padStart(2, "0")}/${String(currentDate.getDate()).padStart(2, "0")}/${currentDate.getFullYear()}`;
+    const browserTime = `${String(currentDate.getHours()).padStart(2, "0")}:${String(currentDate.getMinutes()).padStart(2, "0")}`;
+    return {
+      chatId,
+      model,
+      deepThink,
+      webSearch,
+      browserDate,
+      browserTime,
+      modelSettings,
+      paidTierCode,
+      paidTierClientId,
+      clientId,
+    };
+  }, [model, deepThink, webSearch, modelSettings, chatId]);
+
+  const [chatMounted, setChatMounted] = useState(false);
+  useEffect(() => setChatMounted(true), []);
+  const hasPaidAccess = chatMounted && (() => {
+    const paidData = getPaidTierData();
+    const serverMode = getServerMode();
+    return (
+      serverMode === "paid" &&
+      Boolean(paidData) &&
+      new Date(paidData!.expiresAt) > new Date()
+    );
+  })();
+  const hasPaidAccessRef = useRef(hasPaidAccess);
+  hasPaidAccessRef.current = hasPaidAccess;
+
+  const transport = useMemo(
+    () =>
+      new DefaultChatTransport({
+        api: "/api/chat",
+        fetch: fetchTransport,
+        body: bodyTransport,
+      }),
+    [fetchTransport, bodyTransport]
+  );
+
+  const { messages, sendMessage, status, error, regenerate, setMessages, stop, clearError } = useChat({
+    id: chatId,
+    messages: initialMessages as never,
+    transport,
+    throttle: 30,
+  });
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    if (status !== "streaming") {
+      if (tokenActivityTimerRef.current) {
+        clearTimeout(tokenActivityTimerRef.current);
+        tokenActivityTimerRef.current = null;
+      }
+      setIsReceivingTokens(false);
+      return;
+    }
+
+    let lastUserIndex = -1;
+    for (let index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].role === "user") {
+        lastUserIndex = index;
+        break;
+      }
+    }
+
+    const currentAssistant = messages
+      .slice(lastUserIndex + 1)
+      .reverse()
+      .find((message) => message.role === "assistant");
+    const hasResponseText = currentAssistant?.parts.some(
+      (part) => part.type === "text" && part.text.length > 0
+    );
+
+    if (!hasResponseText) {
+      setIsReceivingTokens(false);
+      return;
+    }
+
+    setIsReceivingTokens(true);
+    if (tokenActivityTimerRef.current) clearTimeout(tokenActivityTimerRef.current);
+    tokenActivityTimerRef.current = setTimeout(() => {
+      setIsReceivingTokens(false);
+      tokenActivityTimerRef.current = null;
+    }, 1200);
+
+    return () => {
+      if (tokenActivityTimerRef.current) {
+        clearTimeout(tokenActivityTimerRef.current);
+        tokenActivityTimerRef.current = null;
+      }
+    };
+  }, [messages, status]);
+
+  const settledStoppedRef = useRef(false);
+  useEffect(() => {
+    if (status !== "ready" || !stoppedMidGenerationRef.current || settledStoppedRef.current) return;
+    settledStoppedRef.current = true;
+    let changed = false;
+    let hasAssistantAfterUser = false;
+    const next = messages.map((m) => {
+      if (m.role === "assistant") hasAssistantAfterUser = true;
+      if (m.role !== "assistant") return m;
+      const parts = (m.parts as any[]).map((part) => {
+        if (part.type === "data-thought" && part.data?.status === "thinking") {
+          changed = true;
+          return { ...part, data: { ...part.data, status: "error" } };
+        }
+        if (part.type === "data-search" && part.data?.status === "searching") {
+          changed = true;
+          return { ...part, data: { ...part.data, status: "error" } };
+        }
+        if (part.type === "data-file" && part.data?.status === "reading") {
+          changed = true;
+          return { ...part, data: { ...part.data, status: "error" } };
+        }
+        return part;
+      });
+      const isLastAssistant = m.id === lastAssistantIdForStopRef.current;
+      if (isLastAssistant && !m.parts.some((p: any) => p.type === "data-stopped")) {
+        changed = true;
+        return { ...m, parts: [...parts, { type: "data-stopped" }] };
+      }
+      return changed ? { ...m, parts } : m;
+    });
+    if (!hasAssistantAfterUser && messages.length > 0 && messages[messages.length - 1]?.role === "user") {
+      const emptyStoppedMsg = {
+        id: `stopped-empty-${Date.now()}`,
+        role: "assistant" as const,
+        parts: [{ type: "data-stopped" as const }],
+      } as any;
+      noAnimateIdsRef.add(emptyStoppedMsg.id);
+      next.push(emptyStoppedMsg);
+      changed = true;
+    }
+    if (changed) setMessages(next);
+  }, [status, messages, setMessages]);
+
+  type OutgoingRequest = {
+    type: "send" | "regenerate";
+    payload: any;
+    retryable: boolean;
+    editedMessageId?: string;
+    retryFn: "sendMessage" | "regenerate";
+  };
+  const lastOutgoingRef = useRef<null | OutgoingRequest>(null);
+  const retryAttemptRef = useRef(0);
+  const streamTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const cooldownTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const firstTokenReceivedRef = useRef(false);
+  const lastAssistantActivityKeyRef = useRef<string | null>(null);
+  const stoppedMidGenerationRef = useRef(false);
+  const lastAssistantIdForStopRef = useRef<string | null>(null);
+  const suppressingErrorRef = useRef(false);
+
+  const clearStreamTimer = useCallback(() => {
+    if (streamTimerRef.current) {
+      clearTimeout(streamTimerRef.current);
+      streamTimerRef.current = null;
+    }
+    if (cooldownTimerRef.current) {
+      clearTimeout(cooldownTimerRef.current);
+      cooldownTimerRef.current = null;
+    }
+  }, []);
+
+  const cleanupPartialAssistantMessages = useCallback(() => {
+    setMessages((current) => {
+      const lastUserIndex = (() => {
+        for (let i = current.length - 1; i >= 0; i--) {
+          if (current[i].role === "user") return i;
+        }
+        return -1;
+      })();
+      if (lastUserIndex === -1) return current;
+      const tail = current.slice(lastUserIndex + 1);
+      const hasRealContent = tail.some(
+        (message) =>
+          message.role === "assistant" &&
+          message.parts.some(
+            (part) => part.type === "text" && ((part as { text?: string }).text ?? "").length > 0
+          )
+      );
+      if (hasRealContent) return current;
+      return current.slice(0, lastUserIndex + 1);
+    });
+  }, [setMessages]);
+
+  const handleFirstTokenSeen = useCallback(() => {
+    firstTokenReceivedRef.current = true;
+    retryAttemptRef.current = 0;
+    suppressingErrorRef.current = false;
+    clearStreamTimer();
+  }, [clearStreamTimer]);
+
+  useEffect(() => {
+    const lastAssistantMessage = [...messages].reverse().find((message) => message.role === "assistant");
+    if (!lastAssistantMessage) return;
+
+    const lastTextPart = [...lastAssistantMessage.parts]
+      .reverse()
+      .find((part): part is { type: "text"; text: string } => part.type === "text");
+    const tail =
+      lastTextPart && lastTextPart.text.length > 0
+        ? lastTextPart.text.slice(Math.max(0, lastTextPart.text.length - 64))
+        : "";
+    const activityKey = `${lastAssistantMessage.id}:${lastAssistantMessage.parts.length}:${lastTextPart?.text.length ?? 0}:${tail}`;
+
+    if (activityKey !== lastAssistantActivityKeyRef.current) {
+      lastAssistantActivityKeyRef.current = activityKey;
+      handleFirstTokenSeen();
+    }
+  }, [messages, handleFirstTokenSeen]);
+
+  const startAttempt = useCallback(async (attemptTimeout: number) => {
+    const attempt = ++retryAttemptRef.current;
+    clearStreamTimer();
+    firstTokenReceivedRef.current = false;
+    streamTimerRef.current = setTimeout(() => {
+      if (firstTokenReceivedRef.current) return;
+      try {
+        stop();
+      } catch (e) {
+        
+      }
+      cleanupPartialAssistantMessages();
+      const outgoing = lastOutgoingRef.current;
+      const retryEligible =
+        hasPaidAccessRef.current &&
+        !!outgoing &&
+        outgoing.retryable &&
+        !!outgoing.editedMessageId;
+      if (retryAttemptRef.current < MAX_RETRY_ATTEMPTS && outgoing && retryEligible) {
+        suppressingErrorRef.current = true;
+        const cooldown =
+          retryAttemptRef.current >= RETRY_COOLDOWN_AFTER_ATTEMPT
+            ? RETRY_COOLDOWN_MS
+            : 50;
+        const nextTimeout = 10000;
+        const retryFn = outgoing.retryFn;
+        cooldownTimerRef.current = setTimeout(() => {
+          cooldownTimerRef.current = null;
+          if (retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) return;
+          if (lastOutgoingRef.current === null) return;
+          clearError();
+          if (retryFn === "sendMessage") {
+            sendMessage();
+          } else {
+            regenerate();
+          }
+          startAttempt(nextTimeout);
+        }, cooldown);
+      } else {
+        suppressingErrorRef.current = false;
+        clearStreamTimer();
+      }
+    }, attemptTimeout);
+  }, [cleanupPartialAssistantMessages, clearStreamTimer, sendMessage, stop, clearError, regenerate]);
+
+  const startSendWithRetry = useCallback((payload: any) => {
+    lastOutgoingRef.current = { type: "send", payload, retryable: false, retryFn: "sendMessage" };
+    retryAttemptRef.current = 0;
+    suppressingErrorRef.current = false;
+    lastAssistantActivityKeyRef.current = null;
+    stoppedMidGenerationRef.current = false;
+    settledStoppedRef.current = false;
+    lastAssistantIdForStopRef.current = null;
+    sendMessage(payload);
+  }, [chatId, clientId, sendMessage]);
+
+  const startRegenerateWithRetry = useCallback(
+    (payload: any, options?: { retryable?: boolean; editedMessageId?: string }) => {
+      const retryable = options?.retryable ?? false;
+      lastOutgoingRef.current = {
+        type: "regenerate",
+        payload,
+        retryable,
+        editedMessageId: retryable ? options?.editedMessageId : undefined,
+        retryFn: retryable ? "sendMessage" : "regenerate",
+      };
+      retryAttemptRef.current = 0;
+      suppressingErrorRef.current = false;
+      lastAssistantActivityKeyRef.current = null;
+      stoppedMidGenerationRef.current = false;
+      settledStoppedRef.current = false;
+      lastAssistantIdForStopRef.current = null;
+      regenerate(payload);
+      if (retryable) {
+        startAttempt(5000);
+      }
+    },
+    [regenerate, startAttempt]
+  );
+
+  const handleStop = useCallback(() => {
+    clearStreamTimer();
+    lastOutgoingRef.current = null;
+    retryAttemptRef.current = 0;
+    suppressingErrorRef.current = false;
+    stoppedMidGenerationRef.current = true;
+    const lastAssistant = [...messagesRef.current]
+      .reverse()
+      .find((m) => m.role === "assistant");
+    lastAssistantIdForStopRef.current = lastAssistant?.id ?? null;
+    stop();
+  }, [clearStreamTimer, stop]);
+
+  useEffect(() => {
+    if (hasPaidAccess) {
+      setShowFreeTierUsage(false);
+      setFreeTierStatusError("");
+      return;
+    }
+    if (status === "ready" || status === "error") void refreshFreeTierStatus();
+  }, [hasPaidAccess, messages.length, refreshFreeTierStatus, status]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const status = await fetchStatus(clientId, chatId);
+        if (cancelled || !status) return;
+        freeTierLimitRef.current = status.freeTierLimit;
+        if (!hasPaidAccessRef.current) {
+          void refreshFreeTierStatus();
+        }
+        const welcome = status.welcome;
+        setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
+        setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
+        setShowThinkingContext(Boolean(welcome.showThinkingContext));
+      } catch {
+        
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
+  }, [clientId, chatId, refreshFreeTierStatus]);
+
+  const displayError = useMemo(() => {
+    if (!error) return "";
+    let message = "An error occurred while processing your request.";
+    if (error instanceof Error) message = error.message;
+    else if (typeof error === "string") message = error;
+    else if (typeof (error as { message?: string }).message === "string") {
+      message = (error as { message: string }).message;
+    }
+    return hideModelIds(message);
+  }, [error]);
+
+  useEffect(() => {
+    if (!error || !suppressingErrorRef.current) return;
+    clearError();
+  }, [error, clearError]);
+
+  useEffect(() => {
+    if (status !== "error") return;
+    const outgoing = lastOutgoingRef.current;
+    if (
+      !hasPaidAccessRef.current ||
+      !isEmptyResponseError(error) ||
+      !outgoing ||
+      retryAttemptRef.current >= MAX_RETRY_ATTEMPTS
+    ) {
+      return;
+    }
+
+    suppressingErrorRef.current = true;
+    cleanupPartialAssistantMessages();
+    const retryTimer = setTimeout(() => {
+      if (lastOutgoingRef.current !== outgoing || retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) {
+        return;
+      }
+      retryAttemptRef.current += 1;
+      clearError();
+      if (outgoing.retryFn === "sendMessage") {
+        sendMessage();
+      } else {
+        regenerate();
+      }
+    }, 50);
+
+    return () => clearTimeout(retryTimer);
+  }, [
+    status,
+    error,
+    clearError,
+    cleanupPartialAssistantMessages,
+    sendMessage,
+    regenerate,
+  ]);
+
+  const isLoading = status === "submitted" || status === "streaming";
+
+  const computeVisibleMessages = useCallback((): UIMessage[] => {
+    const result: UIMessage[] = [];
+    for (let i = 0; i < messages.length; i++) {
+      const message = messages[i];
+      if (message.role === "system") continue;
+      if (isProgressOnlyAssistantMessage(message)) continue;
+      const nextMessage = messages[i + 1];
+      if (isProgressOnlyAssistantMessage(message) && nextMessage?.role === "assistant") {
+        continue;
+      }
+      result.push(message);
+    }
+    return result;
+  }, [messages]);
+
+  const visibleMessages = computeVisibleMessages();
+  const dedupedVisibleMessages = visibleMessages.filter(
+    (m, i, arr) => arr.findIndex((x) => x.id === m.id) === i
+  );
+  const searchActive =
+    requestFeatures.webSearch &&
+    isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-search"));
+  const deepThinkStatus = getCurrentResponseProgressStatus(messages, "data-thought");
+  const deepThinkActive =
+    requestFeatures.deepThink &&
+    (isPreprocessingActive(deepThinkStatus) ||
+      (deepThinkStatus !== "done" && searchActive));
+  const deepThinkPending =
+    requestFeatures.deepThink && deepThinkStatus === undefined;
+  const filesActive =
+    isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-file"));
+  const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
+  const showTypingIndicator =
+    status !== "ready" &&
+    status !== "error";
+
+  const lastAssistantStopped =
+    lastVisibleMessage?.role === "assistant" &&
+    (lastVisibleMessage.parts as any[]).some((p) => p.type === "data-stopped");
+  const interruptedKind: "text" | undefined = lastAssistantStopped ? "text" : undefined;
+
+  useEffect(() => {
+    if (isLoading && !wasLoadingRef.current) {
+      shouldFollowMessagesRef.current = true;
+    }
+    wasLoadingRef.current = isLoading;
+  }, [isLoading]);
+
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+
+    const handleFollowScroll = () => {
+      const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
+      const scrolledUp = container.scrollTop < lastMessageScrollTopRef.current - 1;
+      lastMessageScrollTopRef.current = container.scrollTop;
+
+      if (scrolledUp) {
+        shouldFollowMessagesRef.current = false;
+        return;
+      }
+
+      shouldFollowMessagesRef.current = distanceFromBottom <= SCROLL_BOTTOM_THRESHOLD;
+    };
+
+    container.addEventListener("scroll", handleFollowScroll, { passive: true });
+    return () => container.removeEventListener("scroll", handleFollowScroll);
+  }, []);
+
+  const handleMessagesWheel = useCallback((event: WheelEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("[data-code-scroll]")) return;
+
+    if (event.deltaY < 0) {
+      shouldFollowMessagesRef.current = false;
+    }
+  }, []);
+
+  const handleMessagesTouchStart = useCallback((event: TouchEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("[data-code-scroll]")) return;
+    messageTouchStartYRef.current = event.touches[0]?.clientY ?? null;
+  }, []);
+
+  const handleMessagesTouchMove = useCallback((event: TouchEvent<HTMLDivElement>) => {
+    if (event.target instanceof Element && event.target.closest("[data-code-scroll]")) return;
+
+    const currentY = event.touches[0]?.clientY;
+    const startY = messageTouchStartYRef.current;
+    if (currentY !== undefined && startY !== null && currentY > startY) {
+      shouldFollowMessagesRef.current = false;
+    }
+  }, []);
+
+  const userMessages = useMemo(() => {
+    return dedupedVisibleMessages.filter((m) => m.role === "user");
+  }, [dedupedVisibleMessages]);
+
+  const navItems: NavItem[] = useMemo(() => {
+    return userMessages.map((message, i) => {
+      const text = message.parts
+        .filter((p): p is { type: "text"; text: string } => p.type === "text")
+        .map((p) => p.text)
+        .join("")
+        .slice(0, 60);
+      return {
+        id: message.id,
+        text: text || `Message ${i + 1}`,
+        badge: `${i + 1}/${userMessages.length}`,
+      };
+    });
+  }, [userMessages]);
+
+  useEffect(() => {
+    const container = messagesContainerRef.current;
+    if (!container || userMessages.length === 0 || isLoading) return;
+
+    const handleScroll = () => {
+      const messageElements = container.querySelectorAll("[data-message-id]");
+      const userIds = new Set(userMessages.map((m) => m.id));
+      let closestId: string | undefined;
+      let closestDistance = Infinity;
+
+      messageElements.forEach((el) => {
+        const id = el.getAttribute("data-message-id");
+        if (!id || !userIds.has(id)) return;
+
+        const rect = el.getBoundingClientRect();
+        const containerRect = container.getBoundingClientRect();
+        const distance = Math.abs(rect.top - containerRect.top - 100);
+        if (distance < closestDistance) {
+          closestDistance = distance;
+          closestId = id ?? undefined;
+        }
+      });
+
+      setActiveNavId(closestId);
+    };
+
+    container.addEventListener("scroll", handleScroll, { passive: true });
+    setTimeout(handleScroll, 100);
+    return () => container.removeEventListener("scroll", handleScroll);
+  }, [userMessages, isLoading]);
+
+  const handleNavSelect = useCallback((id: string) => {
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const el = container.querySelector(`[data-message-id="${id}"]`);
+    if (el) {
+      if (isLoading) shouldFollowMessagesRef.current = false;
+      el.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }, [isLoading]);
+
+  useEffect(() => {
+    if (!isLoading || !shouldFollowMessagesRef.current) return;
+
+    const frame = requestAnimationFrame(() => {
+      const container = messagesContainerRef.current;
+      if (container && shouldFollowMessagesRef.current) {
+        container.scrollTop = container.scrollHeight;
+      }
+    });
+
+    return () => cancelAnimationFrame(frame);
+  }, [messages, status, isLoading]);
+
+  const wasFollowingWhenHiddenRef = useRef(true);
+  useEffect(() => {
+    if (!isActive) {
+      wasFollowingWhenHiddenRef.current = shouldFollowMessagesRef.current;
+      return;
+    }
+    const container = messagesContainerRef.current;
+    if (!container) return;
+    const frame = requestAnimationFrame(() => {
+      const generating = status === "submitted" || status === "streaming";
+      if (generating || wasFollowingWhenHiddenRef.current) {
+        container.scrollTop = container.scrollHeight;
+        shouldFollowMessagesRef.current = true;
+      }
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [isActive, status]);
+
+  useEffect(() => {
+    if (messages.length === 0) return;
+
+    if (isLoading) {
+      if (saveTimeoutRef.current) clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = setTimeout(() => {
+        saveTimeoutRef.current = null;
+        saveMessages(chatId, messages as unknown[]);
+      }, 600);
+      return;
+    }
+
+    if (saveTimeoutRef.current) {
+      clearTimeout(saveTimeoutRef.current);
+      saveTimeoutRef.current = null;
+    }
+    saveMessages(chatId, messages as unknown[]);
+  }, [messages, chatId, isLoading]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const flush = () => {
+      if (saveTimeoutRef.current) {
+        clearTimeout(saveTimeoutRef.current);
+        saveTimeoutRef.current = null;
+      }
+      if (messagesRef.current.length > 0) {
+        saveMessages(chatId, messagesRef.current);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flush();
+    };
+    window.addEventListener("pagehide", flush);
+    window.addEventListener("beforeunload", flush);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flush);
+      window.removeEventListener("beforeunload", flush);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [chatId]);
+
+  useEffect(() => {
+    const conversationMessages = messages.filter((message) => message.role !== "system");
+    if (
+      status !== "ready" ||
+      summarizingHistoryRef.current ||
+      conversationMessages.length < MESSAGE_LIMIT
+    ) return;
+
+    const numberToSummarize = conversationMessages.length - RECENT_MESSAGES_TO_KEEP;
+    if (numberToSummarize <= 0) return;
+
+    const messagesToSummarize = conversationMessages.slice(0, numberToSummarize);
+    const firstRetained = conversationMessages[numberToSummarize];
+    const firstRetainedIndex = messages.findIndex((message) => message.id === firstRetained?.id);
+    if (firstRetainedIndex < 0) return;
+
+    const historyToSummarize = messages.slice(0, firstRetainedIndex);
+    const summarizedIds = new Set(messagesToSummarize.map((message) => message.id));
+    summarizingHistoryRef.current = true;
+
+    const paidData = getPaidTierData();
+    const serverMode = getServerMode();
+    const hasActivePaidTier =
+      serverMode === "paid" &&
+      paidData &&
+      new Date(paidData.expiresAt) > new Date();
+
+    void fetch("/api/summarize", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messages: historyToSummarize,
+        model,
+        paidTierCode: hasActivePaidTier ? paidData.code : null,
+        paidTierClientId: hasActivePaidTier ? getPaidTierClientId() : null,
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Conversation summarization failed");
+        return (await response.json()) as { summary?: string };
+      })
+      .then(({ summary }) => {
+        if (!summary) return;
+        setMessages((current) => [
+          createConversationSummary(summary),
+          ...current.filter(
+            (message) => message.role !== "system" && !summarizedIds.has(message.id)
+          ),
+        ]);
+      })
+      .catch(() => {})
+      .finally(() => {
+        summarizingHistoryRef.current = false;
+      });
+  }, [messages, model, setMessages, status]);
+
+  useEffect(() => {
+    if (!isActive) return;
+    if (!notifiedRef.current && messages.length >= 1) {
+      const firstUser = messages.find((m) => m.role === "user");
+      if (firstUser) {
+        const text = firstUser.parts
+          .filter((p) => p.type === "text")
+          .map((p) => (p as { type: "text"; text: string }).text)
+          .join("")
+          .slice(0, 40);
+        if (text) {
+          onFirstMessage(text);
+          notifiedRef.current = true;
+        }
+      }
+    }
+  }, [messages, onFirstMessage, isActive]);
+
+  const handleAddFiles = useCallback((files: FileList | null) => {
+    if (!files || files.length === 0) return;
+
+    const acceptedFiles: File[] = [];
+    let errorMsg = "";
+
+    for (const file of Array.from(files)) {
+      const mimeType = getSupportedAttachmentMimeType({ mimeType: file.type, filename: file.name });
+      if (!mimeType) {
+        errorMsg = `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+        continue;
+      }
+
+      if (isImageMimeType(mimeType)) {
+        errorMsg = "Image uploads are not supported.";
+        continue;
+      }
+
+      const validation = validateFileSize(file);
+      if (!validation.valid) {
+        errorMsg = validation.error || `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+        continue;
+      }
+      acceptedFiles.push(file);
+    }
+
+    const batch = validateAttachmentBatch(acceptedFiles);
+    if (!batch.valid) {
+      errorMsg = batch.error || errorMsg;
+      setAttachmentError(errorMsg);
+      return;
+    }
+
+    setAttachmentError(errorMsg);
+
+    const next: PendingAttachment[] = acceptedFiles.map((file) => ({
+      id: generateAttachmentId(),
+      source: "file" as const,
+      file,
+      previewUrl: URL.createObjectURL(file),
+    }));
+    setAttachments((prev) => {
+      const combined = [...prev, ...next];
+      const batchCheck = validateAttachmentBatch(
+        combined.map((att) =>
+          att.source === "file"
+            ? att.file
+            : { size: att.existingFile.size, type: att.existingFile.mimeType, name: att.existingFile.name }
+        )
+      );
+      if (!batchCheck.valid) {
+        for (const att of next) URL.revokeObjectURL(att.previewUrl);
+        setAttachmentError(batchCheck.error || "");
+        return prev;
+      }
+      return combined;
+    });
+  }, []);
+
+  const handleRemoveAttachment = useCallback((id: string) => {
+    setAttachments((prev) => {
+      const found = prev.find((a) => a.id === id);
+      if (found && found.source === "file") URL.revokeObjectURL(found.previewUrl);
+      return prev.filter((a) => a.id !== id);
+    });
+  }, []);
+
+  const handleAttachExistingFile = useCallback((file: ChatFile) => {
+    const mimeType = getSupportedAttachmentMimeType({ mimeType: file.mimeType, filename: file.name });
+    if (!mimeType) {
+      setAttachmentError(`Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`);
+      return;
+    }
+
+    if (isImageMimeType(mimeType)) {
+      setAttachmentError("Image uploads are not supported.");
+      return;
+    }
+
+    setAttachments((prev) => {
+      if (prev.some((a) => a.source === "existing" && a.existingFile.id === file.id)) {
+        return prev;
+      }
+      const combined = [...prev, { id: generateAttachmentId(), source: "existing" as const, existingFile: file, previewUrl: file.dataUrl }];
+      const batchCheck = validateAttachmentBatch(
+        combined.map((att) =>
+          att.source === "file"
+            ? att.file
+            : { size: att.existingFile.size, type: att.existingFile.mimeType, name: att.existingFile.name }
+        )
+      );
+      if (!batchCheck.valid) {
+        setAttachmentError(batchCheck.error || "");
+        return prev;
+      }
+      return combined;
+    });
+  }, []);
+
+  const handleSubmit = async () => {
+    if ((!input.trim() && attachments.length === 0) || isLoading) return;
+
+    if (!hasPaidAccessRef.current) {
+      const currentUsage = freeTierStatus;
+      if (
+        currentUsage?.blocked ||
+        (currentUsage && typeof currentUsage.limit === "number" && currentUsage.limit > 0 && currentUsage.remaining <= 0)
+      ) {
+        return;
+      }
+    }
+
+    const text = input;
+    const pending = attachments;
+    setRequestFeatures({ deepThink, webSearch });
+    setInput("");
+    setAttachments([]);
+    setAttachmentError("");
+
+    if (pending.length === 0) {
+      startSendWithRetry({ text });
+      return;
+    }
+
+    const files = await Promise.all(
+      pending.map(async (att) => {
+        if (att.source === "existing") {
+          const mimeType = getSupportedAttachmentMimeType({
+            mimeType: att.existingFile.mimeType,
+            filename: att.existingFile.name,
+          }) || "application/octet-stream";
+          return {
+            type: "file" as const,
+            url: normalizeDataUrl(att.existingFile.dataUrl, mimeType),
+            mediaType: mimeType,
+            filename: att.existingFile.name,
+          };
+        }
+        const mimeType =
+          getSupportedAttachmentMimeType({ mimeType: att.file.type, filename: att.file.name }) ??
+          "application/octet-stream";
+        return {
+          type: "file" as const,
+          url: await fileToDataUrl(att.file, mimeType),
+          mediaType: mimeType,
+          filename: att.file.name,
+        };
+      })
+    );
+
+    startSendWithRetry({ text, files });
+
+    for (const att of pending) {
+      if (att.source === "file") URL.revokeObjectURL(att.previewUrl);
+    }
+  };
+
+  const handleEditMessage = useCallback(
+    (messageId: string, newText: string) => {
+      if (isLoading) return;
+
+      const idx = messages.findIndex((m) => m.id === messageId);
+      if (idx === -1) return;
+
+      const groupId = branchGroupForMessageRef.current[messageId] ?? messageId;
+      const existingGroup = branchGroups[groupId];
+
+      const branches = existingGroup ? existingGroup.branches.slice() : [];
+      if (existingGroup) {
+        branches[existingGroup.activeIndex] = {
+          messages: messages.slice(idx),
+          childBranchIds: existingGroup.branches[existingGroup.activeIndex]?.childBranchIds ?? [],
+        };
+      } else {
+        branches.push({ messages: messages.slice(idx), childBranchIds: [] });
+      }
+      const baseGroup: BranchGroup = {
+        branches,
+        activeIndex: existingGroup ? existingGroup.activeIndex : 0,
+        parentMessageId: idx > 0 ? messages[idx - 1]?.id ?? null : null,
+      };
+      if (!existingGroup) {
+        branchGroupForMessageRef.current[groupId] = groupId;
+      }
+
+      const newVersionId = `${groupId}::v${baseGroup.branches.length + 1}`;
+      const editedMessage = {
+        ...messages[idx],
+        id: newVersionId,
+        parts: [
+          ...messages[idx].parts.filter((p) => p.type !== "text"),
+          { type: "text" as const, text: newText },
+        ],
+      };
+
+      branches.push({ messages: [editedMessage], childBranchIds: [] });
+      branchGroupForMessageRef.current[newVersionId] = groupId;
+      noAnimateIdsRef.add(newVersionId);
+
+      setBranchGroups((g) => ({
+        ...g,
+        [groupId]: {
+          ...baseGroup,
+          branches,
+          activeIndex: branches.length - 1,
+        },
+      }));
+
+      setMessages([...messages.slice(0, idx), editedMessage]);
+      setRequestFeatures({ deepThink, webSearch });
+
+      startRegenerateWithRetry(undefined, { retryable: true, editedMessageId: newVersionId });
+    },
+    [branchGroups, deepThink, isLoading, messages, setMessages, webSearch, startRegenerateWithRetry]
+  );
+
+  const prevStatusRef = useRef(status);
+  useEffect(() => {
+    const wasLoading = prevStatusRef.current === "submitted" || prevStatusRef.current === "streaming";
+    prevStatusRef.current = status;
+    if (!wasLoading || status !== "ready") return;
+
+    const isRegeneratingAssistant = regeneratingAssistantIdRef.current !== null;
+    if (isRegeneratingAssistant) {
+      const oldAssistantId = regeneratingAssistantIdRef.current!;
+      regeneratingAssistantIdRef.current = null;
+
+      let newAssistantIdx = -1;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].role === "assistant") {
+          newAssistantIdx = i;
+          break;
+        }
+      }
+      if (newAssistantIdx === -1) return;
+
+      const groupId = branchGroupForMessageRef.current[oldAssistantId] ?? oldAssistantId;
+      const group = branchGroups[groupId];
+      if (!group) return;
+
+      const newAssistantId = messages[newAssistantIdx].id;
+
+      setBranchGroups((g) => {
+        const grp = g[groupId];
+        if (!grp) return g;
+
+        const branches = grp.branches.slice();
+        const newVersionExists = branches.some(
+          (b: MessageBranch) =>
+            b.messages.length > 0 && b.messages[b.messages.length - 1].id === newAssistantId
+        );
+
+        if (!newVersionExists) {
+          branches.push({ messages: messages.slice(newAssistantIdx), childBranchIds: [] });
+        }
+
+        const newActiveIndex = branches.length - 1;
+        for (const m of messages.slice(newAssistantIdx)) {
+          noAnimateIdsRef.add(m.id);
+        }
+        branchGroupForMessageRef.current[newAssistantId] = groupId;
+
+        return { ...g, [groupId]: { ...grp, branches, activeIndex: newActiveIndex } };
+      });
+    } else {
+      const groupUpdates: Record<string, BranchGroup> = {};
+      for (let i = 0; i < messages.length; i++) {
+        const m = messages[i];
+        const groupId = branchGroupForMessageRef.current[m.id];
+        if (!groupId) continue;
+        const grp = branchGroups[groupId];
+        if (!grp) continue;
+        const activeHead = grp.branches[grp.activeIndex]?.messages[0];
+        if (!activeHead || activeHead.id !== m.id) continue;
+        groupUpdates[groupId] = {
+          ...grp,
+          branches: grp.branches.map((b, bi) =>
+            bi === grp.activeIndex
+              ? { messages: messages.slice(i), childBranchIds: b.childBranchIds ?? [] }
+              : b
+          ),
+        };
+      }
+      if (Object.keys(groupUpdates).length > 0) {
+        setBranchGroups((g) => ({ ...g, ...groupUpdates }));
+      }
+    }
+  }, [status, messages, branchGroups]);
+
+  useEffect(() => {
+    saveBranchGroups(chatId, branchGroups);
+  }, [chatId, branchGroups]);
+
+  const resolveGroupForMessage = useCallback(
+    (messageId: string): { groupId: string; group: BranchGroup | undefined } => {
+      const groupId = branchGroupForMessageRef.current[messageId];
+      if (!groupId) return { groupId: "", group: undefined };
+      return { groupId, group: branchGroups[groupId] };
+    },
+    [branchGroups]
+  );
+
+  const getBranchInfo = useCallback(
+    (messageId: string) => {
+      const { groupId, group } = resolveGroupForMessage(messageId);
+      if (!groupId || !group || group.branches.length < 2) return undefined;
+      return { current: group.activeIndex + 1, total: group.branches.length };
+    },
+    [resolveGroupForMessage]
+  );
+
+  const handleBranchNav = useCallback(
+    (messageId: string, direction: "prev" | "next") => {
+      if (isLoading) return;
+      stoppedMidGenerationRef.current = false;
+      lastAssistantIdForStopRef.current = null;
+      const { groupId, group } = resolveGroupForMessage(messageId);
+      if (!groupId || !group) return;
+
+      const newIndex = direction === "prev" ? group.activeIndex - 1 : group.activeIndex + 1;
+      if (newIndex < 0 || newIndex >= group.branches.length) return;
+
+      const msgIdx = messages.findIndex((m) => m.id === messageId);
+      if (msgIdx === -1) return;
+
+      const branches = group.branches.slice();
+      branches[group.activeIndex] = {
+        messages: messages.slice(msgIdx),
+        childBranchIds: group.branches[group.activeIndex]?.childBranchIds ?? [],
+      };
+
+      const nextBranch = branches[newIndex];
+      const nextMessages = nextBranch.messages;
+
+      for (const m of nextMessages) noAnimateIdsRef.add(m.id);
+
+      if (nextMessages.length > 0) {
+        branchGroupForMessageRef.current[nextMessages[0].id] = groupId;
+      }
+
+      setBranchGroups((g) => {
+        const next: Record<string, BranchGroup> = {
+          [groupId]: { ...group, branches, activeIndex: newIndex },
+        };
+        for (const m of nextMessages) {
+          const nestedGroupId = branchGroupForMessageRef.current[m.id];
+          const nestedGroup = nestedGroupId ? g[nestedGroupId] : undefined;
+          if (!nestedGroupId || !nestedGroup || nestedGroup.branches.length < 2) continue;
+          const versionIndex = nestedGroup.branches.findIndex(
+            (b) => b.messages[0]?.id === m.id
+          );
+          if (versionIndex !== -1 && versionIndex !== nestedGroup.activeIndex) {
+            next[nestedGroupId] = { ...nestedGroup, activeIndex: versionIndex };
+          }
+        }
+        return { ...g, ...next };
+      });
+
+      setMessages([...messages.slice(0, msgIdx), ...nextMessages]);
+    },
+    [branchGroups, isLoading, messages, resolveGroupForMessage, setMessages]
+  );
+
+  const handleRegenerate = useCallback(
+    (messageId: string) => {
+      if (isLoading) return;
+
+      const assistantIdx = messages.findIndex((m) => m.id === messageId);
+      if (assistantIdx === -1) return;
+
+      const groupId = branchGroupForMessageRef.current[messageId] ?? messageId;
+      const existingGroup = branchGroups[groupId];
+
+      const branches = existingGroup ? existingGroup.branches.slice() : [];
+      if (existingGroup) {
+        branches[existingGroup.activeIndex] = {
+          messages: messages.slice(assistantIdx),
+          childBranchIds: existingGroup.branches[existingGroup.activeIndex]?.childBranchIds ?? [],
+        };
+      } else {
+        branches.push({ messages: messages.slice(assistantIdx), childBranchIds: [] });
+      }
+      const baseGroup: BranchGroup = {
+        branches,
+        activeIndex: existingGroup ? existingGroup.activeIndex : 0,
+        parentMessageId: messages[assistantIdx - 1]?.id ?? null,
+      };
+      if (!existingGroup) {
+        branchGroupForMessageRef.current[groupId] = groupId;
+      }
+
+      regeneratingAssistantIdRef.current = messageId;
+
+      setBranchGroups((g) => ({
+        ...g,
+        [groupId]: baseGroup,
+      }));
+
+      setRequestFeatures({ deepThink, webSearch });
+      startRegenerateWithRetry({ messageId });
+    },
+    [branchGroups, deepThink, isLoading, messages, startRegenerateWithRetry, webSearch]
+  );
+
+  const isEmpty = messages.length === 0;
+
+  return (
+    <div className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "bg-[#14161a] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
+      
+      <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent opacity-100")} />
+
+      
+      {isEmpty ? (
+        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-20 max-w-4xl mx-auto w-full z-10 nova-welcome-enter">
+          
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-500 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
+
+          
+          <div className="flex items-center gap-2.5 sm:gap-3 text-center nova-welcome-stagger-1">
+            <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
+            <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
+          </div>
+
+          
+          {temporaryMode ? (
+            <div className="max-w-md mx-auto -mt-2 px-4 py-2 rounded-2xl bg-slate-800/40 border border-slate-700/50 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-300 text-center">
+              <div className="flex items-center justify-center gap-1.5 text-slate-200 text-xs font-semibold mb-0.5">
+                <Ghost className="w-3.5 h-3.5 text-slate-300" />
+                <span>Temporary Mode Active</span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
+                Messages in this session are ephemeral and will not be saved to your conversation history.
+              </p>
+            </div>
+          ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
+            <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-300">
+              {welcomeSubtitle}
+            </p>
+          ) : (
+            <p className="max-w-xl text-center text-xs sm:text-sm text-transparent px-2 -mt-2 select-none pointer-events-none">
+              &nbsp;
+            </p>
+          )}
+
+          
+          <div className="relative z-10 nova-welcome-stagger-2">
+            <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
+              {MODEL_TABS.map((tab) => {
+                const isPaidOnly = isPaidOnlyModel(tab.id);
+                const isActive = model === tab.id;
+                const isLocked = isPaidOnly && !hasPaidAccess;
+                return (
+                  <button
+                    key={tab.id}
+                    onClick={() => {
+                      if (isLocked) {
+                        openPaidTierDialog();
+                        return;
+                      }
+                      onModelChange(tab.id);
+                    }}
+                    className={cn(
+                      "flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
+                      isActive
+                        ? "bg-white/15 text-white shadow-inner border border-white/20"
+                        : isLocked
+                          ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
+                          : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                    )}
+                    title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
+                  >
+                    {tab.icon}
+                    <span>{tab.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="w-full max-w-3xl z-10">
+            <div className="nova-welcome-stagger-3">
+            <ChatInput
+              input={input}
+              onInputChange={setInput}
+              onSubmit={handleSubmit}
+              onStop={handleStop}
+              isLoading={isLoading}
+              model={model}
+              deepThink={deepThink}
+              onToggleDeepThink={() => setDeepThink((v) => !v)}
+              thinkEffort={thinkEffort}
+              webSearch={webSearch}
+              onToggleWebSearch={() => setWebSearch((v) => !v)}
+              webSearchDisabled={attachments.length > 0}
+              attachments={attachments}
+              attachmentError={attachmentError}
+              onAddFiles={handleAddFiles}
+              onRemoveAttachment={handleRemoveAttachment}
+              existingFiles={existingFiles}
+              onAttachExistingFile={handleAttachExistingFile}
+              freeTierStatus={freeTierStatus}
+              showFreeTierUsage={showFreeTierUsage}
+              freeTierStatusError={freeTierStatusError}
+              isPaidUser={hasPaidAccess}
+              isEmpty={isEmpty}
+            />
+            </div>
+            {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md nova-welcome-stagger-3">
+                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
+                  JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
+                </p>
+                <button
+                  type="button"
+                  onClick={handleTelegramJoin}
+                  disabled={telegramCountdown !== null}
+                  className="mt-3 inline-flex min-w-36 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-70"
+                >
+                  {telegramCountdown !== null ? `Checking join… ${telegramCountdown}s` : <><Send className="h-3.5 w-3.5" /> JOIN &amp; UNLOCK +{TELEGRAM_BONUS_MESSAGES}</>}
+                </button>
+                {telegramBonusError && <p className="mt-2 text-[10px] text-rose-300">{telegramBonusError}</p>}
+              </div>
+            )}
+            {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
+              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md nova-welcome-stagger-3">
+                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-emerald-300">
+                  Telegram Bonus Unlocked ✓
+                </p>
+                <p className="mt-1.5 text-[10px] sm:text-[11px] text-emerald-200/80">
+                  You now have {freeTierStatus ? `${freeTierStatus.limit}` : ""} messages available in this chat.
+                </p>
+              </div>
+            )}
+            <p className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-12 right-3 px-2 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10 sm:left-0 sm:right-0">
+              By chatting with NOVA, you agree that you use this service entirely at your own risk.
+            </p>
+</div>
+        </div>
+      ) : (
+        <>
+          
+          {/* Floating Model Switcher & Temporary Badge */}
+          {!(isMobile && sidebarOpen) && (
+            <div className="fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 -translate-x-1/2 z-40 pointer-events-auto transition-all duration-300 flex items-center gap-2 nova-conversation-enter">
+              <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1">
+                {MODEL_TABS.map((tab) => {
+                  const isPaidOnly = isPaidOnlyModel(tab.id);
+                  const isActive = model === tab.id;
+                  const isLocked = isPaidOnly && !hasPaidAccess;
+                  return (
+                    <button
+                      key={tab.id}
+                      onClick={() => {
+                        if (isLocked) {
+                          openPaidTierDialog();
+                          return;
+                        }
+                        onModelChange(tab.id);
+                      }}
+                      className={cn(
+                        "flex items-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:px-4 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
+                        isActive
+                          ? "bg-white/15 text-white shadow-inner border border-white/20"
+                          : isLocked
+                            ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
+                            : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                      )}
+                      title={isLocked ? "Requires Paid Tier — click to unlock" : undefined}
+                    >
+                      {tab.icon}
+                      <span>{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {temporaryMode && (
+                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 backdrop-blur-md text-[11px] font-medium text-slate-300 shadow-lg animate-in fade-in duration-200">
+                  <Ghost className="w-3.5 h-3.5 text-slate-300" />
+                  <span>Temporary</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Background Fade Elements */}
+          <div className={cn("absolute top-0 left-0 right-0 h-16 bg-gradient-to-b z-10 pointer-events-none transition-colors duration-500", temporaryMode ? "from-[#14161a] via-[#14161a]/80 to-transparent" : "from-[#09090b] via-[#09090b]/80 to-transparent")} />
+
+          
+          <div
+            ref={messagesContainerRef}
+            onWheel={handleMessagesWheel}
+            onTouchStart={handleMessagesTouchStart}
+            onTouchMove={handleMessagesTouchMove}
+            className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth nova-conversation-enter-delayed"
+          >
+            <div className="max-w-3xl mx-auto space-y-2 sm:space-y-4">
+              {dedupedVisibleMessages.map((message, i) => {
+                const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
+                const isCurrentStreamingAssistant = isLastAssistant && isLoading;
+                return (
+                  <div key={message.id} data-message-id={message.id}>
+                    <ChatMessage
+                      message={message}
+                      onRegenerate={
+                        message.role === "assistant"
+                          ? () => handleRegenerate(message.id)
+                          : undefined
+                      }
+                      onEdit={message.role === "user" ? handleEditMessage : undefined}
+                      branchInfo={getBranchInfo(message.id)}
+                      onBranchNav={
+                        getBranchInfo(message.id)
+                          ? (direction) => handleBranchNav(message.id, direction)
+                          : undefined
+                      }
+                      isStreaming={isCurrentStreamingAssistant}
+                      interrupted={isLastAssistant ? interruptedKind : undefined}
+                      disableActions={isLoading}
+                      showThinkingContext={showThinkingContext}
+                      animateIn={!noAnimateIdsRef.has(message.id)}
+                    />
+                  </div>
+                );
+              })}
+
+              <div className="min-h-[3.25rem]">
+                {showTypingIndicator && (
+                  <TypingIndicator
+                    isDeepThinking={deepThinkPending || deepThinkActive}
+                    isAnalyzingDocuments={filesActive}
+                    isSearchingWeb={searchActive}
+                    isResponding={isReceivingTokens}
+                  />
+                )}
+              </div>
+
+              
+              {displayError && (
+                <div className="flex gap-3 w-full max-w-3xl mx-auto py-3">
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm leading-relaxed text-red-400 bg-red-950/30 border border-red-900/50 rounded-xl px-4 py-3 backdrop-blur-md shadow-lg shadow-black/20">
+                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+                    <span>{displayError}</span>
+                  </div>
+                </div>
+              )}
+              <div ref={bottomRef} />
+            </div>
+          </div>
+
+          
+          {navItems.length > 0 && (
+            <MessageNavigator
+              items={navItems}
+              activeId={activeNavId}
+              onSelect={handleNavSelect}
+            />
+          )}
+
+          
+          <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "from-[#17191d] via-[#17191d]/95 to-transparent" : "from-[#09090b] via-[#09090b]/95 to-transparent")}>
+            <div className="pointer-events-auto max-w-3xl mx-auto nova-conversation-enter">
+              <ChatInput
+                input={input}
+                onInputChange={setInput}
+                onSubmit={handleSubmit}
+                onStop={handleStop}
+                isLoading={isLoading}
+                model={model}
+                deepThink={deepThink}
+                onToggleDeepThink={() => setDeepThink((v) => !v)}
+                thinkEffort={thinkEffort}
+                webSearch={webSearch}
+                onToggleWebSearch={() => setWebSearch((v) => !v)}
+                webSearchDisabled={attachments.length > 0}
+                attachments={attachments}
+                attachmentError={attachmentError}
+                onAddFiles={handleAddFiles}
+                onRemoveAttachment={handleRemoveAttachment}
+                existingFiles={existingFiles}
+                onAttachExistingFile={handleAttachExistingFile}
+                freeTierStatus={freeTierStatus}
+                showFreeTierUsage={showFreeTierUsage}
+                freeTierStatusError={freeTierStatusError}
+                isPaidUser={hasPaidAccess}
+                isEmpty={isEmpty}
+              />
+            </div>
+          </div>
+        </>
+      )}
+    </div>
+  );
+}

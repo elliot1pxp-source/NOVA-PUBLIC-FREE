@@ -1,6 +1,6 @@
 import { convertToModelMessages, UIMessage } from "ai";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
-import { hasRedeemedCode, PaidCode } from "@/lib/paid-codes";
+import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import {
   createProviderClients,
   getServerEnvValue,
@@ -36,7 +36,7 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
 async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promise<PaidCode | null> {
   try {
     const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-    return codes.find((c) => c.code === code && hasRedeemedCode(c, clientId)) || null;
+    return codes.find((c) => c.code === code && hasRedeemedCode(c, clientId) && !isCodeExpired(c)) || null;
   } catch {
     return null;
   }
