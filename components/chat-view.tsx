@@ -5,7 +5,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
-import { Zap, Shield, Code2, AlertTriangle, Send, Ghost } from "lucide-react";
+import { Zap, Shield, Code2, AlertTriangle, Send, Ghost, Check } from "lucide-react";
 import { ChatInput, PendingAttachment } from "./chat-input";
 import { ChatMessage, TypingIndicator } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
@@ -29,6 +29,10 @@ const MAX_RETRY_ATTEMPTS = 10;
 const RETRY_COOLDOWN_AFTER_ATTEMPT = 3;
 const RETRY_COOLDOWN_MS = 3000;
 
+/* Upper bound on how long the landing screen waits for the welcome subtitle
+   and message counter before rendering anyway. */
+const LANDING_CONFIG_TIMEOUT_MS = 2500;
+
 type Props = {
   chatId: string;
   model: Model;
@@ -45,6 +49,63 @@ const MODEL_TABS: { id: Model; label: string; icon: React.ReactNode }[] = [
   { id: "expert", label: "Expert", icon: <Shield className="w-3.5 h-3.5" /> },
   { id: "coding", label: "Coding", icon: <Code2 className="w-3.5 h-3.5" /> },
 ];
+
+/**
+ * The model tier picker.
+ *
+ * This is rendered in two places — inline on the landing screen and as a
+ * floating pill over the conversation — and the two copies had already begun
+ * to drift (different vertical padding and icon gaps). They only differ by a
+ * `compact` flag now, so the lock/paid-upgrade behaviour and styling live in
+ * exactly one place.
+ */
+function ModelSwitcher({
+  model,
+  hasPaidAccess,
+  onModelChange,
+  compact = false,
+}: {
+  model: Model;
+  hasPaidAccess: boolean;
+  onModelChange: (model: Model) => void;
+  compact?: boolean;
+}) {
+  return (
+    <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
+      {MODEL_TABS.map((tab) => {
+        const isPaidOnly = isPaidOnlyModel(tab.id);
+        const isActive = model === tab.id;
+        const isLocked = isPaidOnly && !hasPaidAccess;
+        return (
+          <button
+            key={tab.id}
+            type="button"
+            onClick={() => {
+              if (isLocked) {
+                openPaidTierDialog();
+                return;
+              }
+              onModelChange(tab.id);
+            }}
+            aria-pressed={isActive}
+            className={cn(
+              "flex items-center rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
+              compact ? "gap-1 px-3 py-1.5 sm:px-4 sm:py-1.5" : "gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2",
+              isActive
+                ? "bg-white/15 text-white shadow-inner border border-white/20"
+                : isLocked
+                  ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
+                  : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+            )}
+          >
+            {tab.icon}
+            <span>{tab.label}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
+}
 
 function generateAttachmentId() {
   return Math.random().toString(36).slice(2, 10);
@@ -210,6 +271,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const chatViewRef = useRef<HTMLDivElement>(null);
   const landingModelSelectorRef = useRef<HTMLDivElement>(null);
   const [selectorRiseDistance, setSelectorRiseDistance] = useState<number | null>(null);
+  const [shouldRiseSelector, setShouldRiseSelector] = useState(false);
   const bottomRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const shouldFollowMessagesRef = useRef(true);
@@ -228,7 +290,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [isReceivingTokens, setIsReceivingTokens] = useState(false);
   const tokenActivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const thinkEffort = modelSettings?.thinkEffort ?? "low";
+  /*
+   * thinkEffort is intentionally not surfaced in the UI. It still reaches the
+   * server: the whole modelSettings object is sent in the request body via
+   * bodyTransport below, and the server resolves reasoning intensity from it
+   * (overridden by the admin default when the user has not touched it). It is
+   * just no longer displayed on the DeepThink button.
+   */
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
   const [attachmentError, setAttachmentError] = useState("");
   const [existingFiles, setExistingFiles] = useState<ChatFile[]>([]);
@@ -247,6 +315,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
+  /*
+   * The landing screen must not paint before the welcome subtitle and the
+   * message counter have settled, otherwise they visibly pop in after load.
+   * `landingConfigReady` flips once both have resolved, and a timeout releases
+   * the screen so a slow or failing fetch can never leave the page blank.
+   */
+  const [landingConfigReady, setLandingConfigReady] = useState(false);
+  const [freeTierStatusLoaded, setFreeTierStatusLoaded] = useState(false);
+  const [welcomeSubtitleLoaded, setWelcomeSubtitleLoaded] = useState(false);
   const attachmentsRef = useRef<PendingAttachment[]>(attachments);
   const regeneratingAssistantIdRef = useRef<string | null>(null);
   const clientId = getPaidTierClientId();
@@ -262,8 +339,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       if (typeof status.limit === "number") freeTierLimitRef.current = status.limit;
       setFreeTierStatusError("");
       setShowFreeTierUsage(true);
+      setFreeTierStatusLoaded(true);
     } catch {
       setFreeTierStatusError("Usage status unavailable");
+      setFreeTierStatusLoaded(true);
     }
   }, []);
 
@@ -703,17 +782,26 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const load = async () => {
       try {
         const status = await fetchStatus(clientId, chatId);
-        if (cancelled || !status) return;
+        if (cancelled) return;
+        if (!status) {
+          setWelcomeSubtitleLoaded(true);
+          setFreeTierStatusLoaded(true);
+          return;
+        }
         freeTierLimitRef.current = status.freeTierLimit;
         if (!hasPaidAccessRef.current) {
           void refreshFreeTierStatus();
+        } else {
+          setFreeTierStatusLoaded(true);
         }
         const welcome = status.welcome;
         setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
         setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
         setShowThinkingContext(Boolean(welcome.showThinkingContext));
+        setWelcomeSubtitleLoaded(true);
       } catch {
-        
+        setWelcomeSubtitleLoaded(true);
+        setFreeTierStatusLoaded(true);
       }
     };
     void load();
@@ -721,6 +809,17 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       cancelled = true;
     };
   }, [clientId, chatId, refreshFreeTierStatus]);
+
+  // Reveal the landing screen only once both values have settled...
+  useEffect(() => {
+    if (welcomeSubtitleLoaded && freeTierStatusLoaded) setLandingConfigReady(true);
+  }, [welcomeSubtitleLoaded, freeTierStatusLoaded]);
+
+  // ...but never let a stuck or failed request hold the page hostage.
+  useEffect(() => {
+    const timer = window.setTimeout(() => setLandingConfigReady(true), LANDING_CONFIG_TIMEOUT_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   const displayError = useMemo(() => {
     if (!error) return "";
@@ -1189,10 +1288,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     }
 
+    // Only animate the floating selector when this send is the landing -> conversation
+    // transition. Later sends in an existing chat have no landing selector to fly from.
     const landingSelectorBounds = landingModelSelectorRef.current?.getBoundingClientRect();
     const chatViewBounds = chatViewRef.current?.getBoundingClientRect();
     if (landingSelectorBounds && chatViewBounds) {
       setSelectorRiseDistance(Math.max(0, landingSelectorBounds.top - chatViewBounds.top - 16));
+      setShouldRiseSelector(true);
     }
 
     const text = input;
@@ -1427,17 +1529,46 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         const next: Record<string, BranchGroup> = {
           [groupId]: { ...group, branches, activeIndex: newIndex },
         };
-        for (const m of nextMessages) {
-          const nestedGroupId = branchGroupForMessageRef.current[m.id];
-          const nestedGroup = nestedGroupId ? g[nestedGroupId] : undefined;
-          if (!nestedGroupId || !nestedGroup || nestedGroup.branches.length < 2) continue;
-          const versionIndex = nestedGroup.branches.findIndex(
-            (b) => b.messages[0]?.id === m.id
-          );
-          if (versionIndex !== -1 && versionIndex !== nestedGroup.activeIndex) {
-            next[nestedGroupId] = { ...nestedGroup, activeIndex: versionIndex };
+
+        /**
+         * Point every nested group at the branch matching the message we're
+         * switching to.
+         *
+         * This has to recurse. Selecting a different version of an earlier
+         * message also changes which version of every *later* message is the
+         * right one, and each of those selections can itself point at yet
+         * deeper groups. A single-level pass left 3+ deep trees showing a
+         * mixture of old and new versions.
+         *
+         * `groups` is the working copy that accumulates each decision, so a
+         * deeper group is matched against the activeIndex its parent just
+         * selected rather than the pre-navigation value.
+         *
+         * A group's own head message maps back to that group, so revisiting is
+         * possible in principle; `seen` makes termination explicit rather than
+         * relying on the activeIndex comparison to break the cycle.
+         */
+        const seen = new Set<string>([groupId]);
+        const reconcile = (msgs: UIMessage[], groups: Record<string, BranchGroup>) => {
+          for (const m of msgs) {
+            const nestedGroupId = branchGroupForMessageRef.current[m.id];
+            if (!nestedGroupId || seen.has(nestedGroupId)) continue;
+            const nestedGroup = groups[nestedGroupId];
+            if (!nestedGroup || nestedGroup.branches.length < 2) continue;
+
+            const versionIndex = nestedGroup.branches.findIndex(
+              (b) => b.messages[0]?.id === m.id
+            );
+            if (versionIndex === -1 || versionIndex === nestedGroup.activeIndex) continue;
+
+            const updated: BranchGroup = { ...nestedGroup, activeIndex: versionIndex };
+            groups[nestedGroupId] = updated;
+            seen.add(nestedGroupId);
+            reconcile(updated.branches[versionIndex].messages, groups);
           }
-        }
+        };
+
+        reconcile(nextMessages, next);
         return { ...g, ...next };
       });
 
@@ -1497,73 +1628,78 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       
       {isEmpty ? (
         <>
-        <div className="relative flex flex-col flex-1 items-center justify-center gap-6 sm:gap-8 px-4 pb-[calc(4rem+env(safe-area-inset-bottom))] sm:pb-20 max-w-4xl mx-auto w-full z-10 nova-welcome-enter">
+        {/*
+          Hold the landing screen until the welcome subtitle and message counter
+          have settled so neither pops in after the page is already visible.
+
+          The entrance animation is deliberately NOT applied while waiting:
+          mounting it on an `invisible` element would let it run to completion
+          behind the veil, and the user would only ever see the final frame.
+          Instead the content stays hidden and fully static, then the whole
+          stagger sequence plays on the same frame it is revealed.
+          `landingConfigReady` is also force-released by a timeout, so this
+          never leaves a blank screen if a request is slow or fails.
+        */}
+        {!landingConfigReady && (
+          <div
+            className="absolute inset-0 z-20"
+            aria-hidden="true"
+            data-landing-pending
+          />
+        )}
+        <div
+          className={cn(
+            "relative flex flex-1 flex-col items-center justify-center gap-7 px-4 pb-[calc(3.5rem+env(safe-area-inset-bottom))] sm:gap-9 sm:pb-24 max-w-4xl mx-auto w-full z-10",
+            landingConfigReady ? "nova-welcome-enter" : "invisible"
+          )}>
           
-          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none animate-in fade-in duration-500 delay-75 fill-mode-both transition-colors", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none transition-colors", landingConfigReady && "animate-in fade-in duration-500 delay-75 fill-mode-both", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
 
           
-          <div className="flex items-center gap-2.5 sm:gap-3 text-center nova-welcome-stagger-1">
-            <Image src="/nova-logo.png" alt="NOVA" width={32} height={32} className="rounded-lg sm:rounded-xl w-8 h-8 sm:w-10 sm:h-10" />
-            <h1 className="text-lg sm:text-2xl font-semibold text-white">Start chatting with NOVA</h1>
+          <div className={cn("flex flex-col items-center gap-2.5 text-center", landingConfigReady && "nova-welcome-stagger-1")}>
+            <div className="flex items-center gap-2.5 sm:gap-3">
+              <Image
+                src="/nova-logo.png"
+                alt="NOVA"
+                width={32}
+                height={32}
+                loading="eager"
+                fetchPriority="high"
+                className="rounded-lg sm:rounded-xl w-9 h-9 sm:w-11 sm:h-11 shadow-lg shadow-black/40"
+              />
+              <h1 className="text-xl sm:text-[28px] font-semibold tracking-tight text-white">
+                Start chatting with NOVA
+              </h1>
+            </div>
+
+          
+            {temporaryMode ? (
+              <div className="flex items-center gap-1.5 text-slate-300 text-xs font-medium">
+                <Ghost className="w-3.5 h-3.5" />
+                <span>Temporary Mode Active</span>
+              </div>
+            ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
+              <p className="max-w-md text-xs sm:text-[13px] text-[#8c8f9c] leading-relaxed">
+                {welcomeSubtitle}
+              </p>
+            ) : (
+              <p className="max-w-md text-xs sm:text-[13px] text-[#5e616e] leading-relaxed select-none">
+                Ask anything. Attach files, search the web, or enable DeepThink for harder questions.
+              </p>
+            )}
           </div>
 
           
-          {temporaryMode ? (
-            <div className="max-w-md mx-auto -mt-2 px-4 py-2 rounded-2xl bg-slate-800/40 border border-slate-700/50 backdrop-blur-md animate-in fade-in slide-in-from-bottom-2 duration-300 text-center">
-              <div className="flex items-center justify-center gap-1.5 text-slate-200 text-xs font-semibold mb-0.5">
-                <Ghost className="w-3.5 h-3.5 text-slate-300" />
-                <span>Temporary Mode Active</span>
-              </div>
-              <p className="text-[11px] sm:text-xs text-slate-400 leading-relaxed">
-                Messages in this session are ephemeral and will not be saved to your conversation history.
-              </p>
-            </div>
-          ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
-            <p className="max-w-xl text-center text-xs sm:text-sm text-[#8c8f9c] px-2 -mt-2 leading-relaxed animate-in fade-in slide-in-from-bottom-2 duration-300">
-              {welcomeSubtitle}
-            </p>
-          ) : (
-            <p className="max-w-xl text-center text-xs sm:text-sm text-transparent px-2 -mt-2 select-none pointer-events-none">
-              &nbsp;
-            </p>
-          )}
-
-          
-          <div ref={landingModelSelectorRef} className="relative z-10 nova-welcome-stagger-2">
-            <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
-              {MODEL_TABS.map((tab) => {
-                const isPaidOnly = isPaidOnlyModel(tab.id);
-                const isActive = model === tab.id;
-                const isLocked = isPaidOnly && !hasPaidAccess;
-                return (
-                  <button
-                    key={tab.id}
-                    onClick={() => {
-                      if (isLocked) {
-                        openPaidTierDialog();
-                        return;
-                      }
-                      onModelChange(tab.id);
-                    }}
-                    className={cn(
-                      "flex items-center gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
-                      isActive
-                        ? "bg-white/15 text-white shadow-inner border border-white/20"
-                        : isLocked
-                          ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-                          : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
-                    )}
-                  >
-                    {tab.icon}
-                    <span>{tab.label}</span>
-                  </button>
-                );
-              })}
-            </div>
+          <div ref={landingModelSelectorRef} className={cn("relative z-10", landingConfigReady && "nova-welcome-stagger-2")}>
+            <ModelSwitcher
+              model={model}
+              hasPaidAccess={hasPaidAccess}
+              onModelChange={onModelChange}
+            />
           </div>
 
           <div className="w-full max-w-3xl z-10">
-            <div className="nova-welcome-stagger-3">
+            <div className={cn(landingConfigReady && "nova-welcome-stagger-3")}>
             <ChatInput
               input={input}
               onInputChange={setInput}
@@ -1573,7 +1709,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               model={model}
               deepThink={deepThink}
               onToggleDeepThink={() => setDeepThink((v) => !v)}
-              thinkEffort={thinkEffort}
               webSearch={webSearch}
               onToggleWebSearch={() => setWebSearch((v) => !v)}
               webSearchDisabled={attachments.length > 0}
@@ -1591,37 +1726,44 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             />
             </div>
             {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
-              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-sky-400/20 bg-sky-950/25 px-4 py-3 text-center shadow-lg shadow-sky-950/20 backdrop-blur-md nova-welcome-stagger-3">
-                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-sky-200">
-                  JOIN OUR TELEGRAM GROUP AND UNLOCK 20+ MESSAGES
+              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center justify-between gap-3 rounded-2xl border border-sky-400/15 bg-sky-950/20 px-4 py-2.5 shadow-lg shadow-sky-950/20 backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug text-sky-200/90">
+                  Join the Telegram group to unlock{" "}
+                  <span className="font-semibold text-sky-100">+{TELEGRAM_BONUS_MESSAGES} messages</span>
                 </p>
                 <button
                   type="button"
                   onClick={handleTelegramJoin}
                   disabled={telegramCountdown !== null}
-                  className="mt-3 inline-flex min-w-36 items-center justify-center gap-2 rounded-full border border-sky-300/40 bg-sky-400/15 px-4 py-2 text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-70"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-sky-300/40 bg-sky-400/15 px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-70"
                 >
-                  {telegramCountdown !== null ? `Checking join… ${telegramCountdown}s` : <><Send className="h-3.5 w-3.5" /> JOIN &amp; UNLOCK +{TELEGRAM_BONUS_MESSAGES}</>}
+                  {telegramCountdown !== null ? `Checking… ${telegramCountdown}s` : <><Send className="h-3.5 w-3.5" /> Join</>}
                 </button>
-                {telegramBonusError && <p className="mt-2 text-[10px] text-rose-300">{telegramBonusError}</p>}
+                {telegramBonusError && <p className="hidden" aria-live="polite">{telegramBonusError}</p>}
               </div>
             )}
             {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
-              <div className="mx-auto mt-3 w-full max-w-md rounded-2xl border border-emerald-500/20 bg-emerald-950/25 px-4 py-3 text-center shadow-lg shadow-emerald-950/20 backdrop-blur-md nova-welcome-stagger-3">
-                <p className="text-[11px] sm:text-xs font-semibold uppercase tracking-[0.12em] text-emerald-300">
-                  Telegram Bonus Unlocked ✓
-                </p>
-                <p className="mt-1.5 text-[10px] sm:text-[11px] text-emerald-200/80">
-                  You now have {freeTierStatus ? `${freeTierStatus.limit}` : ""} messages available in this chat.
+              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-950/20 px-4 py-2.5 shadow-lg shadow-emerald-950/20 backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
+                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug text-emerald-200/90">
+                  Telegram bonus unlocked —{" "}
+                  <span className="font-semibold text-emerald-100">
+                    {freeTierStatus ? `${freeTierStatus.limit}` : `+${TELEGRAM_BONUS_MESSAGES}`} messages
+                  </span>{" "}
+                  available in this chat.
                 </p>
               </div>
             )}
-            <p className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-12 right-24 px-2 text-center text-[10px] sm:text-[11px] leading-relaxed text-[#8c8f9c] z-10 sm:left-0 sm:right-24">
+            <p className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-12 right-24 px-2 text-center text-[10px] leading-relaxed text-[#5e616e] z-10 sm:left-0 sm:right-24">
               By chatting with NOVA, you agree that you use this service entirely at your own risk.
             </p>
 </div>
         </div>
-        <div className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 z-20 flex items-center gap-1.5 nova-welcome-stagger-4">
+        <div
+          className={cn(
+            "absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 z-20 flex items-center gap-1.5",
+            landingConfigReady ? "nova-welcome-stagger-4" : "invisible"
+          )}>
           <Image
             src="/Logo_of_the_True_Crime_Community.png"
             alt="True Crime Community"
@@ -1646,38 +1788,24 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           {/* Floating Model Switcher & Temporary Badge */}
           {!(isMobile && sidebarOpen) && (
             <div
-              className="absolute top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-40 flex -translate-x-1/2 items-center justify-center gap-2 nova-model-selector-rise"
+              className={cn(
+                "absolute top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-40 flex -translate-x-1/2 items-center justify-center gap-2",
+                shouldRiseSelector && "nova-model-selector-rise"
+              )}
               style={selectorRiseDistance === null ? undefined : ({ "--selector-rise-distance": `${selectorRiseDistance}px` } as CSSProperties)}
+              onAnimationEnd={(event) => {
+                if (event.animationName === "nova-model-selector-rise") {
+                  setShouldRiseSelector(false);
+                }
+              }}
             >
-              <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/80 rounded-full p-1 pointer-events-auto">
-                {MODEL_TABS.map((tab) => {
-                  const isPaidOnly = isPaidOnlyModel(tab.id);
-                  const isActive = model === tab.id;
-                  const isLocked = isPaidOnly && !hasPaidAccess;
-                  return (
-                    <button
-                      key={tab.id}
-                      onClick={() => {
-                        if (isLocked) {
-                          openPaidTierDialog();
-                          return;
-                        }
-                        onModelChange(tab.id);
-                      }}
-                      className={cn(
-                        "flex items-center gap-1 sm:gap-1.5 px-3 py-1.5 sm:px-4 sm:py-1.5 rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
-                        isActive
-                          ? "bg-white/15 text-white shadow-inner border border-white/20"
-                          : isLocked
-                            ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-                            : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
-                      )}
-                    >
-                      {tab.icon}
-                      <span>{tab.label}</span>
-                    </button>
-                  );
-                })}
+              <div className="pointer-events-auto">
+                <ModelSwitcher
+                  model={model}
+                  hasPaidAccess={hasPaidAccess}
+                  onModelChange={onModelChange}
+                  compact
+                />
               </div>
 
               {temporaryMode && (
@@ -1698,6 +1826,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             onWheel={handleMessagesWheel}
             onTouchStart={handleMessagesTouchStart}
             onTouchMove={handleMessagesTouchMove}
+            /*
+             * `log` + `aria-live="polite"` so streaming assistant output is
+             * announced to screen readers. Without it the conversation was
+             * completely silent to non-visual users: the text appeared with no
+             * accessible notification at all. "polite" (not "assertive")
+             * because the stream updates many times per second and interrupting
+             * on each token would be unusable.
+             */
+            role="log"
+            aria-live="polite"
+            aria-relevant="additions text"
+            aria-label="Conversation"
             className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth nova-conversation-enter-delayed"
           >
             <div className="max-w-3xl mx-auto space-y-2 sm:space-y-4">
@@ -1705,7 +1845,16 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
                 const isCurrentStreamingAssistant = isLastAssistant && isLoading;
                 return (
-                  <div key={message.id} data-message-id={message.id}>
+                  <div
+                    key={message.id}
+                    data-message-id={message.id}
+                    // The scroller carries pt-24 (96px) of top padding to clear
+                    // the floating model switcher, but scrollIntoView with
+                    // block:"start" ignores that padding and parks the message
+                    // underneath the switcher. This offset cancels it out so a
+                    // navigator jump lands on a fully visible message.
+                    className="scroll-mt-24 sm:scroll-mt-28"
+                  >
                     <ChatMessage
                       message={message}
                       onRegenerate={
@@ -1775,7 +1924,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 model={model}
                 deepThink={deepThink}
                 onToggleDeepThink={() => setDeepThink((v) => !v)}
-                thinkEffort={thinkEffort}
                 webSearch={webSearch}
                 onToggleWebSearch={() => setWebSearch((v) => !v)}
                 webSearchDisabled={attachments.length > 0}

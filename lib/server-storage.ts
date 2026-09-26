@@ -512,24 +512,151 @@ export const STORAGE_KEYS = {
 } as const;
 
 
+
+
 const lockReleases = new Map<string, Promise<void>>();
 
+
+const LOCK_PREFIX = "nova:__lock__:";
+const LOCK_TTL_MS = 10_000;
+const LOCK_RENEW_INTERVAL_MS = 3_000;
+const LOCK_WAIT_TIMEOUT_MS = 8_000;
+const LOCK_POLL_MIN_MS = 25;
+const LOCK_POLL_MAX_MS = 250;
+
+
+/**
+ * Releases a lock only if we still own it. Without the token check a lock that
+ * had already expired (and been re-acquired by another instance) would be
+ * deleted out from under its new owner.
+ */
+const RELEASE_LOCK_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("del", KEYS[1])
+end
+return 0
+`;
+
+/** Extends the TTL only while we still hold the lock. */
+const RENEW_LOCK_SCRIPT = `
+if redis.call("get", KEYS[1]) == ARGV[1] then
+  return redis.call("pexpire", KEYS[1], ARGV[2])
+end
+return 0
+`;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function randomLockToken(): string {
+  const globalCrypto = globalThis.crypto;
+  if (globalCrypto?.randomUUID) return globalCrypto.randomUUID();
+  return `${Date.now()}-${Math.random().toString(36).slice(2)}-${Math.random().toString(36).slice(2)}`;
+}
+
+/**
+ * Whether a cross-instance lock is possible. Requires the TCP Redis client:
+ * SET NX PX plus EVAL are needed, and the REST/KV backend's `eval` support is
+ * not dependable enough to build a mutex on.
+ */
+function supportsDistributedLock(): boolean {
+  return !isLocalMode && !storageDegraded && getRedisConfig() !== null;
+}
+
+/**
+ * Redis-backed mutex shared across every server instance.
+ *
+ * The previous implementation was a per-process promise chain, so on Netlify —
+ * where each lambda runs in its own isolate — two concurrent requests could
+ * both read the paid-code list, mutate it, and write it back, silently losing
+ * one of the writes. This uses SET NX PX for mutual exclusion plus a Lua
+ * compare-and-delete for release, and renews the TTL while the work runs so a
+ * slow request cannot have its lock expire underneath it.
+ */
+async function withDistributedLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const lockKey = `${LOCK_PREFIX}${key}`;
+  const token = randomLockToken();
+  const redis = await getRedis();
+
+  const deadline = Date.now() + LOCK_WAIT_TIMEOUT_MS;
+  let delay = LOCK_POLL_MIN_MS;
+  let acquired = false;
+
+  while (Date.now() < deadline) {
+    const result = await redis.set(lockKey, token, "PX", LOCK_TTL_MS, "NX");
+    if (result === "OK" || result === true) {
+      acquired = true;
+      break;
+    }
+    await sleep(delay);
+    delay = Math.min(LOCK_POLL_MAX_MS, Math.floor(delay * 1.6));
+  }
+
+  if (!acquired) {
+    throw new Error(`Timed out waiting for lock "${key}"`);
+  }
+
+  // Hold the TTL open for as long as the critical section runs. If renewal
+  // ever fails the lock will expire and another instance may proceed; we log
+  // rather than throw because the work itself might still succeed.
+  const renewTimer = setInterval(() => {
+    void redis
+      .eval(RENEW_LOCK_SCRIPT, 1, lockKey, token, String(LOCK_TTL_MS))
+      .catch((err: unknown) => {
+        console.error(`Lock renewal failed for "${key}":`, err);
+      });
+  }, LOCK_RENEW_INTERVAL_MS);
+
+  if (typeof renewTimer.unref === "function") renewTimer.unref();
+
+  try {
+    return await fn();
+  } finally {
+    clearInterval(renewTimer);
+    try {
+      await redis.eval(RELEASE_LOCK_SCRIPT, 1, lockKey, token);
+    } catch (err) {
+      console.error(`Lock release failed for "${key}":`, err);
+    }
+  }
+}
+
+/**
+ * Serializes read-modify-write sequences for `key`.
+ *
+ * Uses a cross-instance Redis lock when one is available, and always composes
+ * with the in-process chain so concurrent requests landing on the same isolate
+ * queue up immediately instead of polling.
+ */
 export function withLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
   const prevRelease = lockReleases.get(key);
   let release!: () => void;
   const myRelease = new Promise<void>((resolve) => {
     release = resolve;
   });
-  
+
   lockReleases.set(key, myRelease);
 
   const run = async (): Promise<T> => {
     try {
       if (prevRelease) await prevRelease;
+
+      if (supportsDistributedLock()) {
+        try {
+          return await withDistributedLock(key, fn);
+        } catch (err) {
+          if (err instanceof Error && err.message.startsWith("Timed out waiting for lock")) {
+            throw err;
+          }
+          console.error(`Distributed lock unavailable for "${key}", proceeding unlocked:`, err);
+        }
+      }
+
       return await fn();
     } finally {
       release();
-      
+
       if (lockReleases.get(key) === myRelease) {
         lockReleases.delete(key);
       }

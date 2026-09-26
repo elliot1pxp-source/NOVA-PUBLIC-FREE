@@ -11,7 +11,7 @@ import {
   type TouchEvent,
   type WheelEvent,
 } from "react";
-import { UIMessage } from "ai";
+import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
 import { cn } from "@/lib/utils";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -735,79 +735,6 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
   );
 }
 
-function SearchBlock({ data }: { data: any }) {
-  return null;
-  //
-  const status = data?.status;
-  const results = data?.results ?? [];
-  const isGenerating = status === "generating_query";
-  const isSearching = status === "searching";
-  const [open, setOpen] = useState(isGenerating || isSearching);
-
-  useEffect(() => {
-    if (isGenerating || isSearching) setOpen(true);
-  }, [isGenerating, isSearching]);
-
-  return (
-    <div className="mb-2.5 sm:mb-3">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] hover:text-[#bbb] transition-colors select-none group w-full text-left"
-      >
-        <Search
-          className={cn(
-            "w-3 h-3 sm:w-3.5 sm:h-3.5 transition-all duration-300",
-            isGenerating
-              ? "text-white animate-pulse"
-              : isSearching
-                ? "text-white animate-spin"
-                : "text-[#888]"
-          )}
-        />
-        <span className="font-medium text-[#aaa] group-hover:text-[#ddd]">
-          {isGenerating || isSearching
-            ? "Searching the web..."
-            : status === "error"
-              ? "Web search unavailable"
-              : "Searched the web"}
-        </span>
-        <ChevronDown
-          className={cn(
-            "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 text-[#666]",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      {open && results.length > 0 && (
-        <div className="mt-1.5 sm:mt-2 border-l-2 border-[#2a2a2a] pl-2.5 sm:pl-3 space-y-1.5 sm:space-y-2 animate-in fade-in duration-200">
-          {results.map((r: any, i: number) => (
-            <div key={i} className="text-[11px] sm:text-xs">
-              {r.url ? (
-                <a
-                  href={r.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-white hover:underline"
-                >
-                  [{i + 1}] {r.title}
-                </a>
-              ) : (
-                <span className="text-[#aaa] font-medium">
-                  [{i + 1}] {r.title}
-                </span>
-              )}
-              <p className="text-[#777] mt-0.5">{r.snippet}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-  //
-
-
 function isWebSearchToolPart(part: any): boolean {
   if (!part || typeof part.type !== "string") return false;
   return (
@@ -875,233 +802,6 @@ function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
 
 
 
-function ToolSearchBlock({ part }: { part: any }) {
-  return null;
-  //
-  const state = part?.state;
-  const input = part?.input ?? {};
-  const query = typeof input?.query === "string" ? input.query : "";
-  const output = part?.output;
-  const results = Array.isArray(output?.results) ? output.results : [];
-  const isSearching =
-    state === "input-streaming" || state === "input-available";
-  const isError = state === "output-error";
-  const [open, setOpen] = useState(isSearching);
-
-  useEffect(() => {
-    if (isSearching) setOpen(true);
-  }, [isSearching]);
-
-  return (
-    <div className="mb-2.5 sm:mb-3">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] hover:text-[#bbb] transition-colors select-none group w-full text-left"
-      >
-        <Search
-          className={cn(
-            "w-3 h-3 sm:w-3.5 sm:h-3.5 transition-all duration-300",
-            isSearching
-              ? query
-                ? "text-white animate-spin"
-                : "text-white animate-pulse"
-              : "text-[#888]"
-          )}
-        />
-        <span className="font-medium text-[#aaa] group-hover:text-[#ddd]">
-          {isSearching
-            ? "Searching the web..."
-            : isError
-              ? "Web search unavailable"
-              : "Searched the web"}
-        </span>
-        <ChevronDown
-          className={cn(
-            "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 text-[#666]",
-            open && "rotate-180"
-          )}
-        />
-      </button>
-      {open && results.length > 0 && (
-        <div className="mt-1.5 sm:mt-2 border-l-2 border-[#2a2a2a] pl-2.5 sm:pl-3 space-y-1.5 sm:space-y-2 animate-in fade-in duration-200">
-          {results.map((r: any, i: number) => (
-            <div key={i} className="text-[11px] sm:text-xs">
-              {r.url ? (
-                <a
-                  href={r.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="text-white hover:underline"
-                >
-                  [{i + 1}] {r.title}
-                </a>
-              ) : (
-                <span className="text-[#aaa] font-medium">
-                  [{i + 1}] {r.title}
-                </span>
-              )}
-              <p className="text-[#777] mt-0.5">{r.snippet}</p>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
-  );
-}
-  //
-
-
-function FileScanBlock({ parts, isStreaming }: { parts: any[]; isStreaming?: boolean }) {
-  
-  
-  const { files, total, hasError, isDone, isReady } = useMemo(() => {
-    let total = 0;
-    let isDone = false;
-    let isReady = false;
-    const fileMap = new Map<number, { name: string; status: string }>();
-
-    for (const part of parts) {
-      const d = part.data;
-      if (!d) continue;
-      if (typeof d.total === "number") total = d.total;
-      if (d.status === "done") isDone = true;
-      if (d.status === "ready") isReady = true;
-      if (d.filename && typeof d.index === "number") {
-        fileMap.set(d.index, { name: d.filename, status: d.status });
-      }
-    }
-
-    const files = Array.from({ length: total }, (_, i) => {
-      const state = fileMap.get(i);
-      return { name: state?.name ?? `File ${i + 1}`, status: state?.status ?? "pending" };
-    });
-
-    const hasError = parts.some((p) => p.data?.status === "error");
-
-    return { files, total, hasError, isDone, isReady };
-  }, [parts]);
-
-  
-  
-  if (total === 1 && isReady) return null;
-  if (total === 0) return null;
-
-  return null;
-
-  
-  
-  const isScanning = isStreaming && !isDone && !hasError && !isReady;
-  const isComplete = !isScanning && !hasError && (isDone || !isStreaming);
-
-  const readingIndex = files.findIndex((f) => f.status === "reading");
-  const doneCount = files.filter((f) => f.status === "analyzed").length;
-  const activeName =
-    readingIndex >= 0 ? files[readingIndex].name : doneCount < total ? "files" : "";
-  const percent = total > 0 ? Math.round((doneCount / total) * 100) : 0;
-
-  return (
-    <div className="mb-2.5 sm:mb-3 rounded-xl bg-[#141414] border border-[#2a2a2a] p-2.5 sm:p-3 shadow-sm">
-      
-      <div className="flex items-center gap-1.5 text-[11px] sm:text-xs select-none">
-        <FileSearch
-          className={cn(
-            "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
-            isComplete
-              ? "text-[#22c55e]"
-              : hasError
-                ? "text-red-400"
-                : "text-white animate-pulse"
-          )}
-        />
-        <span className="font-medium text-[#aaa]">
-          {isComplete
-            ? `Analyzed: ${total} file${total === 1 ? "" : "s"}`
-            : hasError
-              ? "File analysis failed"
-              : activeName
-                ? `Analyzing: ${activeName} (${doneCount + 1}/${total})…`
-                : `Preparing to analyze: ${total} file${total === 1 ? "" : "s"}…`}
-        </span>
-        {isScanning && (
-          <span className="ml-auto flex gap-1">
-            <span className="w-1 h-1 rounded-full bg-white animate-pulse [animation-delay:0ms]" />
-            <span className="w-1 h-1 rounded-full bg-white animate-pulse [animation-delay:200ms]" />
-            <span className="w-1 h-1 rounded-full bg-white animate-pulse [animation-delay:400ms]" />
-          </span>
-        )}
-      </div>
-
-      
-      <div className="flex items-center mt-2 overflow-x-auto pb-1 no-scrollbar">
-        {files.map((file, i) => {
-          const isReading = file.status === "reading";
-          const isDoneFile = file.status === "analyzed";
-          const isFailed = file.status === "error";
-          const isPending = file.status === "pending";
-
-          return (
-            <div key={i} className="flex items-center shrink-0">
-              
-              <div
-                className={cn(
-                  "flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] sm:text-[11px] border transition-all duration-300 whitespace-nowrap",
-                  isReading && isScanning
-                    ? "bg-white/15 border-white/50 text-white file-scan-chip-active"
-                    : isReading
-                      ? "bg-white/15 border-white/50 text-white"
-                      : isDoneFile
-                        ? "bg-[#22c55e]/10 border-[#22c55e]/40 text-[#22c55e]"
-                        : isFailed
-                          ? "bg-red-500/10 border-red-500/40 text-red-400"
-                          : "bg-white/5 border-white/10 text-[#555]"
-                )}
-              >
-                {isReading && <span className="w-1.5 h-1.5 rounded-full bg-white animate-pulse" />}
-                {isDoneFile && <Check className="w-3 h-3" />}
-                {isFailed && <X className="w-3 h-3" />}
-                {isPending && <span className="w-1.5 h-1.5 rounded-full bg-[#555]" />}
-                <span className="truncate max-w-[110px]">{file.name}</span>
-              </div>
-
-              
-              {i < files.length - 1 && (
-                <div
-                  className={cn(
-                    "w-4 h-[2px] shrink-0 rounded-full transition-colors duration-300",
-                    isScanning
-                      ? "bg-white/30"
-                      : isDoneFile || isDone
-                        ? "bg-[#22c55e]/40"
-                        : isFailed
-                          ? "bg-red-500/40"
-                          : "bg-white/10"
-                  )}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-
-      
-      {isScanning && (
-        <div className="mt-2.5">
-          <div className="h-1.5 rounded-full bg-white/5 overflow-hidden">
-            <div
-              className="h-full rounded-full bg-gradient-to-r from-white to-white/50 transition-all duration-500 ease-out"
-              style={{ width: `${Math.max(percent, doneCount > 0 ? 8 : 0)}%` }}
-            />
-          </div>
-          <div className="mt-1 text-right text-[10px] text-[#666]">
-            {percent}% complete
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 function Attachment({ part }: { part: any }) {
   const isImage = typeof part.mediaType === "string" && part.mediaType.startsWith("image/");
   if (isImage) {
@@ -1158,9 +858,20 @@ function ChatMessageInner({
   const renderedMessage = useThrottledValue(message, Boolean(isStreaming), 200);
 
   const fileParts = renderedMessage.parts.filter((p) => p.type === "file");
-  const scanParts = renderedMessage.parts.filter((p) => p.type === "data-file");
   const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search");
   const toolParts = renderedMessage.parts.filter(isWebSearchToolPart);
+
+  // The server writes data-thought under a stable id, so a message carries at
+  // most one; taking the first keeps this correct if that ever changes.
+  // Narrowed to the custom data part so `.data` is typed rather than `any`.
+  const thoughtPart = useMemo(
+    () =>
+      renderedMessage.parts.find(
+        (p): p is UIMessagePart<UIDataTypes, UITools> & { type: "data-thought"; data: any } =>
+          p.type === "data-thought"
+      ),
+    [renderedMessage.parts]
+  );
 
   
   
@@ -1245,30 +956,6 @@ function ChatMessageInner({
           </div>
         )}
 
-        {!isUser && scanParts.length > 0 && (
-          <FileScanBlock parts={scanParts} isStreaming={Boolean(isStreaming)} />
-        )}
-        {!isUser && (
-          <div className="flex flex-col gap-2.5 sm:gap-3">
-            {toolParts.length > 0
-              ? toolParts
-                  
-                  
-                  
-                  .filter(
-                    (p: any) =>
-                      p?.state === "input-streaming" ||
-                      p?.state === "input-available" ||
-                      (Array.isArray(p?.output?.results) && p.output.results.length > 0)
-                  )
-                  .map((p: any, i: number) => (
-                    <ToolSearchBlock key={`tool-${i}`} part={p as any} />
-                  ))
-              : searchParts.map((p, i) => (
-                  <SearchBlock key={`s-${i}`} data={(p as any).data} />
-                ))}
-          </div>
-        )}
         {isUser && isEditing ? (
           <div className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 text-white w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
             <textarea
@@ -1311,6 +998,20 @@ function ChatMessageInner({
                 : "w-full text-[#ddd] prose prose-invert prose-xs sm:prose-sm max-w-none overflow-visible"
             )}
           >
+            {/*
+              Reasoning ("thinking") traces. The server streams these as
+              data-thought parts; they were fully implemented but never mounted,
+              which also meant the admin-controlled `showThinkingContext` flag
+              (surfaced by /api/status and the welcome subtitle block) did
+              nothing at all. Rendered above the answer, matching the order the
+              model reasons in.
+            */}
+            {!isUser &&
+              thoughtPart &&
+              showThinkingContext && (
+                <ThoughtBlock data={thoughtPart.data} showContext={showThinkingContext} />
+              )}
+
             {renderedMessage.parts.map((part, index) => {
               if (part.type === "text") {
                 if (isUser) {

@@ -7,6 +7,7 @@ import {
   isCodeExpired,
   normalizePaidCode,
   PaidCode,
+  PAID_CODES_LOCK_KEY,
 } from "@/lib/paid-codes";
 import { readData, writeData, STORAGE_KEYS, withLock } from "@/lib/server-storage";
 import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
@@ -66,7 +67,7 @@ export async function POST(req: Request) {
     const found = codes.find((item) => normalizePaidCode(item.code) === normalizedCode);
     if (!found || isCodeExpired(found)) return respond(INVALID_CODE_RESPONSE);
 
-    return withLock(`paid-code:${normalizedCode}`, async () => {
+    return withLock(PAID_CODES_LOCK_KEY, async () => {
       const allCodes = await readCodes();
       const fresh = allCodes.find((item) => normalizePaidCode(item.code) === normalizedCode);
       if (!fresh || isCodeExpired(fresh)) return respond(INVALID_CODE_RESPONSE);

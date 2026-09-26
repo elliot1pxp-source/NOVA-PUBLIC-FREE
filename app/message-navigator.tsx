@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export interface NavItem {
   id: string;
@@ -20,14 +20,38 @@ export function MessageNavigator({
   onSelect,
 }: MessageNavigatorProps) {
   const [isHovered, setIsHovered] = useState(false);
+  const railRef = useRef<HTMLDivElement | null>(null);
+
+  /*
+   * The rail used to expand on mouse enter only, and its bars carried
+   * `focus:outline-none` with no replacement — keyboard users could Tab to a
+   * bar, see nothing, and had no way to reach the list view. Focus now counts
+   * as "open", and Escape closes it.
+   */
+  useEffect(() => {
+    if (!isHovered) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setIsHovered(false);
+      // Return focus to the rail so focus never lands on a removed element.
+      railRef.current?.focus();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isHovered]);
 
   if (!items || items.length === 0) return null;
 
   return (
     <div
-      className="fixed right-2 sm:right-4 top-1/2 -translate-y-1/2 z-30 flex flex-col items-end"
+      ref={railRef}
+      tabIndex={0}
+      role="navigation"
+      aria-label="Jump to message"
+      className="fixed right-2 sm:right-4 top-1/2 -translate-y-1/2 z-30 flex flex-col items-end rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
+      onFocus={() => setIsHovered(true)}
     >
       {}
       {!isHovered && (
@@ -37,8 +61,11 @@ export function MessageNavigator({
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => onSelect(item.id)}
-                className="group focus:outline-none"
+                aria-label={item.text}
+                aria-current={isActive ? "true" : undefined}
+                className="group rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
                 data-tooltip={item.text}
               >
                 <div
@@ -62,8 +89,10 @@ export function MessageNavigator({
             return (
               <button
                 key={item.id}
+                type="button"
                 onClick={() => onSelect(item.id)}
-                className="flex items-center justify-between w-full text-left group gap-2 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg transition-colors hover:bg-white/5 cursor-pointer focus:outline-none"
+                aria-current={isActive ? "true" : undefined}
+                className="flex items-center justify-between w-full text-left group gap-2 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg transition-colors hover:bg-white/5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
               >
                 <div className="flex items-center gap-1.5 sm:gap-2 truncate pr-1.5">
                   {item.badge && (

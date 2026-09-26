@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   Sliders,
@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, type ClientCacheClearResult } from "@/lib/storage";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 
 type Props = {
   isOpen: boolean;
@@ -43,6 +44,19 @@ export function SettingsDialog({
   const [showResetNotice, setShowResetNotice] = useState(false);
   const [cacheClearState, setCacheClearState] = useState<"idle" | "clearing" | "success" | "error">("idle");
   const [cacheClearMessage, setCacheClearMessage] = useState("");
+
+  // Hooks must run before the early return below, so this stays unconditional.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(dialogRef, isOpen);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -94,9 +108,11 @@ export function SettingsDialog({
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-[#090a0f] text-neutral-100 flex flex-col overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
+      aria-label="NOVA settings"
     >
       {/* Top Sticky Navigation Bar */}
       <header className="sticky top-0 z-40 bg-transparent px-6 sm:px-12 py-4 flex items-center justify-between">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import {
   Check,
   ArrowLeft,
@@ -30,6 +30,7 @@ import {
   refreshPaidTierStatus
 } from "@/lib/paid-tier";
 import { normalizePaidCode, PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 
 type DialogState = "enter-code" | "paid-user" | "expired";
 type AccountAction = "delete" | "disredeem" | null;
@@ -77,6 +78,31 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
   const [dialogMounted, setDialogMounted] = useState(false);
   useEffect(() => setDialogMounted(true), []);
+
+  // Unconditional so the hooks run before the `if (!isOpen)` early return.
+  // The confirmation overlay is nested, so it gets its own trap.
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const confirmRef = useRef<HTMLDivElement | null>(null);
+  const handleCloseRef = useRef<(() => void) | null>(null);
+
+  useFocusTrap(dialogRef, isOpen);
+  useFocusTrap(confirmRef, isOpen && confirmAction !== null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      // The nested confirmation is dismissible on its own; fall through to it
+      // before closing the whole dialog.
+      if (confirmAction !== null) {
+        setConfirmAction(null);
+        return;
+      }
+      handleCloseRef.current?.();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [isOpen, confirmAction]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -263,13 +289,21 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
     }, 250);
   }, [onClose]);
 
+  // The Escape listener above is registered before handleClose exists, so it
+  // reaches it through a ref rather than re-subscribing on every render.
+  useEffect(() => {
+    handleCloseRef.current = handleClose;
+  }, [handleClose]);
+
   if (!isOpen) return null;
 
   return (
     <div
+      ref={dialogRef}
       className="fixed inset-0 z-50 bg-[#090a0f] text-neutral-100 flex flex-col overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
+      aria-label="NOVA paid access"
     >
       {/* Top Sticky Navigation Bar */}
       <header className="sticky top-0 z-40 bg-transparent px-6 sm:px-12 py-4 flex items-center justify-between">
@@ -417,6 +451,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
             {confirmAction && (
               <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm" role="presentation">
                 <div
+                  ref={confirmRef}
                   className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-900 p-6 text-left shadow-2xl shadow-black/50"
                   role="dialog"
                   aria-modal="true"

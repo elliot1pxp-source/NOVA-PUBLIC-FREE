@@ -31,7 +31,7 @@ import {
   type ProviderClients,
 } from "@/lib/llm-providers";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
-import { getEffectiveSystemPrompt, getEffectiveInitialPrompt } from "@/lib/system-prompt";
+import { getEffectiveSystemPrompt, getEffectiveInitialPrompt, getModePrompt } from "@/lib/system-prompt";
 import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError } from "@/lib/free-tier";
 import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
@@ -227,9 +227,17 @@ export async function POST(req: Request) {
         ? `Current date and time: ${browserDate} ${browserTime}`
         : `Current date: ${browserDate}`
       : "";
-    const baseSystemPrompt = [browserDateTimeContext, await getEffectiveSystemPrompt()]
+    const baseSystemPrompt = [
+      browserDateTimeContext,
+      await getEffectiveSystemPrompt(),
+    ]
       .filter(Boolean)
       .join("\n\n");
+
+    const modePrompt = await getModePrompt(modelKey);
+    const modeAwareSystemPrompt = modePrompt
+      ? [baseSystemPrompt, modePrompt].join("\n\n")
+      : baseSystemPrompt;
 
     
     
@@ -828,7 +836,7 @@ export async function POST(req: Request) {
             : undefined;
 
         
-        let finalSystemPrompt = baseSystemPrompt;
+        let finalSystemPrompt = modeAwareSystemPrompt;
         const shouldApplyInitialPrompt = applyInitialPromptToEveryMessage
           ? true
           : isChatStart(messages);

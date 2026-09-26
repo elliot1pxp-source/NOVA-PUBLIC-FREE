@@ -68,3 +68,14 @@ export function hasRedeemedCode(code: PaidCode, userId: string): boolean {
 export function isCodeExpired(code: PaidCode, now = new Date()): boolean {
   return Boolean(code.expiresAt && new Date(code.expiresAt) <= now);
 }
+
+/**
+ * Lock key guarding every read-modify-write of the nova:paid-codes blob.
+ *
+ * This MUST be a single shared key rather than a per-code key. Paid codes are
+ * stored as one JSON array, so a writer that touches a different code (or the
+ * whole list, as the admin routes do) still races with every other writer.
+ * Per-code locks therefore give no protection at all once an admin edit or a
+ * second redemption of a different code is in flight.
+ */
+export const PAID_CODES_LOCK_KEY = "paid-codes";

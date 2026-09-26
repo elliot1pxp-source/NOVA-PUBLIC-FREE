@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { readData, writeData, STORAGE_KEYS } from "@/lib/server-storage";
 import { isAdminAuthorized } from "@/lib/admin-auth";
-import { getEffectiveSystemPrompt, getEffectiveInitialPrompt, readInitialPromptFile } from "@/lib/system-prompt";
+import { getEffectiveSystemPrompt, getEffectiveInitialPrompt, getModePrompt, readInitialPromptFile, readExpertPromptFile, readCodingPromptFile } from "@/lib/system-prompt";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -25,6 +25,10 @@ export type GlobalSettings = {
   autoDetectWebCookieModels?: boolean;
   
   SYSTEM_PROMPT?: string;
+  
+  EXPERT_PROMPT?: string;
+  
+  CODING_PROMPT?: string;
   
   INITIAL_CHAT_PROMPT?: string;
   
@@ -67,6 +71,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   stringBasedChatHistory: false,
   autoDetectWebCookieModels: false,
   SYSTEM_PROMPT: "",
+  EXPERT_PROMPT: "",
+  CODING_PROMPT: "",
   INITIAL_CHAT_PROMPT: "",
   applyInitialPromptToEveryMessage: true,
   thinkEffort: {
@@ -137,6 +143,11 @@ export async function GET(req: Request) {
   const effectiveInitialPrompt = await getEffectiveInitialPrompt();
   const fileInitialPrompt = readInitialPromptFile();
 
+  const effectiveExpertPrompt = await getModePrompt("expert");
+  const effectiveCodingPrompt = await getModePrompt("coding");
+  const fileExpertPrompt = readExpertPromptFile();
+  const fileCodingPrompt = readCodingPromptFile();
+
   return NextResponse.json(
     {
       settings,
@@ -151,6 +162,10 @@ export async function GET(req: Request) {
       fileSystemPrompt: "",
       effectiveInitialPrompt,
       fileInitialPrompt,
+      effectiveExpertPrompt,
+      fileExpertPrompt,
+      effectiveCodingPrompt,
+      fileCodingPrompt,
     },
     { headers: { "Cache-Control": "no-store, max-age=0" } },
   );
@@ -177,6 +192,8 @@ export async function PUT(req: Request) {
       stringBasedChatHistory,
       autoDetectWebCookieModels,
       SYSTEM_PROMPT,
+      EXPERT_PROMPT,
+      CODING_PROMPT,
       INITIAL_CHAT_PROMPT,
       applyInitialPromptToEveryMessage,
       thinkEffort,
@@ -207,6 +224,8 @@ export async function PUT(req: Request) {
     if (stringBasedChatHistory !== undefined) settings.stringBasedChatHistory = Boolean(stringBasedChatHistory);
     if (autoDetectWebCookieModels !== undefined) settings.autoDetectWebCookieModels = Boolean(autoDetectWebCookieModels);
     if (SYSTEM_PROMPT !== undefined) settings.SYSTEM_PROMPT = SYSTEM_PROMPT;
+    if (EXPERT_PROMPT !== undefined) settings.EXPERT_PROMPT = EXPERT_PROMPT;
+    if (CODING_PROMPT !== undefined) settings.CODING_PROMPT = CODING_PROMPT;
     if (INITIAL_CHAT_PROMPT !== undefined) settings.INITIAL_CHAT_PROMPT = INITIAL_CHAT_PROMPT;
     if (applyInitialPromptToEveryMessage !== undefined) settings.applyInitialPromptToEveryMessage = Boolean(applyInitialPromptToEveryMessage);
     if (thinkEffort !== undefined) {

@@ -2322,7 +2322,7 @@ export default function AdminPage() {
                   onChange={(e) => setSettings((s) => ({ ...s, welcomeSubtitle: e.target.value }))}
                   rows={2}
                   maxLength={200}
-                  placeholder="e.g. Ask anything — no filters, no limits."
+                  placeholder=""
                   className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-3.5 py-2.5 text-xs text-neutral-100 placeholder-neutral-600 focus:outline-none focus:border-neutral-600 transition-all resize-none"
                 />
                 <p className="text-[11px] text-neutral-500 -mt-1">

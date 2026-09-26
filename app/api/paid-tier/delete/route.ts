@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { hasRedeemedCode, normalizePaidCode, PaidCode } from "@/lib/paid-codes";
+import { hasRedeemedCode, normalizePaidCode, PaidCode, PAID_CODES_LOCK_KEY } from "@/lib/paid-codes";
 import { readData, STORAGE_KEYS, withLock, writeData } from "@/lib/server-storage";
 import { isValidClientId } from "@/lib/history-utils";
 
@@ -16,7 +16,7 @@ export async function POST(req: Request) {
       return NextResponse.json({ error: "Invalid code or client identity." }, { status: 400 });
     }
 
-    return withLock(`paid-code:${normalizedCode}`, async () => {
+    return withLock(PAID_CODES_LOCK_KEY, async () => {
       const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, [], { bypassCache: true });
       const index = codes.findIndex((item) => normalizePaidCode(item.code) === normalizedCode);
       if (index === -1) {

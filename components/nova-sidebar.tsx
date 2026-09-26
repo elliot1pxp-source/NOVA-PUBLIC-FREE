@@ -20,6 +20,7 @@ import {
   Ghost,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ModelSettings, clearClientCaches } from "@/lib/storage";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
@@ -55,6 +56,83 @@ type Props = {
   onHistoryOpenChange: (open: boolean) => void;
 };
 
+/**
+ * Shared confirmation modal for the two destructive sidebar flows.
+ *
+ * Both copies previously set `aria-modal="true"` but only dismissed on a
+ * backdrop click, so Escape did nothing and focus could wander into the page
+ * behind. This variant traps Tab, closes on Escape, and restores focus.
+ */
+function ConfirmModal({
+  open,
+  onClose,
+  title,
+  body,
+  confirmLabel,
+  onConfirm,
+  confirmClassName,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  body: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+  confirmClassName?: string;
+}) {
+  const panelRef = useRef<HTMLDivElement | null>(null);
+  useFocusTrap(panelRef, open);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-in fade-in duration-200"
+      role="dialog"
+      aria-modal="true"
+      aria-label={title}
+      onClick={onClose}
+    >
+      <div
+        ref={panelRef}
+        className="relative w-full max-w-sm overflow-hidden rounded-2xl bg-[#1e1e22]/95 border border-white/10 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl animate-in zoom-in-95 duration-200"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="mb-1 text-base font-semibold text-white">{title}</div>
+        <p className="mb-6 text-sm leading-relaxed text-[#8c8f9c]">{body}</p>
+        <div className="flex items-center justify-end gap-2">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-[#ccc] hover:bg-white/10 hover:text-white transition-all active:scale-95"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={onConfirm}
+            className={cn(
+              "px-4 py-2 text-sm font-semibold transition-all active:scale-95",
+              confirmClassName
+            )}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function groupChats(chats: Chat[]) {
   const pinned = chats.filter((c) => c.pinned);
   const now = new Date();
@@ -89,6 +167,12 @@ function ChatItem({
   selectionMode = false,
   isSelected = false,
   onToggleSelection,
+  renaming = false,
+  renameValue = "",
+  onRenameValueChange,
+  onRenameCommit,
+  onRenameCancel,
+  renameInputRef,
 }: {
   chat: Chat;
   isActive: boolean;
@@ -102,10 +186,44 @@ function ChatItem({
   selectionMode?: boolean;
   isSelected?: boolean;
   onToggleSelection?: () => void;
+  renaming?: boolean;
+  renameValue?: string;
+  onRenameValueChange?: (value: string) => void;
+  onRenameCommit?: () => void;
+  onRenameCancel?: () => void;
+  renameInputRef?: React.RefObject<HTMLInputElement | null>;
 }) {
   return (
-    <div className="relative group px-1 my-0.5">
+    <div className="relative group px-1 my-0.5 flex items-stretch">
+      {/*
+        The row used to be a single <button> with a role="button" <span>
+        nested inside it for the overflow menu. Nested interactive content is
+        invalid HTML and screen readers announce it as one control, so the
+        menu is now a sibling <button> inside a flex row that renders
+        identically.
+      */}
+      {renaming ? (
+        <input
+          ref={renameInputRef}
+          value={renameValue}
+          onChange={(e) => onRenameValueChange?.(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              onRenameCommit?.();
+            } else if (e.key === "Escape") {
+              e.preventDefault();
+              onRenameCancel?.();
+            }
+          }}
+          onBlur={onRenameCommit}
+          aria-label="Chat title"
+          maxLength={200}
+          className="min-w-0 flex-1 bg-[#1e1e1e] border border-white/25 rounded-2xl px-3.5 py-2.5 text-xs font-medium text-white outline-none"
+        />
+      ) : (
       <button
+        type="button"
         onClick={() => {
           if (selectionMode && onToggleSelection) {
             onToggleSelection();
@@ -114,7 +232,7 @@ function ChatItem({
           onClick();
         }}
         className={cn(
-          "relative w-full text-left px-3.5 py-2.5 rounded-2xl text-xs font-medium transition-all duration-200 flex items-center gap-2.5 select-none",
+          "relative min-w-0 flex-1 text-left px-3.5 py-2.5 rounded-2xl text-xs font-medium transition-all duration-200 flex items-center gap-2.5 select-none",
           selectionMode
             ? isSelected
               ? "bg-white/10 text-white font-semibold"
@@ -138,38 +256,33 @@ function ChatItem({
             </span>
           </span>
         )}
-        {}
 
         <span className="min-w-0 flex-1 truncate leading-snug">{chat.title}</span>
+      </button>
+      )}
 
-        <span
-          role="button"
-          tabIndex={0}
+      {!selectionMode && !renaming && (
+        <button
+          type="button"
           onClick={(e) => {
             e.stopPropagation();
-            if (!selectionMode) onToggleMenu();
+            onToggleMenu();
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" || e.key === " ") {
-              e.stopPropagation();
-              if (!selectionMode) onToggleMenu();
-            }
-          }}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
+          aria-label={`Options for ${chat.title}`}
           className={cn(
-            "p-1 rounded-lg flex-shrink-0 transition-all duration-200 hover:bg-white/10 hover:text-white",
-            selectionMode
-              ? "opacity-0 pointer-events-none"
-              : isMobile
-                ? "opacity-100"
-                : menuOpen
-                  ? "opacity-100 bg-white/10 text-white"
-                  : "opacity-0 group-hover:opacity-70"
+            "absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg flex-shrink-0 transition-all duration-200 hover:bg-white/10 hover:text-white",
+            isMobile
+              ? "opacity-100"
+              : menuOpen
+                ? "opacity-100 bg-white/10 text-white"
+                : "opacity-0 group-hover:opacity-70 focus-visible:opacity-100"
           )}
-          aria-label="Chat options"
         >
           <MoreHorizontal className="w-3.5 h-3.5" />
-        </span>
-      </button>
+        </button>
+      )}
 
       {menuOpen && (
         <div className="absolute right-2 top-9 z-30 w-44 rounded-2xl bg-[#121216]/95 backdrop-blur-2xl border border-white/10 shadow-[0_12px_40px_rgba(0,0,0,0.8)] p-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
@@ -256,6 +369,14 @@ export function NovaSidebar({
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  /*
+   * Renaming used to shell out to window.prompt(), which is blocked in most
+   * in-app browsers, cannot be styled, and drops the user into a separate
+   * native dialog. Renaming is now an inline input on the row itself.
+   */
+  const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
+  const [renameValue, setRenameValue] = useState("");
+  const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
   const [bulkDeletePending, setBulkDeletePending] = useState(false);
@@ -360,6 +481,29 @@ export function NovaSidebar({
     setMenuOpenId(null);
   };
 
+  const commitRename = () => {
+    const chatId = renamingChatId;
+    if (!chatId) return;
+    const title = renameValue.trim();
+    // Treat an empty or unchanged title as a cancel rather than letting the
+    // chat end up nameless.
+    if (title) onRenameChat(chatId, title);
+    setRenamingChatId(null);
+  };
+
+  const cancelRename = () => {
+    setRenamingChatId(null);
+  };
+
+  // Focus and select the whole title so typing replaces it.
+  useEffect(() => {
+    if (!renamingChatId) return;
+    const input = renameInputRef.current;
+    if (!input) return;
+    input.focus();
+    input.select();
+  }, [renamingChatId]);
+
   const cancelDelete = () => {
     setDeletePendingChatId(null);
   };
@@ -447,14 +591,14 @@ export function NovaSidebar({
   
   useEffect(() => {
     if (!historyOpen) return;
-    const mq = window.matchMedia("(max-width: 767px)");
-    if (!mq.matches) return;
+    if (!isMobile) return;
+    // Lock background scroll while the history drawer covers the viewport.
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => {
       document.body.style.overflow = prev;
     };
-  }, [historyOpen]);
+  }, [historyOpen, isMobile]);
 
   const filtered = searchQuery.trim()
     ? chats.filter((c) => c.title.toLowerCase().includes(searchQuery.toLowerCase()))
@@ -473,7 +617,9 @@ export function NovaSidebar({
         onClick={() => {
           if (selectionMode) return;
           onSelectChat(chat.id);
-          if (window.innerWidth < 768) {
+          // Selecting a chat on mobile should dismiss the drawer, since it
+          // covers the conversation the user just picked.
+          if (isMobile) {
             onHistoryOpenChange(false);
           }
         }}
@@ -487,13 +633,20 @@ export function NovaSidebar({
           setMenuOpenId(null);
         }}
         onRename={() => {
-          const title = window.prompt("Rename chat", chat.title)?.trim();
-          if (title) onRenameChat(chat.id, title);
+          const current = chats.find((c) => c.id === chat.id);
+          setRenameValue(current?.title ?? "");
+          setRenamingChatId(chat.id);
           setMenuOpenId(null);
         }}
         onDelete={() => {
           confirmDeleteChat(chat.id);
         }}
+        renaming={renamingChatId === chat.id}
+        renameValue={renameValue}
+        onRenameValueChange={setRenameValue}
+        onRenameCommit={commitRename}
+        onRenameCancel={cancelRename}
+        renameInputRef={renameInputRef}
       />
     ));
 
@@ -510,8 +663,8 @@ export function NovaSidebar({
                 setMenuOpenId(null);
               }}
               className="flex h-8 w-8 items-center justify-center rounded-full text-[#8c8f9c] transition-colors hover:bg-white/10 hover:text-white"
-              aria-label="Open chat history"
-              data-tooltip="Open chat history"
+              aria-label="Open sidebar"
+              data-tooltip="Open sidebar"
               data-tooltip-placement="bottom"
               data-tooltip-align="start"
             >
@@ -579,7 +732,7 @@ export function NovaSidebar({
             <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 flex-shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="relative group/logo">
-                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
+                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} loading="eager" className="relative rounded-lg" />
                 </div>
                 <span className="text-white font-semibold text-sm tracking-wide">
                   Selected {selectedChatIds.size}
@@ -608,7 +761,7 @@ export function NovaSidebar({
             <div className="flex items-center justify-between gap-2 px-4 pt-4 pb-3 flex-shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="relative group/logo">
-                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} className="relative rounded-lg" />
+                  <Image src="/nova-logo.png" alt="NOVA" width={28} height={28} loading="eager" className="relative rounded-lg" />
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span className="whitespace-nowrap text-white font-semibold text-sm tracking-wide">NOVA</span>
@@ -799,7 +952,46 @@ export function NovaSidebar({
 
           {}
           <div className="p-3 flex-shrink-0">
-            {selectionMode ? (
+            {/*
+              Both footers stay mounted and cross-fade in the same grid cell.
+              A ternary swap remounted the buttons, which replayed their
+              inherited `transition-colors` from the initial color — a visible
+              flash when exiting selection mode.
+            */}
+            <div className="grid">
+            <div
+              className={cn(
+                "col-start-1 row-start-1 transition-opacity duration-150",
+                selectionMode ? "pointer-events-none opacity-0" : "opacity-100"
+              )}
+              aria-hidden={selectionMode}
+            >
+              <div className="space-y-0.5">
+                <button
+                  onClick={openPaidTierDialog}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
+                  aria-label="Paid Tier"
+                >
+                  <Crown className="w-4 h-4" />
+                  <span>Paid Tier</span>
+                </button>
+                <button
+                  onClick={() => setSettingsOpen(true)}
+                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors text-xs font-medium"
+                  aria-label="Settings"
+                >
+                  <Settings className="w-4 h-4" />
+                  <span>Settings</span>
+                </button>
+              </div>
+            </div>
+            <div
+              className={cn(
+                "col-start-1 row-start-1 transition-opacity duration-150",
+                selectionMode ? "opacity-100" : "pointer-events-none opacity-0"
+              )}
+              aria-hidden={!selectionMode}
+            >
               <div className="flex items-center justify-center gap-0 rounded-xl bg-white/[0.04] border border-white/5 px-1 py-1">
                 <button
                   onClick={bulkTogglePinSelected}
@@ -819,26 +1011,8 @@ export function NovaSidebar({
                   <span>Delete</span>
                 </button>
               </div>
-            ) : (
-              <div className="space-y-0.5">
-                <button
-                  onClick={openPaidTierDialog}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-amber-400 hover:bg-amber-500/10 transition-colors text-xs font-medium"
-                  aria-label="Paid Tier"
-                >
-                  <Crown className="w-4 h-4" />
-                  <span>Paid Tier</span>
-                </button>
-                <button
-                  onClick={() => setSettingsOpen(true)}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-[#8c8f9c] hover:text-white hover:bg-white/10 transition-colors text-xs font-medium"
-                  aria-label="Settings"
-                >
-                  <Settings className="w-4 h-4" />
-                  <span>Settings</span>
-                </button>
-              </div>
-            )}
+            </div>
+            </div>
           </div>
         </div>
 
@@ -874,80 +1048,26 @@ export function NovaSidebar({
       />
 
       {}
-      {bulkDeletePending && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-in fade-in duration-200"
-          role="dialog"
-          aria-modal="true"
-          onClick={cancelBulkDelete}
-        >
-          <div
-            className="relative w-full max-w-sm overflow-hidden rounded-2xl bg-[#1e1e22]/95 border border-white/10 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-1 text-base font-semibold text-white">
-              Delete the selected {selectedChatIds.size} chats?
-            </div>
-            <p className="mb-6 text-sm leading-relaxed text-[#8c8f9c]">
-              Deleted chats can't be recovered.
-            </p>
-            <div className="flex items-center justify-end gap-2">
-              <button
-                type="button"
-                onClick={cancelBulkDelete}
-                className="rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-[#ccc] hover:bg-white/10 hover:text-white transition-all active:scale-95"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={submitBulkDelete}
-                className="rounded-full bg-[#ff5c5c] hover:bg-[#ff4a4a] px-4 py-2 text-sm font-semibold text-white transition-all active:scale-95 shadow-lg shadow-rose-950/50"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={bulkDeletePending}
+        onClose={cancelBulkDelete}
+        title={`Delete the selected ${selectedChatIds.size} chats?`}
+        body="Deleted chats can't be recovered."
+        confirmLabel="Delete"
+        onConfirm={submitBulkDelete}
+        confirmClassName="rounded-full bg-[#ff5c5c] hover:bg-[#ff4a4a] px-4 py-2 text-sm font-semibold text-white transition-all active:scale-95 shadow-lg shadow-rose-950/50"
+      />
 
       {}
-      {deletePendingChatId && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-md px-4 animate-in fade-in duration-200"
-          role="dialog"
-          aria-modal="true"
-          onClick={cancelDelete}
-        >
-          <div
-            className="relative w-full max-w-sm overflow-hidden rounded-2xl bg-[#1e1e22]/95 border border-white/10 p-6 shadow-[0_20px_60px_rgba(0,0,0,0.9)] backdrop-blur-2xl animate-in zoom-in-95 duration-200"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-1 text-base font-semibold text-white">
-              Delete this chat?
-            </div>
-            <p className="mb-6 text-sm leading-relaxed text-[#8c8f9c]">
-              Deleted chats can't be recovered.
-            </p>
-            <div className="flex items-center justify-end gap-2.5">
-              <button
-                type="button"
-                onClick={cancelDelete}
-                className="rounded-full bg-white/5 px-4 py-2 text-sm font-medium text-[#ccc] hover:bg-white/10 hover:text-white transition-all active:scale-95"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={submitDeleteChat}
-                className="rounded-full bg-[#ff5c5c] hover:bg-[#ff4a4a] px-4 py-2 text-sm font-semibold text-white transition-all active:scale-95 shadow-lg shadow-rose-950/50"
-              >
-                Delete
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ConfirmModal
+        open={Boolean(deletePendingChatId)}
+        onClose={cancelDelete}
+        title="Delete this chat?"
+        body="Deleted chats can't be recovered."
+        confirmLabel="Delete"
+        onConfirm={submitDeleteChat}
+        confirmClassName="rounded-full bg-[#ff5c5c] hover:bg-[#ff4a4a] px-4 py-2 text-sm font-semibold text-white transition-all active:scale-95 shadow-lg shadow-rose-950/50"
+      />
     </>
   );
 }

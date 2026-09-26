@@ -29,7 +29,7 @@ type FreeTierStatus = {
 };
 
 
-import { type ThinkingEffort } from "@/lib/llm-providers";
+import { useCoarsePointer } from "@/lib/use-coarse-pointer";
 
 type ChatInputProps = {
   input: string;
@@ -40,9 +40,6 @@ type ChatInputProps = {
   model: "instant" | "expert" | "coding";
   deepThink: boolean;
   onToggleDeepThink: () => void;
-  
-  thinkEffort: ThinkingEffort;
-  
   webSearch: boolean;
   onToggleWebSearch: () => void;
   
@@ -71,7 +68,6 @@ export function ChatInput({
   model,
   deepThink,
   onToggleDeepThink,
-  thinkEffort,
   webSearch,
   onToggleWebSearch,
   webSearchDisabled = false,
@@ -90,6 +86,7 @@ export function ChatInput({
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isExistingFilesOpen, setIsExistingFilesOpen] = useState(false);
+  const hasCoarsePointer = useCoarsePointer();
   
 
   
@@ -101,8 +98,9 @@ export function ChatInput({
   }, [input]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    const isMobile = window.matchMedia("(pointer: coarse) and (max-width: 768px)").matches;
-    if (isMobile) return;
+    // On touch devices Enter inserts a newline and the user taps send;
+    // otherwise Enter submits. Keyed on the input method, not the viewport.
+    if (hasCoarsePointer) return;
 
     if (e.key === "Enter" && !e.shiftKey) {
       e.preventDefault();
@@ -163,9 +161,13 @@ export function ChatInput({
           
           <textarea
             ref={textareaRef}
+            id="nova-composer"
             value={input}
             onChange={(e) => onInputChange(e.target.value)}
             onKeyDown={handleKeyDown}
+            // The placeholder names the active model, but a placeholder is not
+            // an accessible name and disappears on first keystroke.
+            aria-label="Message NOVA"
             placeholder={`Message NOVA ${model === "instant" ? "Instant" : model === "coding" ? "Coding" : "Expert"}...`}
             rows={1}
             className="w-full min-h-[40px] bg-transparent text-white placeholder-[#787a85] text-sm px-2 sm:px-3 py-2 sm:py-2.5 focus:outline-none resize-none max-h-[150px] sm:max-h-[180px] leading-relaxed"
