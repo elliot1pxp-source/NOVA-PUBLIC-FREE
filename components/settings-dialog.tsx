@@ -17,6 +17,7 @@ import {
   Terminal,
   FolderOpen,
   Link2,
+  Download,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, MODEL_KEYS, type ClientCacheClearResult } from "@/lib/storage";
@@ -458,8 +459,19 @@ export function SettingsDialog({
                 <h3 className="text-sm font-semibold">Pair local companion</h3>
               </div>
               <p className="text-xs leading-relaxed t-ink-muted">
-                Run <code>npm run agent:companion</code> on this computer, then paste its pairing token. Install and start Docker to enable command execution.
+                Download the companion, then run <code>node nova-agent-companion.mjs</code> in any folder on this computer. It needs Node.js 22+ and Docker, and does not require the NOVA source code. Keep that terminal open and paste the pairing token it prints below.
               </p>
+              <div className="flex flex-wrap items-center gap-2">
+                <a
+                  href="/nova-agent-companion.mjs"
+                  download="nova-agent-companion.mjs"
+                  className="inline-flex items-center gap-2 rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong transition-colors hover:bg-[color-mix(in_srgb,var(--theme-ink)_6%,transparent)]"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download companion
+                </a>
+                <span className="text-[11px] t-ink-faint">Then: node nova-agent-companion.mjs</span>
+              </div>
               <label className="block space-y-1.5 text-xs t-ink-muted">
                 <span>Pairing token</span>
                 <input

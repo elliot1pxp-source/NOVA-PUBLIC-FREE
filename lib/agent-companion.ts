@@ -134,7 +134,10 @@ export async function getAgentCompanionStatus(
 export async function probeAgentCompanion(): Promise<{ ready: boolean; reason: string }> {
   const connection = loadAgentCompanionConnection();
   if (!connection.token) {
-    return { ready: false, reason: "Pair the NOVA Local Companion in Settings to use Agent mode." };
+    return {
+      ready: false,
+      reason: "Download the NOVA Local Companion and run it with Node, then pair it here.",
+    };
   }
   try {
     const status = await agentCompanionRequest<AgentCompanionStatus>("/status", connection);
@@ -151,7 +154,7 @@ export async function probeAgentCompanion(): Promise<{ ready: boolean; reason: s
   } catch {
     return {
       ready: false,
-      reason: "NOVA Local Companion is not running. Start it on this computer, then pair it in Settings.",
+      reason: "The NOVA Local Companion is not running. Start it with node nova-agent-companion.mjs, then pair it here.",
     };
   }
 }

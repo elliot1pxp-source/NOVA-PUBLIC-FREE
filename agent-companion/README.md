@@ -6,33 +6,30 @@ The companion lets NOVA in the browser edit files and run shell commands in a fo
 
 - Node.js 22 or later
 - Docker Desktop or Docker Engine, running
-- The NOVA source checkout (until the companion is published as an installable package)
+
+The companion is a single self-contained file that uses only Node's built-in modules. It has no dependencies and does **not** require the NOVA source code.
 
 ## Install and start
 
-From a NOVA source checkout, install the companion command:
+Download `nova-agent-companion.mjs` from the NOVA site (Settings -> Local Agent Workspace -> Download companion), then run it from any folder:
 
 ```sh
-npm install --global ./agent-companion
+node nova-agent-companion.mjs
 ```
 
-Then start it:
-
-```sh
-nova-agent-companion
-```
-
-The first run creates `~/NOVA-Workspace` and prints a pairing token. Keep that terminal running. Open NOVA Settings, paste the token, test the connection, and choose the absolute folder path to share. The first command may download the configured Docker image.
-
-For development from the NOVA checkout, `npm run agent:companion` starts the same companion without a global install.
+There is nothing to build and no repository to clone. The first run creates `~/NOVA-Workspace` and prints a pairing token. Keep that terminal open, then paste the token into NOVA Settings.
 
 Set another initial folder with:
 
 ```sh
-npm run agent:companion -- --folder /absolute/path/to/project
+node nova-agent-companion.mjs --folder /absolute/path/to/project
 ```
 
 The chosen folder persists in `~/.nova-agent/config.json`. NOVA Settings can change it while the companion is running. The pairing token is also stored there; protect this file and do not share the token.
+
+## Development from the NOVA checkout
+
+When working on NOVA itself, `npm run agent:companion` starts the same code from the repository. That is for development only - users never need the repository. `public/nova-agent-companion.mjs` is the standalone copy served to users.
 
 ## Isolation
 
