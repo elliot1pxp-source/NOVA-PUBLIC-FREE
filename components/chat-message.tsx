@@ -1340,14 +1340,45 @@ function ChatMessageInner({
       if (toolName !== "readFile" && toolName !== "writeFile") return;
       settledKeys.set(`${toolName}:${part.output?.path ?? part.input?.path ?? ""}`, index);
     });
+    /*
+     * Collapse repeated identical COMMANDS too. These are genuinely separate
+     * tool calls (distinct toolCallIds, each with its own step), so the earlier
+     * per-call dedupe could not merge them - a model that re-ran `pwd` four
+     * times produced four identical cards. Only finished calls are collapsed
+     * and only when the command text and exit result match, so a command that
+     * was re-run after an edit still shows both.
+     */
+    const commandKeys = new Map<string, number>();
+    filtered.forEach((part: any, index: number) => {
+      if (part?.type === "data-agent") return;
+      const state = part.state;
+      if (state !== "output-available" && state !== "output-error") return;
+      if (agentToolNameOf(part, part.output ?? part.input ?? {}) !== "runCommand") return;
+      const command = typeof part.input?.command === "string"
+        ? part.input.command
+        : typeof part.output?.command === "string" ? part.output.command : "";
+      if (!command.trim()) return;
+      const result = part.output?.ok === false ? `err:${part.output?.error ?? ""}` : `ok:${part.output?.stdout ?? ""}`;
+      commandKeys.set(`${command}\u0000${result}`, index);
+    });
     return filtered.filter((part: any, index: number) => {
       if (part?.type === "data-agent") return true;
       const state = part.state;
       if (state !== "output-available" && state !== "output-error") return true;
       const toolName = agentToolNameOf(part, part.output ?? part.input ?? {});
-      if (toolName !== "readFile" && toolName !== "writeFile") return true;
-      const key = `${toolName}:${part.output?.path ?? part.input?.path ?? ""}`;
-      return settledKeys.get(key) === index;
+      if (toolName === "readFile" || toolName === "writeFile") {
+        const key = `${toolName}:${part.output?.path ?? part.input?.path ?? ""}`;
+        return settledKeys.get(key) === index;
+      }
+      if (toolName === "runCommand") {
+        const command = typeof part.input?.command === "string"
+          ? part.input.command
+          : typeof part.output?.command === "string" ? part.output.command : "";
+        if (!command.trim()) return true;
+        const result = part.output?.ok === false ? `err:${part.output?.error ?? ""}` : `ok:${part.output?.stdout ?? ""}`;
+        return commandKeys.get(`${command}\u0000${result}`) === index;
+      }
+      return true;
     });
   }, [renderedMessage.parts]);
 
