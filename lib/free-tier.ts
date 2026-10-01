@@ -209,13 +209,81 @@ async function consumeSubject(subject: string, limit: number): Promise<{ allowed
   }
 }
 
-function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[] {
+function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects, chatId?: string): string[] {
+  const baseSubjects = [subject, networkSubject].filter((value): value is string => Boolean(value));
+  if (!chatId || !chatId.trim()) {
+    return Array.from(new Set(baseSubjects));
+  }
+
+  const suffix = createHash("sha256").update(chatId.trim()).digest("base64url");
+  return Array.from(
+    new Set(
+      baseSubjects.map((value) =>
+        value.includes(":")
+          ? `${value.split(":", 1)[0]}:${suffix}`
+          : `${value}:${suffix}`
+      )
+    )
+  );
+}
+
+/**
+ * Identity-wide subjects, with no chat scoping.
+ *
+ * These are charged IN ADDITION to the per-chat subjects. Scoping the counter
+ * to a hash of `chatId` alone meant every new chat started a fresh allowance,
+ * so a single browser could send unlimited messages simply by starting a new
+ * chat - which is exactly what the per-chat key was meant to avoid.
+ */
+function deviceWideSubjects({ subject, networkSubject }: FreeTierSubjects): string[] {
   return Array.from(new Set([subject, networkSubject].filter((value): value is string => Boolean(value))));
+}
+
+/**
+ * Raises the stored count to at least `minimum` for every subject in scope.
+ *
+ * The authoritative count is still incremented once per accepted request by
+ * `enforceFreeTierLimit`. This only ever moves it UPWARD, so it cannot be used
+ * to buy extra messages - the purpose is the opposite: a client that resets its
+ * own local counter (or loses it) must not end up displaying a lower number
+ * than the messages it has already sent. Reconciliation is one-way by design.
+ */
+export async function reconcileFreeTierUsage(
+  subjects: FreeTierSubjects,
+  chatId: string | undefined,
+  minimum: number
+): Promise<void> {
+  if (!Number.isFinite(minimum) || minimum <= 0) return;
+  const target = Math.floor(minimum);
+  const limit = await getFreeTierMessageLimit();
+  if (limit === 0) return;
+
+  for (const subject of Array.from(new Set([...deviceWideSubjects(subjects), ...uniqueSubjects(subjects, chatId)]))) {
+    const key = usageKey(subject);
+    await withLock(`free-tier:${subject}`, async () => {
+      const now = Date.now();
+      const current = resetUsageIfNeeded(
+        fromStoredUsage(await readData<Partial<FreeTierUsage> | null>(key, null, { bypassCache: true }), now),
+        now
+      );
+      if (current.count >= target) return;
+      const usage: FreeTierUsage = { ...current, count: target };
+      // Reaching the limit this way must block, exactly as normal consumption does.
+      const effectiveLimit = await hasTelegramBonus(subjects.subject)
+        ? limit + TELEGRAM_BONUS_MESSAGES
+        : limit;
+      if (usage.count >= effectiveLimit) {
+        usage.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
+      }
+      await writeData(key, usage);
+    });
+  }
 }
 
 export async function enforceFreeTierLimit(
   subjects: FreeTierSubjects,
-  bonusSubject?: string
+  bonusSubject?: string,
+  chatId?: string
 ): Promise<void> {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
@@ -223,7 +291,19 @@ export async function enforceFreeTierLimit(
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;
 
-  for (const subject of uniqueSubjects(subjects)) {
+  /*
+   * Charge the identity-wide counter and the per-chat counter together. The
+   * per-chat key alone let a new chat reset the allowance, so the device-wide
+   * subject is what actually caps a single visitor.
+   */
+  for (const subject of deviceWideSubjects(subjects)) {
+    const result = await consumeSubject(subject, effectiveLimit);
+    if (!result.allowed) {
+      throw new FreeTierLimitError(`Free tier message limit reached: ${effectiveLimit} messages. Please wait 3 hours for the reset.`);
+    }
+  }
+
+  for (const subject of uniqueSubjects(subjects, chatId)) {
     const result = await consumeSubject(subject, effectiveLimit);
     if (!result.allowed) {
       throw new FreeTierLimitError(`Free tier message limit reached: ${effectiveLimit} messages. Please wait 3 hours for the reset.`);
@@ -241,7 +321,7 @@ async function readSubjectUsage(subject: string): Promise<FreeTierUsage> {
   );
 }
 
-export async function getFreeTierStatus(subjects: FreeTierSubjects) {
+export async function getFreeTierStatus(subjects: FreeTierSubjects, chatId?: string) {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) {
     return { count: 0, limit: 0, remaining: -1, unlimited: true, blocked: false, blockedUntil: undefined };
@@ -251,7 +331,15 @@ export async function getFreeTierStatus(subjects: FreeTierSubjects) {
     throw new FreeTierStorageError("Free-tier protection requires Redis or Vercel KV in production.");
   }
 
-  const usages = await Promise.all(uniqueSubjects(subjects).map(readSubjectUsage));
+  /*
+   * Report the identity-wide count as well as the per-chat one, so the number
+   * the UI shows matches what actually gates the next request. Reading only the
+   * per-chat key made a brand-new chat display a fresh 0/20.
+   */
+  const scopedSubjects = Array.from(
+    new Set([...deviceWideSubjects(subjects), ...uniqueSubjects(subjects, chatId)])
+  );
+  const usages = await Promise.all(scopedSubjects.map(readSubjectUsage));
   const effectiveLimit = await hasTelegramBonus(subjects.subject)
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;

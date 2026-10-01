@@ -435,6 +435,7 @@ export function createProviderClients(
 
 export type StreamingModelOptions = {
   temperature?: number;
+  topK?: number;
   maxOutputTokens?: number;
 };
 
@@ -475,6 +476,20 @@ function clampMaxOutputTokens(
   return requested;
 }
 
+/*
+ * topK was previously accepted in the settings type and then silently dropped,
+ * so the settings-dialog slider did nothing at all. It now reaches the provider.
+ * Clamped to the same 1–100 window the slider exposes, because a restored or
+ * hand-edited localStorage value can be negative, fractional, or far too large.
+ */
+const MIN_TOP_K = 1;
+const MAX_TOP_K = 100;
+
+function clampTopK(requested: number | undefined): number | undefined {
+  if (requested === undefined || !Number.isFinite(requested)) return undefined;
+  return Math.min(Math.max(Math.round(requested), MIN_TOP_K), MAX_TOP_K);
+}
+
 export function getStreamingModelOptions(
   modelSettings?: { temperature?: number; topK?: number; maxTokens?: number },
   resolvedModelId?: string
@@ -483,6 +498,11 @@ export function getStreamingModelOptions(
 
   if (modelSettings?.temperature !== undefined) {
     options.temperature = modelSettings.temperature;
+  }
+
+  const clampedTopK = clampTopK(modelSettings?.topK);
+  if (clampedTopK !== undefined) {
+    options.topK = clampedTopK;
   }
 
   const clampedMaxTokens = clampMaxOutputTokens(resolvedModelId, modelSettings?.maxTokens);

@@ -6,6 +6,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
+    "agent:companion": "node agent-companion/index.mjs",
     "lint": "eslint ."
   },
   "dependencies": {

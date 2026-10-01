@@ -16,6 +16,7 @@ import {
   ModelSettings,
   ModelParams,
   DEFAULT_MODEL_SETTINGS,
+  MODEL_KEYS,
   loadModelSettings,
   saveModelSettings,
   reclaimOrphanedBranchSnapshots,
@@ -181,7 +182,7 @@ export default function Home() {
       const current = loadModelSettings();
       const next = { ...current };
       let changed = false;
-      (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
+      MODEL_KEYS.forEach((key) => {
         const adminDefault = defaults[key];
         if (!adminDefault || next[key].thinkEffort === adminDefault) return;
         if (next[key].thinkEffort === DEFAULT_MODEL_SETTINGS[key].thinkEffort) {

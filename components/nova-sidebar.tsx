@@ -379,6 +379,21 @@ export function NovaSidebar({
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  /*
+   * Agent mode cannot be enabled without a working local companion. The
+   * composer dispatches `nova:agent-blocked` with the reason; it is surfaced
+   * here as a dialog (owned by the sidebar, which renders the modals) instead of
+   * inline text under the toggle.
+   */
+  const [agentSetupNotice, setAgentSetupNotice] = useState("");
+  useEffect(() => {
+    const showAgentNotice = (event: Event) => {
+      const detail = (event as CustomEvent<string>).detail;
+      if (typeof detail === "string" && detail.trim()) setAgentSetupNotice(detail);
+    };
+    window.addEventListener("nova:agent-blocked", showAgentNotice);
+    return () => window.removeEventListener("nova:agent-blocked", showAgentNotice);
+  }, []);
   const [themeOpen, setThemeOpen] = useState(false);
   const themeButtonRef = useRef<HTMLButtonElement | null>(null);
   const [deletePendingChatId, setDeletePendingChatId] = useState<string | null>(null);
@@ -1093,6 +1108,24 @@ export function NovaSidebar({
         confirmLabel="Delete"
         onConfirm={submitDeleteChat}
         confirmClassName="rounded-full t-danger-fill hover:bg-[var(--theme-danger-hover)] px-4 py-2 text-sm font-semibold t-ink-on-accent transition-all active:scale-95 t-shadow-lg"
+      />
+
+      {/*
+        Agent mode is gated on a working local companion. This explains why the
+        toggle did nothing and routes the user straight to the pairing controls
+        instead of leaving them guessing.
+      */}
+      <ConfirmModal
+        open={Boolean(agentSetupNotice)}
+        onClose={() => setAgentSetupNotice("")}
+        title="Local companion required"
+        body={agentSetupNotice}
+        confirmLabel="Open Settings"
+        onConfirm={() => {
+          setAgentSetupNotice("");
+          setSettingsOpen(true);
+        }}
+        confirmClassName="rounded-full t-ink-strong-fill hover:bg-[var(--theme-ink)] px-4 py-2 text-sm font-semibold t-ink-inverse transition-all active:scale-95 t-shadow-lg"
       />
     </>
   );

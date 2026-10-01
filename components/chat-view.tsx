@@ -4,22 +4,25 @@ import { useRef, useEffect, useState, useCallback, useMemo, type CSSProperties, 
 import { useIsMobile } from "@/lib/use-is-mobile";
 import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, type UIMessage } from "ai";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
 import { Zap, Shield, Code2, AlertTriangle, Send, Ghost, Check } from "lucide-react";
 import { ChatInput, type MessageAttachmentPreview, PendingAttachment } from "./chat-input";
-import { ChatMessage, TypingIndicator } from "./chat-message";
+import { ChatMessage, TypingIndicator, type AgentActivityLog } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
 import { cn } from "@/lib/utils";
 import { loadMessages, saveMessages, ModelParams, ChatFile, loadChatFiles } from "@/lib/storage";
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
+import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
 
 import { decodeTextAttachment, getSupportedAttachmentMimeType, isImageMimeType, isNonTextMedia, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
 import { grantLocalTelegramBonus, hasLocalTelegramBonus, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
 
 type Model = "instant" | "expert" | "coding";
+
+type AgentActivity = AgentActivityLog;
 
 const MESSAGE_LIMIT = 200;
 const RECENT_MESSAGES_TO_KEEP = 180;
@@ -282,13 +285,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const summarizingHistoryRef = useRef(false);
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
   const messagesRef = useRef<UIMessage[]>([]);
+  const agentToolOutputRef = useRef<((toolName: string, toolCallId: string, output: unknown) => void) | null>(null);
+  const handledAgentToolCallsRef = useRef(new Set<string>());
   const [activeNavId, setActiveNavId] = useState<string | undefined>(undefined);
   const [input, setInput] = useState("");
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
-  const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false });
-  const [isReceivingTokens, setIsReceivingTokens] = useState(false);
-  const tokenActivityTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [agentMode, setAgentMode] = useState(false);
+  const [agentCheckPending, setAgentCheckPending] = useState(false);
+  const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false, agentMode: false });
+  const [agentActivities, setAgentActivities] = useState<AgentActivity[]>([]);
+  const [pendingAgentToolCount, setPendingAgentToolCount] = useState(0);
+  const [isAutoRetrying, setIsAutoRetrying] = useState(false);
 
   /*
    * thinkEffort is intentionally not surfaced in the UI. It still reaches the
@@ -333,7 +341,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const refreshFreeTierStatus = useCallback(async () => {
     try {
-      const response = await fetch("/api/free-tier", { credentials: "include", cache: "no-store" });
+      const query = chatId ? `?chatId=${encodeURIComponent(chatId)}` : "";
+      const response = await fetch(`/api/free-tier${query}`, { credentials: "include", cache: "no-store" });
       if (!response.ok) throw new Error("Usage status unavailable");
       const status = await response.json();
       setFreeTierStatus(status);
@@ -345,7 +354,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setFreeTierStatusError("Usage status unavailable");
       setFreeTierStatusLoaded(true);
     }
-  }, []);
+  }, [chatId]);
 
   const handleTelegramJoin = useCallback(() => {
     window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
@@ -461,19 +470,31 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const currentDate = new Date();
     const browserDate = `${String(currentDate.getMonth() + 1).padStart(2, "0")}/${String(currentDate.getDate()).padStart(2, "0")}/${currentDate.getFullYear()}`;
     const browserTime = `${String(currentDate.getHours()).padStart(2, "0")}:${String(currentDate.getMinutes()).padStart(2, "0")}`;
+    /*
+     * With custom parameters switched off for this model, the sliders are
+     * inert, so we omit them from the request rather than send values the user
+     * cannot see or change. The provider then applies its own defaults.
+     * `thinkEffort` still travels — it is governed by the DeepThink control and
+     * the admin default, not by these sliders.
+     */
+    const requestModelSettings = modelSettings?.customParamsEnabled === false
+      ? { thinkEffort: modelSettings.thinkEffort }
+      : modelSettings;
     return {
       chatId,
       model,
       deepThink,
       webSearch,
+      agentMode,
+      agentSystemInfo: agentMode ? loadAgentRuntimeProfile() : null,
       browserDate,
       browserTime,
-      modelSettings,
+      modelSettings: requestModelSettings,
       paidTierCode,
       paidTierClientId,
       clientId,
     };
-  }, [model, deepThink, webSearch, modelSettings, chatId]);
+  }, [model, deepThink, webSearch, agentMode, modelSettings, chatId]);
 
   const [chatMounted, setChatMounted] = useState(false);
   useEffect(() => setChatMounted(true), []);
@@ -499,62 +520,174 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     [fetchTransport, bodyTransport]
   );
 
-  const { messages, sendMessage, status, error, regenerate, setMessages, stop, clearError } = useChat({
+  const updateAgentActivity = (id: string, patch: Partial<AgentActivity>) => {
+    setAgentActivities((current) => {
+      const index = current.findIndex((activity) => activity.id === id);
+      if (index < 0) {
+        return [...current, {
+          id,
+          tool: patch.tool ?? "agent",
+          command: patch.command ?? "",
+          status: patch.status ?? "running",
+          stdout: patch.stdout ?? "",
+          stderr: patch.stderr ?? "",
+          logs: patch.logs ?? "",
+          ...patch,
+        }];
+      }
+      return current.map((activity, activityIndex) =>
+        activityIndex === index ? { ...activity, ...patch } : activity
+      );
+    });
+  };
+
+  /*
+   * Agent mode is only enterable when the local companion is actually usable.
+   * Enabling it without a working companion produces confusing failures deep in
+   * the tool loop (every command comes back "Pair the local companion in
+   * Settings first"), so the toggle is gated and explains what to do instead.
+   */
+  const toggleAgentMode = useCallback(async () => {
+    if (agentMode) {
+      setAgentMode(false);
+      return;
+    }
+    if (agentCheckPending) return;
+    setAgentCheckPending(true);
+    try {
+      const { ready, reason } = await probeAgentCompanion();
+      if (ready) {
+        setAgentMode(true);
+      } else {
+        setAgentMode(false);
+        /*
+         * The sidebar owns the modals, so it renders the explanation as a
+         * dialog with a button that opens Settings. Opening Settings
+         * automatically would stack two dialogs on top of each other.
+         */
+        window.dispatchEvent(new CustomEvent("nova:agent-blocked", { detail: reason }));
+      }
+    } finally {
+      setAgentCheckPending(false);
+    }
+  }, [agentMode, agentCheckPending]);
+
+  const { messages, sendMessage, status, error, regenerate, setMessages, stop, clearError, addToolOutput } = useChat({
     id: chatId,
     messages: initialMessages as never,
     transport,
     throttle: 30,
+    onToolCall: ({ toolCall }) => {
+      const toolName = toolCall.toolName;
+      const toolCallId = toolCall.toolCallId;
+      if (!( ["runCommand", "readFile", "writeFile"] as string[]).includes(toolName)) return;
+      if (handledAgentToolCallsRef.current.has(toolCallId)) return;
+      handledAgentToolCallsRef.current.add(toolCallId);
+      const input = "input" in toolCall ? toolCall.input : {};
+      const inputRecord = input && typeof input === "object" ? input as Record<string, unknown> : {};
+      const command = typeof inputRecord.command === "string"
+        ? inputRecord.command
+        : typeof inputRecord.path === "string" ? inputRecord.path : toolName;
+      setPendingAgentToolCount((count) => count + 1);
+      updateAgentActivity(toolCallId, { tool: toolName, command, status: "running" });
+      void (async () => {
+        let output: unknown;
+        try {
+          if (toolName === "runCommand") {
+            output = await streamAgentCommand(input as { command: string; cwd?: string; timeoutMs?: number }, (event: AgentCommandEvent) => {
+              if (event.type === "output") {
+                setAgentActivities((current) => current.map((activity) => activity.id === toolCallId
+                  ? {
+                      ...activity,
+                      [event.stream]: activity[event.stream] + event.text,
+                      logs: activity.logs + (event.stream === "stderr" ? "[stderr] " : "") + event.text,
+                    }
+                  : activity));
+              } else if (event.type === "exit") {
+                updateAgentActivity(toolCallId, { status: event.ok ? "done" : "error", error: event.error });
+              } else {
+                updateAgentActivity(toolCallId, { status: "error", error: event.error });
+              }
+            });
+          } else {
+            output = await agentCompanionRequest<unknown>(
+              "/execute",
+              loadAgentCompanionConnection(),
+              { method: "POST", body: JSON.stringify({ tool: toolName, input }) },
+            );
+            const result = output as Record<string, unknown>;
+            updateAgentActivity(toolCallId, {
+              status: result.ok === false ? "error" : "done",
+              stdout: typeof result.content === "string" ? result.content : "",
+              logs: typeof result.content === "string" ? result.content : "",
+              error: typeof result.error === "string" ? result.error : undefined,
+            });
+          }
+        } catch (toolError) {
+          const message = toolError instanceof Error ? toolError.message : "Local Agent tool failed.";
+          output = { ...inputRecord, ok: false, error: message };
+          updateAgentActivity(toolCallId, { status: "error", error: message });
+        }
+        agentToolOutputRef.current?.(toolName, toolCallId, output);
+        setPendingAgentToolCount((count) => Math.max(0, count - 1));
+      })();
+    },
+    sendAutomaticallyWhen: ({ messages }) =>
+      lastAssistantMessageIsCompleteWithToolCalls({ messages }),
   });
+
+  const previousChatStatusRef = useRef(status);
+  /*
+   * `agentContinuationPending` was set whenever a tool result arrived, but it
+   * was only cleared once the NEXT request entered submitted/streaming. When
+   * that follow-up never fired - the model had already finished its turn, the
+   * auto-send guard declined, or the stream was stopped - the flag stayed true
+   * and the typing indicator showed "Responding..." indefinitely.
+   *
+   * The pending state is derived from the messages instead: it is true only
+   * while the last assistant message still carries an Agent tool call with no
+   * result yet, so it falls away as soon as the turn genuinely settles.
+   */
+  const hasUnresolvedAgentToolCall = useMemo(() => {
+    if (pendingAgentToolCount > 0) return true;
+    /*
+     * Only meaningful while a request is actually in flight. If the request
+     * settled or failed before a tool call ever received an output, the part
+     * would otherwise sit at `input-available` forever and pin the indicator.
+     */
+    if (status !== "submitted" && status !== "streaming") return false;
+    const lastAssistant = [...messages].reverse().find((message) => message.role === "assistant");
+    if (!lastAssistant) return false;
+    const isAgentToolPart = (part: any) =>
+      part?.type === "tool-runCommand" ||
+      part?.type === "tool-readFile" ||
+      part?.type === "tool-writeFile" ||
+      (part?.type === "dynamic-tool" && ["runCommand", "readFile", "writeFile"].includes(part.toolName));
+    return (lastAssistant.parts as any[]).some((part: any) => {
+      if (part?.type === "data-agent") {
+        const dataStatus = part.data?.status;
+        return dataStatus === "running" || dataStatus === "reading" || dataStatus === "writing";
+      }
+      if (!isAgentToolPart(part)) return false;
+      return part.state === "input-streaming" || part.state === "input-available";
+    });
+  }, [messages, pendingAgentToolCount, status]);
+
+  useEffect(() => {
+    previousChatStatusRef.current = status;
+    if (status !== "ready") return;
+    if (pendingAgentToolCount > 0) return;
+    setIsAutoRetrying(false);
+    setAgentActivities([]);
+  }, [status, pendingAgentToolCount, messages]);
+
+  agentToolOutputRef.current = (toolName, toolCallId, output) => {
+    addToolOutput({ tool: toolName as never, toolCallId, output } as never);
+  };
 
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
-
-  useEffect(() => {
-    if (status !== "streaming") {
-      if (tokenActivityTimerRef.current) {
-        clearTimeout(tokenActivityTimerRef.current);
-        tokenActivityTimerRef.current = null;
-      }
-      setIsReceivingTokens(false);
-      return;
-    }
-
-    let lastUserIndex = -1;
-    for (let index = messages.length - 1; index >= 0; index--) {
-      if (messages[index].role === "user") {
-        lastUserIndex = index;
-        break;
-      }
-    }
-
-    const currentAssistant = messages
-      .slice(lastUserIndex + 1)
-      .reverse()
-      .find((message) => message.role === "assistant");
-    const hasResponseText = currentAssistant?.parts.some(
-      (part) => part.type === "text" && part.text.length > 0
-    );
-
-    if (!hasResponseText) {
-      setIsReceivingTokens(false);
-      return;
-    }
-
-    setIsReceivingTokens(true);
-    if (tokenActivityTimerRef.current) clearTimeout(tokenActivityTimerRef.current);
-    tokenActivityTimerRef.current = setTimeout(() => {
-      setIsReceivingTokens(false);
-      tokenActivityTimerRef.current = null;
-    }, 1200);
-
-    return () => {
-      if (tokenActivityTimerRef.current) {
-        clearTimeout(tokenActivityTimerRef.current);
-        tokenActivityTimerRef.current = null;
-      }
-    };
-  }, [messages, status]);
 
   const settledStoppedRef = useRef(false);
   useEffect(() => {
@@ -570,7 +703,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           changed = true;
           return { ...part, data: { ...part.data, status: "error" } };
         }
-        if (part.type === "data-search" && part.data?.status === "searching") {
+        if (part.type === "data-search" && (part.data?.status === "searching" || part.data?.status === "scraping")) {
           changed = true;
           return { ...part, data: { ...part.data, status: "error" } };
         }
@@ -762,6 +895,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
     stoppedMidGenerationRef.current = true;
+    setIsAutoRetrying(false);
+    setPendingAgentToolCount(0);
+    setAgentActivities([]);
     const lastAssistant = [...messagesRef.current]
       .reverse()
       .find((m) => m.role === "assistant");
@@ -822,8 +958,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => window.clearTimeout(timer);
   }, []);
 
+  const automaticRetryPending =
+    status === "error" &&
+    hasPaidAccessRef.current &&
+    isEmptyResponseError(error) &&
+    Boolean(lastOutgoingRef.current) &&
+    retryAttemptRef.current < MAX_RETRY_ATTEMPTS;
+
   const displayError = useMemo(() => {
-    if (!error) return "";
+    if (!error || automaticRetryPending) return "";
     let message = "An error occurred while processing your request.";
     if (error instanceof Error) message = error.message;
     else if (typeof error === "string") message = error;
@@ -831,7 +974,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       message = (error as { message: string }).message;
     }
     return hideModelIds(message);
-  }, [error]);
+  }, [error, automaticRetryPending]);
 
   useEffect(() => {
     if (!error || !suppressingErrorRef.current) return;
@@ -851,6 +994,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     }
 
     suppressingErrorRef.current = true;
+    setIsAutoRetrying(true);
     cleanupPartialAssistantMessages();
     const retryTimer = setTimeout(() => {
       if (lastOutgoingRef.current !== outgoing || retryAttemptRef.current >= MAX_RETRY_ATTEMPTS) {
@@ -875,7 +1019,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     regenerate,
   ]);
 
-  const isLoading = status === "submitted" || status === "streaming";
+  const isLoading =
+    status === "submitted" ||
+    status === "streaming" ||
+    pendingAgentToolCount > 0 ||
+    hasUnresolvedAgentToolCall ||
+    isAutoRetrying ||
+    automaticRetryPending;
+  const isTurnBusy = isLoading;
 
   const computeVisibleMessages = useCallback((): UIMessage[] => {
     const result: UIMessage[] = [];
@@ -910,8 +1061,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-file"));
   const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
   const showTypingIndicator =
-    status !== "ready" &&
-    status !== "error";
+    isTurnBusy;
 
   const lastAssistantStopped =
     lastVisibleMessage?.role === "assistant" &&
@@ -1040,7 +1190,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     });
 
     return () => cancelAnimationFrame(frame);
-  }, [messages, status, isLoading]);
+  }, [messages, status, isLoading, agentActivities]);
 
   const wasFollowingWhenHiddenRef = useRef(true);
   useEffect(() => {
@@ -1325,7 +1475,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
     const text = input;
     const pending = attachments;
-    setRequestFeatures({ deepThink, webSearch });
+    setRequestFeatures({ deepThink, webSearch, agentMode });
     setInput("");
     setAttachments([]);
     setAttachmentError("");
@@ -1420,7 +1570,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }));
 
       setMessages([...messages.slice(0, idx), editedMessage]);
-      setRequestFeatures({ deepThink, webSearch });
+      setRequestFeatures({ deepThink, webSearch, agentMode });
 
       startRegenerateWithRetry(undefined, { retryable: true, editedMessageId: newVersionId });
     },
@@ -1638,7 +1788,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         [groupId]: baseGroup,
       }));
 
-      setRequestFeatures({ deepThink, webSearch });
+      setRequestFeatures({ deepThink, webSearch, agentMode });
       startRegenerateWithRetry({ messageId });
     },
     [branchGroups, deepThink, isLoading, messages, startRegenerateWithRetry, webSearch]
@@ -1737,6 +1887,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               onToggleDeepThink={() => setDeepThink((v) => !v)}
               webSearch={webSearch}
               onToggleWebSearch={() => setWebSearch((v) => !v)}
+              agentMode={agentMode}
+              onToggleAgentMode={toggleAgentMode}
+              agentCheckPending={agentCheckPending}
               webSearchDisabled={attachments.length > 0}
               attachments={attachments}
               attachmentError={attachmentError}
@@ -1870,7 +2023,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             <div className="max-w-3xl mx-auto space-y-2 sm:space-y-4">
               {dedupedVisibleMessages.map((message, i) => {
                 const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
-                const isCurrentStreamingAssistant = isLastAssistant && isLoading;
+                const isCurrentStreamingAssistant = isLastAssistant && isTurnBusy;
                 return (
                   <div
                     key={message.id}
@@ -1884,6 +2037,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                   >
                     <ChatMessage
                       message={message}
+                      agentActivities={isLastAssistant && message.role === "assistant" ? agentActivities : undefined}
                       onRegenerate={
                         message.role === "assistant"
                           ? () => handleRegenerate(message.id)
@@ -1898,7 +2052,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                       }
                       isStreaming={isCurrentStreamingAssistant}
                       interrupted={isLastAssistant ? interruptedKind : undefined}
-                      disableActions={isLoading}
+                      disableActions={isTurnBusy}
                       showThinkingContext={showThinkingContext}
                       onOpenAttachment={handlePreviewMessageAttachment}
                       animateIn={!noAnimateIdsRef.has(message.id)}
@@ -1913,7 +2067,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                     isDeepThinking={deepThinkPending || deepThinkActive}
                     isAnalyzingDocuments={filesActive}
                     isSearchingWeb={searchActive}
-                    isResponding={isReceivingTokens}
+                    isResponding={isTurnBusy}
                   />
                 )}
               </div>
@@ -1954,6 +2108,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 onToggleDeepThink={() => setDeepThink((v) => !v)}
                 webSearch={webSearch}
                 onToggleWebSearch={() => setWebSearch((v) => !v)}
+                agentMode={agentMode}
+                onToggleAgentMode={toggleAgentMode}
+                agentCheckPending={agentCheckPending}
                 webSearchDisabled={attachments.length > 0}
                 attachments={attachments}
                 attachmentError={attachmentError}

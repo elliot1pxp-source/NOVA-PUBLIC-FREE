@@ -15,6 +15,22 @@ export type FreeTierIdentity = {
   setCookie?: string;
 };
 
+/**
+ * Stable, non-forgeable per-browser identifier used to bind paid-code
+ * redemptions.
+ *
+ * The signed cookie is the only identity the server can actually trust: a
+ * client-supplied `clientId` in a request body is fully attacker-controlled
+ * (it can be a fresh UUID per request), so using it for redemption let a single
+ * use-once code be redeemed unlimited times.
+ *
+ * `subject` is `device:<id>` - already unique per browser and already verified
+ * against the HMAC, so it needs no separate derivation.
+ */
+export function getDeviceScopedId(identity: FreeTierIdentity): string {
+  return identity.subject;
+}
+
 function signingSecret(): string {
   const configured =
     process.env.FREE_TIER_SIGNING_SECRET?.trim() || process.env.ADMIN_KEY?.trim();

@@ -1,0 +1,16 @@
+{
+  "name": "nova-local-agent-companion",
+  "version": "1.0.0",
+  "description": "Local, Docker-isolated workspace companion for NOVA",
+  "type": "module",
+  "bin": {
+    "nova-agent-companion": "index.mjs"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "files": [
+    "index.mjs",
+    "README.md"
+  ]
+}

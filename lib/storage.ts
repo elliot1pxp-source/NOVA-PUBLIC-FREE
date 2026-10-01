@@ -31,7 +31,17 @@ export type ModelParams = {
   maxTokens: number;
   
   thinkEffort: ThinkingEffort;
+  /*
+   * Per-mode master switch for the three sliders above. When false, NOVA stops
+   * sending temperature/topK/maxTokens for THIS model only and the provider's
+   * own defaults apply, so the UI can never disagree with what reached the
+   * model. Each of Instant / Expert / Coding carries its own flag.
+   * Defaults to true: existing users keep exactly the behaviour they had.
+   */
+  customParamsEnabled?: boolean;
 };
+
+export type ModelKey = "instant" | "expert" | "coding";
 
 export type ModelSettings = {
   instant: ModelParams;
@@ -45,20 +55,30 @@ export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.instant,
+    customParamsEnabled: true,
   },
   expert: {
     temperature: 0.5,
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.expert,
+    customParamsEnabled: true,
   },
   coding: {
     temperature: 0.5,
     topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.coding,
+    customParamsEnabled: true,
   },
 };
+
+/*
+ * Only the per-mode profiles. Anything that iterates settings must use this
+ * rather than `keyof ModelSettings` — that type also admits non-object keys,
+ * which silently break the think-effort sync loops below.
+ */
+export const MODEL_KEYS: readonly ModelKey[] = ["instant", "expert", "coding"];
 
 
 const CHATS_KEY = "nova_chats_v1";
@@ -528,10 +548,18 @@ export function loadModelSettings(): ModelSettings {
     const raw = window.localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_MODEL_SETTINGS;
     const stored = JSON.parse(raw) as Partial<ModelSettings>;
+    /*
+     * The flag used to live at the top level of this blob; it is now per mode.
+     * Carry a stored top-level value across to all three modes so a user who
+     * already turned custom parameters off does not silently get them back on
+     * after this change, then let a per-mode value win when one exists.
+     */
+    const legacyGlobalFlag = (stored as { customParamsEnabled?: boolean }).customParamsEnabled;
+    const fallbackFlag = legacyGlobalFlag ?? true;
     const merged: ModelSettings = {
-      instant: { ...DEFAULT_MODEL_SETTINGS.instant, ...stored.instant },
-      expert: { ...DEFAULT_MODEL_SETTINGS.expert, ...stored.expert },
-      coding: { ...DEFAULT_MODEL_SETTINGS.coding, ...stored.coding },
+      instant: { ...DEFAULT_MODEL_SETTINGS.instant, customParamsEnabled: fallbackFlag, ...stored.instant },
+      expert: { ...DEFAULT_MODEL_SETTINGS.expert, customParamsEnabled: fallbackFlag, ...stored.expert },
+      coding: { ...DEFAULT_MODEL_SETTINGS.coding, customParamsEnabled: fallbackFlag, ...stored.coding },
     };
     
     
@@ -571,7 +599,7 @@ export async function syncThinkEffortsWithAdminDefaults(): Promise<void> {
     const next = { ...current };
     let changed = false;
 
-    (Object.keys(next) as Array<keyof ModelSettings>).forEach((key) => {
+    MODEL_KEYS.forEach((key) => {
       const adminDefault = defaults[key];
       if (!adminDefault || next[key].thinkEffort === adminDefault) return;
       

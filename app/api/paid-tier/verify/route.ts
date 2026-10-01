@@ -16,6 +16,7 @@ import {
   PaidCodeRateLimitError,
   PaidCodeRateLimitStorageError,
 } from "@/lib/paid-code-rate-limit";
+import { hasRedeemedCodeForDevice } from "@/lib/paid-codes";
 import { isValidClientId } from "@/lib/history-utils";
 
 export const dynamic = "force-dynamic";
@@ -55,13 +56,22 @@ export async function POST(req: Request) {
 
     // Keep the failure response identical so this endpoint cannot be used to
     // enumerate valid, expired, or fully redeemed codes.
-    if (!normalizedCode || typeof clientId !== "string" || !isValidClientId(clientId)) {
+    if (!normalizedCode) {
       return respond(INVALID_CODE_RESPONSE);
     }
 
     const identity = getFreeTierIdentity(req);
     setCookie = identity.setCookie;
     await enforcePaidCodeCheckRateLimit(identity);
+
+    /*
+     * Redemption is bound to the signed, HttpOnly cookie subject - never to the
+     * `clientId` in the body, which a caller can replace with a fresh UUID on
+     * every call. The body id is only consulted as a legacy fallback so codes
+     * redeemed before this fix still resolve for the original browser.
+     */
+    const legacyClientId = typeof clientId === "string" && isValidClientId(clientId) ? clientId : undefined;
+    const deviceSubject = identity.subject;
 
     const codes = await readCodes();
     const found = codes.find((item) => normalizePaidCode(item.code) === normalizedCode);
@@ -73,7 +83,7 @@ export async function POST(req: Request) {
       if (!fresh || isCodeExpired(fresh)) return respond(INVALID_CODE_RESPONSE);
 
       const redeemedUserIds = getRedeemedUserIds(fresh);
-      if (hasRedeemedCode(fresh, clientId)) {
+      if (hasRedeemedCodeForDevice(fresh, deviceSubject, legacyClientId)) {
         return respond({
           valid: true,
           data: { code: fresh.code, expiresAt: fresh.expiresAt },
@@ -83,7 +93,7 @@ export async function POST(req: Request) {
       // Migrate the legacy single-use shape only after a valid, rate-limited
       // request. It remains bound to the caller's client ID.
       if (fresh.redeemed && redeemedUserIds.length === 0) {
-        fresh.redeemedUserIds = [clientId];
+        fresh.redeemedUserIds = [deviceSubject];
         fresh.redemptionCount = 1;
         fresh.maxRedemptions = 1;
         fresh.redeemedAt = fresh.activatedAt || new Date().toISOString();
@@ -104,7 +114,7 @@ export async function POST(req: Request) {
         fresh.expiresAt = new Date(now.getTime() + fresh.durationMinutes * 60_000).toISOString();
       }
 
-      fresh.redeemedUserIds = [...redeemedUserIds, clientId];
+      fresh.redeemedUserIds = [...redeemedUserIds, deviceSubject];
       fresh.redemptionCount = fresh.redeemedUserIds.length;
       fresh.redeemed = true;
       fresh.redeemedAt = fresh.activatedAt || now.toISOString();

@@ -330,6 +330,44 @@ export async function scrapeSearchResults(results: SearchResult[]): Promise<Sear
   return results.map((result, index) => ({ ...result, content: content[index] })).map(capContent);
 }
 
+/**
+ * Fetches one URL directly, with no search step.
+ *
+ * Exported so the chat route's `fetchUrl` tool reuses the exact same
+ * protections the search scraper relies on — every redirect hop is re-validated
+ * against `isPublicHttpUrl`, private/reserved IPs are refused, redirects are
+ * followed manually and capped, and only HTML is accepted. Duplicating that
+ * logic in a second caller is how SSRF guards get skipped.
+ *
+ * `title` is derived from the first `<title>`/`og:title` in the document so
+ * fetched pages render with a label rather than a bare URL.
+ */
+export async function fetchUrlContent(rawUrl: string): Promise<SearchResult | undefined> {
+  let normalized: string;
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return undefined;
+    normalized = parsed.href;
+  } catch {
+    return undefined;
+  }
+
+  const content = await fetchPageContent(normalized);
+  if (!content) return undefined;
+
+  return {
+    title: extractPageTitle(content) || normalized,
+    snippet: content.slice(0, 240),
+    url: normalized,
+    content: content.slice(0, MAX_RESULT_CONTENT_LENGTH),
+  };
+}
+
+/** Best-effort page title from already-extracted visible text. */
+function extractPageTitle(text: string): string {
+  return stripHtml(text).slice(0, 120).trim();
+}
+
 export async function searchWithPageContent(
   query: string,
   limit = MAX_RESULTS,

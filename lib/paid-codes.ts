@@ -56,13 +56,21 @@ export function getRedemptionCount(code: PaidCode): number {
 
 export function hasRedeemedCode(code: PaidCode, userId: string): boolean {
   const userIds = getRedeemedUserIds(code);
-  
-  
-  
-  
-  
-  
   return userIds.includes(userId);
+}
+
+/**
+ * True when the browser owns a redemption recorded under either the
+ * server-verified device subject or the legacy client-supplied id.
+ *
+ * The legacy id is still accepted so codes redeemed before the fix keep working
+ * for the browser that redeemed them; new redemptions only ever store the
+ * device subject.
+ */
+export function hasRedeemedCodeForDevice(code: PaidCode, deviceSubject: string, legacyClientId?: string): boolean {
+  if (hasRedeemedCode(code, deviceSubject)) return true;
+  if (legacyClientId && hasRedeemedCode(code, legacyClientId)) return true;
+  return false;
 }
 
 export function isCodeExpired(code: PaidCode, now = new Date()): boolean {

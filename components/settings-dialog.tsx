@@ -13,11 +13,22 @@ import {
   FolderX,
   AlertTriangle,
   Info,
-  LoaderCircle
+  LoaderCircle,
+  Terminal,
+  FolderOpen,
+  Link2,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, type ClientCacheClearResult } from "@/lib/storage";
+import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, MODEL_KEYS, type ClientCacheClearResult } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import {
+  agentCompanionRequest,
+  DEFAULT_AGENT_COMPANION_URL,
+  getAgentCompanionStatus,
+  loadAgentCompanionConnection,
+  saveAgentCompanionConnection,
+  type AgentCompanionStatus,
+} from "@/lib/agent-companion";
 
 type Props = {
   isOpen: boolean;
@@ -44,6 +55,11 @@ export function SettingsDialog({
   const [showResetNotice, setShowResetNotice] = useState(false);
   const [cacheClearState, setCacheClearState] = useState<"idle" | "clearing" | "success" | "error">("idle");
   const [cacheClearMessage, setCacheClearMessage] = useState("");
+  const [agentToken, setAgentToken] = useState("");
+  const [agentWorkspace, setAgentWorkspace] = useState("");
+  const [agentStatus, setAgentStatus] = useState<AgentCompanionStatus | null>(null);
+  const [agentBusy, setAgentBusy] = useState(false);
+  const [agentMessage, setAgentMessage] = useState("");
 
   // Hooks must run before the early return below, so this stays unconditional.
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -58,9 +74,41 @@ export function SettingsDialog({
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (!isOpen) return;
+    const connection = loadAgentCompanionConnection();
+    setAgentToken(connection.token);
+    if (!connection.token) {
+      setAgentStatus(null);
+      setAgentWorkspace("");
+      return;
+    }
+    let cancelled = false;
+    void getAgentCompanionStatus(connection).then((status) => {
+      if (cancelled) return;
+      setAgentStatus(status);
+      setAgentWorkspace(status.workspace);
+      setAgentMessage("");
+    }).catch((error) => {
+      if (!cancelled) {
+        setAgentStatus(null);
+        setAgentMessage(error instanceof Error ? error.message : "Local companion is unavailable.");
+      }
+    });
+    return () => { cancelled = true; };
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   const currentParams = settings[activeTab];
+  /*
+   * Scoped to the active profile: Instant, Expert and Coding each keep their own
+   * switch. When off, the sliders below still show the stored values but are
+   * inert, and that model's chat requests omit them so the provider's own
+   * defaults apply. Absent means on, so stored settings from before this flag
+   * existed keep their previous behaviour.
+   */
+  const customParamsEnabled = currentParams.customParamsEnabled ?? true;
 
   const handleParamChange = (key: keyof ModelParams, value: number) => {
     onUpdateSettings({
@@ -104,6 +152,54 @@ export function SettingsDialog({
       setCacheClearState("error");
       setCacheClearMessage(error instanceof Error ? error.message : "Cache clearing failed.");
     }
+  };
+
+  const handleAgentConnect = async () => {
+    const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
+    saveAgentCompanionConnection(connection);
+    setAgentBusy(true);
+    setAgentMessage("");
+    try {
+      const status = await getAgentCompanionStatus(connection);
+      setAgentStatus(status);
+      setAgentWorkspace(status.workspace);
+      setAgentMessage(status.dockerReady
+        ? "Companion connected. Docker is ready."
+        : `Companion connected, but Docker is unavailable: ${status.dockerError || "start Docker to run local tools."}`);
+    } catch (error) {
+      setAgentStatus(null);
+      setAgentMessage(error instanceof Error ? error.message : "Could not connect to the local companion.");
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
+  const handleAgentWorkspaceSave = async () => {
+    const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
+    setAgentBusy(true);
+    setAgentMessage("");
+    try {
+      const result = await agentCompanionRequest<{ workspace: string }>("/workspace", connection, {
+        method: "PUT",
+        body: JSON.stringify({ path: agentWorkspace.trim() }),
+      });
+      const status = await getAgentCompanionStatus(connection);
+      setAgentStatus(status);
+      setAgentWorkspace(result.workspace);
+      setAgentMessage("Workspace folder updated.");
+    } catch (error) {
+      setAgentMessage(error instanceof Error ? error.message : "Could not change the workspace folder.");
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
+  const handleAgentDisconnect = () => {
+    const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: "" };
+    saveAgentCompanionConnection(connection);
+    setAgentToken("");
+    setAgentStatus(null);
+    setAgentMessage("Disconnected from this browser session.");
   };
 
   return (
@@ -163,66 +259,94 @@ export function SettingsDialog({
 
           {/* Model Profile Switcher */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <button
-              type="button"
-              onClick={() => setActiveTab("instant")}
-              className={cn(
-                "p-4 rounded-xl border text-left transition-all",
-                activeTab === "instant"
-                  ? "t-panel-4 t-rule-strong t-shadow-xs"
-                  : "t-panel-4-glass-40 border t-rule hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/60"
-              )}
-            >
-              <div className="flex items-center gap-2.5 mb-1.5">
-                <Zap className="w-4 h-4 t-ink" />
-                <span className="font-semibold text-sm t-ink-strong">Instant</span>
-              </div>
-              <p className="text-xs t-ink-muted">
-                Low-latency, lightweight reasoning for rapid day-to-day conversation.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("expert")}
-              className={cn(
-                "p-4 rounded-xl border text-left transition-all",
-                activeTab === "expert"
-                  ? "t-panel-4 t-rule-strong t-shadow-xs"
-                  : "t-panel-4-glass-40 border t-rule hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/60"
-              )}
-            >
-              <div className="flex items-center gap-2.5 mb-1.5">
-                <Shield className="w-4 h-4 t-ink" />
-                <span className="font-semibold text-sm t-ink-strong">Expert</span>
-              </div>
-              <p className="text-xs t-ink-muted">
-                Deep analytical reasoning and rigorous multi-step problem solving.
-              </p>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveTab("coding")}
-              className={cn(
-                "p-4 rounded-xl border text-left transition-all",
-                activeTab === "coding"
-                  ? "t-panel-4 t-rule-strong t-shadow-xs"
-                  : "t-panel-4-glass-40 border t-rule hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/60"
-              )}
-            >
-              <div className="flex items-center gap-2.5 mb-1.5">
-                <Code2 className="w-4 h-4 t-ink" />
-                <span className="font-semibold text-sm t-ink-strong">Coding</span>
-              </div>
-              <p className="text-xs t-ink-muted">
-                Optimized for code generation, architectural analysis, and debugging.
-              </p>
-            </button>
+            {MODEL_KEYS.map((key) => {
+              const meta = {
+                instant: { Icon: Zap, title: "Instant", blurb: "Low-latency, lightweight reasoning for rapid day-to-day conversation." },
+                expert: { Icon: Shield, title: "Expert", blurb: "Deep analytical reasoning and rigorous multi-step problem solving." },
+                coding: { Icon: Code2, title: "Coding", blurb: "Optimized for code generation, architectural analysis, and debugging." },
+              }[key];
+              const Icon = meta.Icon;
+              // Surfaced on every card because the toggle below only reflects
+              // the selected profile; without this you cannot tell that Expert
+              // and Coding are configured differently from Instant.
+              const profileEnabled = settings[key].customParamsEnabled ?? true;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  onClick={() => setActiveTab(key)}
+                  aria-pressed={activeTab === key}
+                  className={cn(
+                    "p-4 rounded-xl border text-left transition-all",
+                    activeTab === key
+                      ? "t-panel-4 t-rule-strong t-shadow-xs"
+                      : "t-panel-4-glass-40 border t-rule hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/60"
+                  )}
+                >
+                  <div className="flex items-center gap-2.5 mb-1.5">
+                    <Icon className="w-4 h-4 t-ink" />
+                    <span className="font-semibold text-sm t-ink-strong">{meta.title}</span>
+                    <span
+                      className={cn(
+                        "ml-auto text-[10px] font-mono uppercase tracking-wider",
+                        profileEnabled ? "t-ink-faint" : "t-accent"
+                      )}
+                    >
+                      {profileEnabled ? "custom" : "defaults"}
+                    </span>
+                  </div>
+                  <p className="text-xs t-ink-muted">{meta.blurb}</p>
+                </button>
+              );
+            })}
           </div>
 
           {/* Parameter Sliders Panel */}
-          <div className="p-6 sm:p-8 rounded-2xl t-panel-4-glass-80 border t-rule space-y-8">
+          <div
+            className={cn(
+              "p-6 sm:p-8 rounded-2xl border space-y-8 transition-opacity duration-200",
+              customParamsEnabled ? "t-panel-4-glass-80 t-rule" : "t-panel-4-glass-30 t-rule opacity-60"
+            )}
+          >
+            {/* Master switch for the three sliders below */}
+            <div className="flex items-start justify-between gap-4 pb-6 border-b t-rule">
+              <div className="min-w-0">
+                <label className="text-sm font-semibold t-ink-strong">Custom Parameters</label>
+                <p className="text-xs t-ink-muted mt-0.5">
+                  {customParamsEnabled
+                    ? "Your temperature, top-k and token limits are sent with every request."
+                    : "NOVA sends no sampling overrides, so the model's own defaults are used."}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={customParamsEnabled}
+                aria-label={`Use custom parameters for ${activeTab}`}
+                onClick={() =>
+                  onUpdateSettings({
+                    ...settings,
+                    [activeTab]: {
+                      ...settings[activeTab],
+                      customParamsEnabled: !customParamsEnabled,
+                    },
+                  })
+                }
+                className={cn(
+                  "relative flex-none h-6 w-11 rounded-full transition-colors duration-200",
+                  customParamsEnabled ? "t-ink-strong-fill" : "bg-[var(--theme-rule)]"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute top-1 left-1 h-4 w-4 rounded-full transition-transform duration-200",
+                    customParamsEnabled ? "translate-x-5 bg-[var(--theme-canvas)]" : "translate-x-0 t-ink-60"
+                  )}
+                />
+              </button>
+            </div>
+
             {/* Temperature Slider */}
             <div className="space-y-3">
               <div className="flex items-baseline justify-between">
@@ -242,8 +366,9 @@ export function SettingsDialog({
                 max={1.54}
                 step={0.01}
                 value={currentParams.temperature}
+                disabled={!customParamsEnabled}
                 onChange={(e) => handleParamChange("temperature", parseFloat(e.target.value))}
-                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)] disabled:cursor-not-allowed"
               />
               <div className="flex justify-between text-[11px] t-ink-faint font-mono">
                 <span>0.01 (Precise)</span>
@@ -273,8 +398,9 @@ export function SettingsDialog({
                 max={100}
                 step={1}
                 value={currentParams.topK}
+                disabled={!customParamsEnabled}
                 onChange={(e) => handleParamChange("topK", parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)] disabled:cursor-not-allowed"
               />
               <div className="flex justify-between text-[11px] t-ink-faint font-mono">
                 <span>1 (Strict)</span>
@@ -304,8 +430,9 @@ export function SettingsDialog({
                 max={131072}
                 step={512}
                 value={currentParams.maxTokens}
+                disabled={!customParamsEnabled}
                 onChange={(e) => handleParamChange("maxTokens", parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)] disabled:cursor-not-allowed"
               />
               <div className="flex justify-between text-[11px] t-ink-faint font-mono">
                 <span>256</span>
@@ -314,6 +441,116 @@ export function SettingsDialog({
               </div>
             </div>
           </div>
+        </section>
+
+        <section className="space-y-6">
+          <div className="flex items-center justify-between border-b t-rule pb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Local Agent Workspace</h2>
+            <span className={cn("text-xs", agentStatus?.dockerReady ? "t-success" : "t-ink-faint")}>
+              {agentStatus?.dockerReady ? "Connected · Docker ready" : agentStatus ? "Connected · Docker offline" : "Not connected"}
+            </span>
+          </div>
+
+          <div className="grid gap-5 rounded-xl border t-rule t-panel-4-glass-50 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 t-ink-strong">
+                <Terminal className="h-4 w-4" />
+                <h3 className="text-sm font-semibold">Pair local companion</h3>
+              </div>
+              <p className="text-xs leading-relaxed t-ink-muted">
+                Run <code>npm run agent:companion</code> on this computer, then paste its pairing token. Install and start Docker to enable command execution.
+              </p>
+              <label className="block space-y-1.5 text-xs t-ink-muted">
+                <span>Pairing token</span>
+                <input
+                  type="password"
+                  autoComplete="off"
+                  value={agentToken}
+                  onChange={(event) => setAgentToken(event.target.value)}
+                  placeholder="Paste token from the companion terminal"
+                  className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono t-ink-strong outline-none focus:border-[var(--theme-ink-muted)]"
+                />
+              </label>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={handleAgentConnect}
+                  disabled={agentBusy || !agentToken.trim()}
+                  className="inline-flex items-center gap-2 rounded-lg t-ink-strong-fill px-3 py-2 text-xs font-semibold t-ink-inverse disabled:opacity-50"
+                >
+                  {agentBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+                  Test connection
+                </button>
+                {agentStatus && (
+                  <button type="button" onClick={handleAgentDisconnect} className="rounded-lg border t-rule px-3 py-2 text-xs t-ink-muted hover:t-ink-strong">
+                    Disconnect
+                  </button>
+                )}
+              </div>
+            </div>
+
+            <div className="space-y-3">
+              <div className="flex items-center gap-2 t-ink-strong">
+                <FolderOpen className="h-4 w-4" />
+                <h3 className="text-sm font-semibold">Workspace folder</h3>
+              </div>
+              <p className="text-xs leading-relaxed t-ink-muted">
+                NOVA can read, edit, and run commands in this folder. Commands run in Docker with this folder mounted; files outside it are not mounted.
+              </p>
+              <label className="block space-y-1.5 text-xs t-ink-muted">
+                <span>Absolute folder path</span>
+                <input
+                  type="text"
+                  value={agentWorkspace}
+                  onChange={(event) => setAgentWorkspace(event.target.value)}
+                  placeholder="/home/you/project"
+                  disabled={!agentStatus || agentBusy}
+                  className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono text-xs t-ink-strong outline-none focus:border-[var(--theme-ink-muted)] disabled:opacity-50"
+                />
+              </label>
+              <button
+                type="button"
+                onClick={handleAgentWorkspaceSave}
+                disabled={!agentStatus || agentBusy || !agentWorkspace.trim() || agentWorkspace === agentStatus.workspace}
+                className="rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong disabled:opacity-50"
+              >
+                Change workspace folder
+              </button>
+            </div>
+
+            {agentMessage && (
+              <p role="status" aria-live="polite" className={cn("text-xs leading-relaxed md:col-span-2", agentStatus ? "t-ink-muted" : "t-danger")}>
+                {agentMessage}
+              </p>
+            )}
+          </div>
+
+          {/*
+            Guarded on `system` itself, not just on `agentStatus`. A companion
+            started before the runtime-profile feature returns a status without
+            `system`, and reading `agentStatus.system.host` then threw
+            "Cannot read properties of undefined" and took Settings down with it.
+          */}
+          {agentStatus?.system?.host && agentStatus.system.execution && (
+            <dl className="grid gap-x-6 gap-y-2 border-b t-rule pb-5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+              <div>
+                <dt className="t-ink-faint">Host system</dt>
+                <dd className="mt-0.5 t-ink-muted">{agentStatus.system.host.os} · {agentStatus.system.host.architecture}</dd>
+              </div>
+              <div>
+                <dt className="t-ink-faint">Host default shell</dt>
+                <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.host.defaultShell}</dd>
+              </div>
+              <div>
+                <dt className="t-ink-faint">Agent shell</dt>
+                <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.execution.shell}</dd>
+              </div>
+              <div>
+                <dt className="t-ink-faint">Command environment</dt>
+                <dd className="mt-0.5 t-ink-muted">{agentStatus.system.execution.image} · {agentStatus.system.execution.architecture}</dd>
+              </div>
+            </dl>
+          )}
         </section>
 
         {/* Section 2: Storage & Workspace Management */}

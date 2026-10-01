@@ -32,10 +32,24 @@ import {
   Check,
   Brain,
   X,
+  Terminal,
+  Download,
 } from "lucide-react";
+
+export type AgentActivityLog = {
+  id: string;
+  tool: string;
+  command: string;
+  status: "running" | "done" | "error";
+  stdout: string;
+  stderr: string;
+  logs: string;
+  error?: string;
+};
 
 type Props = {
   message: UIMessage;
+  agentActivities?: AgentActivityLog[];
   onRegenerate?: () => void;
   onEdit?: (messageId: string, newText: string) => void;
   
@@ -106,6 +120,13 @@ function useThrottledValue<T>(value: T, active: boolean, intervalMs = 200): T {
 }
 
 const SCROLL_BOTTOM_THRESHOLD = 24;
+
+/**
+ * Longest file body rendered inline. The card says so explicitly when a file
+ * exceeds it, and Copy always copies the complete content - an earlier version
+ * silently sliced the preview with no indication anything was missing.
+ */
+const PREVIEW_CHAR_LIMIT = 20_000;
 
 /**
  * Drives Tailwind Typography's custom properties from the theme layer.
@@ -197,6 +218,43 @@ function linkifyCitations(text: string): string {
     .join("");
 }
 
+const CODE_FILE_EXTENSIONS: Record<string, string> = {
+  javascript: "js",
+  jsx: "jsx",
+  typescript: "ts",
+  tsx: "tsx",
+  python: "py",
+  bash: "sh",
+  shell: "sh",
+  json: "json",
+  yaml: "yml",
+  yml: "yml",
+  html: "html",
+  css: "css",
+  scss: "scss",
+  sql: "sql",
+  markdown: "md",
+  md: "md",
+  go: "go",
+  rust: "rs",
+  java: "java",
+  c: "c",
+  cpp: "cpp",
+  "c++": "cpp",
+  php: "php",
+  ruby: "rb",
+  swift: "swift",
+  kotlin: "kt",
+  text: "txt",
+};
+
+/** Falls back to a generic name so the browser never saves a file called "undefined". */
+function codeFileName(language: string): string {
+  const key = (language || "").toLowerCase();
+  const extension = CODE_FILE_EXTENSIONS[key] ?? (key ? key.replace(/[^a-z0-9]/g, "") : "txt");
+  return `nova-snippet.${extension || "txt"}`;
+}
+
 function CodeBlock({ children, className }: { children: React.ReactNode; className?: string }) {
   const isStreaming = useContext(StreamingContext);
   const [copied, setCopied] = useState(false);
@@ -260,11 +318,35 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
     }
   };
 
+  /*
+   * Downloads the snippet through a temporary object URL. The revocation is
+   * deferred: revoking in the same tick as the click cancels the download
+   * before the browser has read the blob, which silently produced no file.
+   *
+   * Deliberately silent on success - the browser's own download UI is the
+   * feedback, so the button never changes appearance.
+   */
+  const handleSaveFile = () => {
+    try {
+      const blob = new Blob([codeString], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = codeFileName(language);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+    }
+  };
+
   return (
     <div className="relative my-2 sm:my-3 rounded-lg sm:rounded-xl t-code-rule t-code overflow-hidden max-w-full shadow-md">
       {/* Top Header Bar */}
       <div className="flex items-center justify-between px-2.5 py-1 sm:px-3 sm:py-1.5 t-code-toolbar border-b t-code-rule text-[11px] sm:text-xs">
-        {/* Copy button on TOP LEFT */}
+        {/* Copy + Save buttons on TOP LEFT */}
+        <div className="flex items-center gap-1 sm:gap-1.5">
         <button
           type="button"
           onClick={handleCopy}
@@ -283,6 +365,17 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
             </>
           )}
         </button>
+
+        <button
+          type="button"
+          onClick={handleSaveFile}
+          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+          aria-label="Save code as file"
+        >
+          <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-ink-dim" />
+          <span className="text-[10px] sm:text-[11px]">Save file</span>
+        </button>
+        </div>
 
         {/* Language Badge on TOP RIGHT */}
         <span className="font-mono text-[9px] sm:text-[10px] t-code-ink-muted uppercase tracking-wider font-semibold">
@@ -803,10 +896,285 @@ function isWebSearchToolPart(part: any): boolean {
   );
 }
 
+function isAgentToolPart(part: any): boolean {
+  if (!part || typeof part.type !== "string") return false;
+  return (
+    part.type === "data-agent" ||
+    part.type === "tool-runCommand" ||
+    part.type === "tool-readFile" ||
+    part.type === "tool-writeFile" ||
+    (part.type === "dynamic-tool" &&
+      ["runCommand", "readFile", "writeFile"].includes(part.toolName))
+  );
+}
+
 function isWebScrapeToolPart(part: any): boolean {
   return (
     part?.type === "tool-scrapeWeb" ||
     (part?.type === "dynamic-tool" && part.toolName === "scrapeWeb")
+  );
+}
+
+function fileExtension(path: string): string {
+  const name = path.split("/").pop() ?? path;
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || dot === name.length - 1) return "file";
+  return name.slice(dot + 1).toLowerCase().slice(0, 8);
+}
+
+function fileNameOf(path: string): string {
+  return path.split("/").filter(Boolean).pop() ?? path;
+}
+
+function agentFileDirectory(path: string): string {
+  const segments = path.split("/").filter(Boolean);
+  segments.pop();
+  return segments.length > 0 ? `${segments.join("/")}/` : "";
+}
+
+/**
+ * File reads and writes get their own card instead of reusing the terminal
+ * row: the user cares about *which file* changed and wants the content they
+ * can copy back out, which is what a generic stdout preview is bad at.
+ */
+function AgentFilePanel({
+  path,
+  mode,
+  status,
+  content,
+  error,
+}: {
+  path: string;
+  mode: "write" | "read";
+  status: string;
+  content: string;
+  error?: string;
+}) {
+  const [showContent, setShowContent] = useState(mode === "read");
+  const [copied, setCopied] = useState(false);
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(content);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+    }
+  };
+
+  /*
+   * Same deferred-revocation download as the code card: revoking the object
+   * URL in the same tick as the click cancels the download before the browser
+   * reads the blob. The file keeps its real name and extension here, since the
+   * path is already known. Silent on success, as the browser shows its own
+   * download UI.
+   */
+  const handleSaveFile = () => {
+    try {
+      const blob = new Blob([content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = url;
+      anchor.download = fileNameOf(path);
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch {
+    }
+  };
+
+  return (
+    <div className="relative min-w-0 w-full overflow-hidden rounded-xl border t-rule t-panel-2">
+      <div className="flex items-center gap-2 border-b t-rule px-2.5 py-1.5 sm:px-3 sm:py-2">
+        <FileText className="h-3.5 w-3.5 shrink-0 t-ink-quiet" />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <span className="truncate font-mono text-[11px] sm:text-xs t-ink-strong" title={path}>
+            {fileNameOf(path)}
+          </span>
+          {agentFileDirectory(path) && (
+            <span className="truncate font-mono text-[10px] t-ink-faint">{agentFileDirectory(path)}</span>
+          )}
+        </div>
+        <span className="shrink-0 rounded-md t-fill-10 px-1.5 py-0.5 font-mono text-[10px] uppercase t-code-ink-muted">
+          {fileExtension(path)}
+        </span>
+        <span className="shrink-0 text-[10px] uppercase tracking-[0.12em] t-ink-muted">
+          {mode === "write" ? "wrote" : "read"} · {status}
+        </span>
+      </div>
+
+      {content ? (
+        <>
+          <div className="flex items-center gap-1.5 px-2.5 py-1.5 sm:px-3">
+            <button
+              type="button"
+              onClick={handleCopy}
+              className="flex items-center gap-1.5 rounded-md t-code-chip px-2 py-1 text-[11px] t-ink-dim hover:bg-[var(--theme-code-chip-hover)] hover:t-ink-strong transition-all active:scale-95"
+              aria-label="Copy file content"
+            >
+              {copied ? (
+                <>
+                  <Check className="h-3 w-3 t-success" />
+                  <span className="text-[10px] font-medium t-success">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span className="text-[10px]">Copy</span>
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveFile}
+              className="flex items-center gap-1 rounded-md t-code-chip px-2 py-1 text-[11px] t-ink-dim hover:bg-[var(--theme-code-chip-hover)] hover:t-ink-strong transition-all active:scale-95"
+              aria-label="Save file to disk"
+            >
+              <Download className="h-3 w-3 t-ink-dim" />
+              <span className="text-[10px]">Save file</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowContent((open) => !open)}
+              aria-expanded={showContent}
+              className="flex items-center gap-1 rounded-md px-2 py-1 text-[10px] t-ink-muted hover:bg-[color-mix(in_srgb,var(--theme-ink)_6%,transparent)] hover:t-ink-strong transition-colors"
+            >
+              <span>{showContent ? (mode === "read" ? "Hide content" : "Hide preview") : mode === "read" ? "Show content" : "Preview"}</span>
+              <ChevronDown className={cn("h-3 w-3 transition-transform", showContent && "rotate-180")} />
+            </button>
+          </div>
+          {showContent && (
+            <>
+              <pre className="max-h-64 overflow-auto border-t t-code-rule px-2.5 py-2 font-mono text-[10px] sm:text-[11px] leading-relaxed whitespace-pre-wrap break-words t-code-ink-muted">
+                {content.length > PREVIEW_CHAR_LIMIT
+                  ? `${content.slice(0, PREVIEW_CHAR_LIMIT)}\n\n… ${content.length - PREVIEW_CHAR_LIMIT} more characters — use Copy for the full file.`
+                  : content}
+              </pre>
+            </>
+          )}
+        </>
+      ) : (
+        <p className="px-2.5 py-1.5 text-[10px] t-ink-faint sm:px-3">
+          {status === "running" || status === "loading" ? "Working…" : "No preview available."}
+        </p>
+      )}
+
+      {error && (
+        <p className="border-t t-line-10 px-2.5 py-1.5 text-[10px] break-words t-danger sm:px-3">{error}</p>
+      )}
+    </div>
+  );
+}
+
+function agentToolNameOf(part: any, data: any): string {
+  if (typeof data?.tool === "string" && data.tool) return data.tool;
+  if (typeof part?.toolName === "string" && part.toolName) return part.toolName;
+  /*
+   * Static tool parts are typed `tool-<name>` and do NOT carry `toolName`, so
+   * without this the tool resolved to "agent" and file actions fell through to
+   * the terminal row instead of the file card.
+   */
+  const match = /^tool-(.+)$/.exec(String(part?.type ?? ""));
+  return match ? match[1] : "agent";
+}
+
+function AgentActionPanel({ part, activity }: { part: any; activity?: AgentActivityLog }) {
+  const [showLogs, setShowLogs] = useState(false);
+  const isDataPart = part?.type === "data-agent";
+  const data = isDataPart ? part.data ?? {} : part.output ?? part.input ?? {};
+  const toolName = agentToolNameOf(part, data);
+  const status = activity?.status ?? (isDataPart
+    ? data.status ?? "running"
+    : part.state === "output-error"
+      ? "error"
+      : part.state === "output-available"
+        ? part.output?.ok === false ? "error" : "done"
+        : part.state === "input-streaming"
+          ? "loading"
+          : "running");
+  const label =
+    toolName === "runCommand"
+      ? "command"
+      : toolName === "readFile"
+        ? "file read"
+        : toolName === "writeFile"
+          ? "file write"
+          : "action";
+
+  const commandText = activity?.command || (
+    typeof data.command === "string"
+      ? data.command
+      : typeof data.path === "string"
+        ? data.path
+        : typeof data.cwd === "string"
+          ? data.cwd
+          : "");
+  const stdout = typeof data.stdout === "string" ? data.stdout : "";
+  const stderr = typeof data.stderr === "string" ? data.stderr : "";
+  const outputText = activity?.logs ?? [stdout, stderr, data.content].filter((value) => typeof value === "string" && value).join("\n");
+  const errorText = activity?.error ?? (typeof data.error === "string" ? data.error : typeof part.errorText === "string" ? part.errorText : "");
+
+  /*
+   * `writeFile` results echo `{ path, ok }` and never include the content, so
+   * the card falls back to the tool input to show what was written. `readFile`
+   * results carry the file content directly.
+   */
+  const filePath = activity?.command || (typeof data.path === "string" ? data.path : "");
+  const fileMode = toolName === "writeFile" ? "write" : toolName === "readFile" ? "read" : null;
+  if (fileMode && filePath) {
+    const fileContent =
+      typeof data.content === "string" && data.content
+        ? data.content
+        : typeof part.input?.content === "string"
+          ? part.input.content
+          : typeof activity?.logs === "string" && activity.logs
+            ? activity.logs
+            : "";
+    return (
+      <AgentFilePanel
+        path={filePath}
+        mode={fileMode}
+        status={status}
+        content={fileContent}
+        error={status === "error" ? errorText : undefined}
+      />
+    );
+  }
+
+  const hasLogs = Boolean(outputText || errorText || status === "running" || status === "loading");
+
+  return (
+    <div className="relative min-w-0 w-full rounded-xl border t-line-15 t-fill-05 px-2.5 py-2 text-[11px] sm:text-xs">
+      <div className="flex min-w-0 items-center gap-1.5 font-medium t-ink-strong">
+        <Terminal className="h-3.5 w-3.5" />
+        <span className="truncate">Agent {label}</span>
+        <span className="shrink-0 text-[10px] uppercase tracking-[0.12em] t-ink-muted">{status}</span>
+        {hasLogs && (
+          <button
+            type="button"
+            onClick={() => setShowLogs((open) => !open)}
+            aria-expanded={showLogs}
+            className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-1 text-[10px] t-ink-muted hover:bg-[color-mix(in_srgb,var(--theme-ink)_6%,transparent)] hover:t-ink-strong"
+          >
+            <span>{showLogs ? "Hide logs" : "Show logs"}</span>
+            <ChevronDown className={cn("h-3 w-3 transition-transform", showLogs && "rotate-180")} />
+          </button>
+        )}
+      </div>
+      {commandText && (
+        <div className="mt-1 overflow-x-auto font-mono text-[10px] sm:text-[11px] t-code-ink-muted whitespace-pre-wrap break-words">
+          {commandText}
+        </div>
+      )}
+      {showLogs && (
+        <pre className="mt-2 max-h-56 overflow-auto border-t t-line-10 pt-2 font-mono text-[10px] sm:text-[11px] leading-relaxed whitespace-pre-wrap break-words t-code-ink-muted">
+          {outputText || errorText || "Waiting for output…"}
+        </pre>
+      )}
+      {status === "error" && errorText && !showLogs && (
+        <p className="mt-1 break-words text-[10px] t-danger">{errorText}</p>
+      )}
+    </div>
   );
 }
 
@@ -900,6 +1268,7 @@ function Attachment({
 
 function ChatMessageInner({
   message,
+  agentActivities,
   onRegenerate,
   onEdit,
   isStreaming,
@@ -937,6 +1306,50 @@ function ChatMessageInner({
   const fileParts = renderedMessage.parts.filter((p) => p.type === "file");
   const searchParts = renderedMessage.parts.filter((p) => p.type === "data-search");
   const toolParts = renderedMessage.parts.filter(isWebSearchToolPart);
+  const agentLogParts = useMemo(() => {
+    const statusParts = renderedMessage.parts.filter((part: any) => part?.type === "data-agent");
+    const dynamicToolParts = renderedMessage.parts.filter(isAgentToolPart).filter((part: any) => part?.type !== "data-agent");
+    const seen = new Set<string>();
+    const filtered = [...statusParts, ...dynamicToolParts].filter((part: any) => {
+      const key = typeof part?.toolCallId === "string" && part.toolCallId
+        ? `${part.toolCallId}:${part.type === "data-agent" ? part.data?.status ?? "status" : "result"}`
+        : part?.type === "data-agent"
+          ? `${part.type}:${part.data?.tool ?? "agent"}:${part.data?.status ?? "done"}:${part.data?.command ?? part.data?.path ?? ""}`
+          : `${part.type}:${agentToolNameOf(part, part?.output ?? part?.input ?? {})}:${part?.output?.path ?? ""}:${part?.output?.command ?? ""}`;
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    /*
+     * Collapse repeated FINISHED actions on the same file. The model often
+     * reads the same file twice in a turn (once to inspect, once to answer),
+     * and `toolCallId` differs per call so both cards survived - the duplicate
+     * `local-free-tier.ts` read seen in the UI.
+     *
+     * The LAST settled action for a file wins, not the first: if the agent
+     * wrote a file and then corrected it, the card the user sees must be the
+     * current content. In-progress cards are never collapsed, and different
+     * files always stay distinct.
+     */
+    const settledKeys = new Map<string, number>();
+    filtered.forEach((part: any, index: number) => {
+      if (part?.type === "data-agent") return;
+      const state = part.state;
+      if (state !== "output-available" && state !== "output-error") return;
+      const toolName = agentToolNameOf(part, part.output ?? part.input ?? {});
+      if (toolName !== "readFile" && toolName !== "writeFile") return;
+      settledKeys.set(`${toolName}:${part.output?.path ?? part.input?.path ?? ""}`, index);
+    });
+    return filtered.filter((part: any, index: number) => {
+      if (part?.type === "data-agent") return true;
+      const state = part.state;
+      if (state !== "output-available" && state !== "output-error") return true;
+      const toolName = agentToolNameOf(part, part.output ?? part.input ?? {});
+      if (toolName !== "readFile" && toolName !== "writeFile") return true;
+      const key = `${toolName}:${part.output?.path ?? part.input?.path ?? ""}`;
+      return settledKeys.get(key) === index;
+    });
+  }, [renderedMessage.parts]);
 
   // The server writes data-thought under a stable id, so a message carries at
   // most one; taking the first keeps this correct if that ever changes.
@@ -1029,6 +1442,25 @@ function ChatMessageInner({
           <div className={cn("flex flex-wrap gap-1.5 sm:gap-2", isUser && "justify-end")}>
             {fileParts.map((part, i) => (
               <Attachment key={i} part={part} onOpenAttachment={onOpenAttachment} />
+            ))}
+          </div>
+        )}
+
+        {!isUser && agentLogParts.length > 0 && (
+          <div className="flex w-full flex-col gap-2">
+            {agentLogParts.map((part: any, index: number) => (
+              <AgentActionPanel
+                /*
+                 * Key on the tool-call id, not `part.type + index`. An
+                 * index-based key shifts whenever parts are inserted, which
+                 * remounted the card and made it look like a second copy had
+                 * appeared (the enter animation replayed and the collapsed
+                 * state reset).
+                 */
+                key={part?.toolCallId ?? `${part.type}-${part.data?.status ?? index}`}
+                part={part}
+                activity={agentActivities?.find((activity) => activity.id === part.toolCallId)}
+              />
             ))}
           </div>
         )}
@@ -1211,6 +1643,7 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
 
   return (
     prev.message === next.message &&
+    prev.agentActivities === next.agentActivities &&
     prev.isStreaming === next.isStreaming &&
     prev.interrupted === next.interrupted &&
     prev.disableActions === next.disableActions &&
@@ -1234,15 +1667,15 @@ export function TypingIndicator({
   isSearchingWeb?: boolean;
   isDeepThinking?: boolean;
 }) {
-  const label = isSearchingWeb
-    ? "Searching web"
-    : isAnalyzingDocuments
+  const label = isResponding
+    ? "Responding..."
+    : isSearchingWeb
+      ? "Searching web"
+      : isAnalyzingDocuments
         ? "Analyzing Documents"
         : isDeepThinking
           ? "Deep Thinking"
-          : isResponding
-            ? "Responding"
-            : "Thinking";
+          : "Thinking";
 
   return (
     <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">

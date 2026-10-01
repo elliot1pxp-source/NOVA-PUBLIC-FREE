@@ -12,7 +12,8 @@ import {
   Globe, 
   FileText, 
   AlertCircle,
-  FolderOpen
+  FolderOpen,
+  Terminal
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ChatFile } from "@/lib/storage";
@@ -69,6 +70,10 @@ type ChatInputProps = {
   onToggleDeepThink: () => void;
   webSearch: boolean;
   onToggleWebSearch: () => void;
+  agentMode: boolean;
+  onToggleAgentMode: () => void;
+  /** True while the companion readiness probe is in flight. */
+  agentCheckPending?: boolean;
   
   webSearchDisabled?: boolean;
   attachments: PendingAttachment[];
@@ -98,6 +103,9 @@ export function ChatInput({
   onToggleDeepThink,
   webSearch,
   onToggleWebSearch,
+  agentMode,
+  onToggleAgentMode,
+  agentCheckPending = false,
   webSearchDisabled = false,
   attachments,
   attachmentError,
@@ -554,6 +562,37 @@ export function ChatInput({
                 <Globe className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span>Search</span>
               </button>
+
+              <div className="flex items-center gap-1 rounded-full border t-line-15 p-0.5">
+                <button
+                  type="button"
+                  onClick={() => agentMode && onToggleAgentMode()}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-200",
+                    !agentMode
+                      ? "t-fill-20 t-line-40 t-ink-strong"
+                      : "t-ink-muted hover:text-[var(--theme-ink-strong)]"
+                  )}
+                >
+                  Ask
+                </button>
+                <button
+                  type="button"
+                  onClick={() => !agentMode && onToggleAgentMode()}
+                  disabled={agentCheckPending}
+                  title={agentCheckPending ? "Checking the local companion…" : undefined}
+                  className={cn(
+                    "flex items-center gap-1 px-2.5 py-1 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-200",
+                    agentMode
+                      ? "t-fill-20 t-line-40 t-ink-strong"
+                      : "t-ink-muted hover:text-[var(--theme-ink-strong)]",
+                    agentCheckPending && "opacity-60 cursor-wait"
+                  )}
+                >
+                  <Terminal className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+                  <span>Agent</span>
+                </button>
+              </div>
 
               
               <button
