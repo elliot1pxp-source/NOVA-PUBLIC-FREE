@@ -11,11 +11,11 @@ import { createOpenAI } from "@ai-sdk/openai";
 
 
 export const PRIMARY_MODELS: Record<string, string> = {
-  instant: "inclusionai/ling-3.0-flash-fin:free",
-  expert: "inclusionai/ling-3.0-flash-fin:free",
-  websearch: "inclusionai/ling-3.0-flash-fin:free",
-  fileAnalysis: "inclusionai/ling-3.0-flash-fin:free",
-  coding: "inclusionai/ling-3.0-flash-fin:free"
+  instant: "inclusionai/ling-3.0-flash-sante:free",
+  expert: "dots-studio/dots-3-note-preview:free",
+  websearch: "inclusionai/ling-3.0-flash-sante:free",
+  fileAnalysis: "dots-studio/dots-3-note-preview:free",
+  coding: "dots-studio/dots-3-note-preview:free"
 };
 
 export const FALLBACK_MODELS: Record<string, string> = {

@@ -2,6 +2,15 @@
 @import 'tw-animate-css';
 @import 'shadcn/tailwind.css';
 
+/*
+ * Keep the scanner away from copies of the source tree. Without these, Tailwind
+ * auto-detects every non-ignored file upward from this stylesheet and happily
+ * emits utilities for class names that only exist in a stale mirror or a linked
+ * worktree, which is how a dead `.bg-...` rule for a removed colour survived.
+ */
+@source not "../types";
+@source not "../.kilo";
+
 @custom-variant dark (&:is(.dark *));
 
 /* Hide scrollbar across all elements */
@@ -45,11 +54,11 @@
   width: max-content;
   max-width: min(240px, calc(100vw - 24px));
   padding: 6px 9px;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  border: 1px solid var(--theme-tip-rule);
   border-radius: 7px;
-  background: rgba(20, 20, 23, 0.97);
-  color: #f4f4f5;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+  background: var(--theme-tip-bg);
+  color: var(--theme-tip-ink);
+  box-shadow: 0 8px 24px var(--theme-shadow-sm);
   font-size: 11px;
   font-weight: 500;
   line-height: 1.35;
@@ -210,113 +219,1334 @@
   animation: nova-assistant-message-enter 460ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
-/* Admin controls use one compact, tactile language across the control room. */
-.admin-control-room button:not([role="switch"]) {
-  border-radius: 0.625rem;
-  min-height: 2.25rem;
-  letter-spacing: 0.01em;
-  transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
+/* Admin: a flat operations ledger with a compact control rail. */
+.admin-control-room {
+  --admin-canvas: #11110f;
+  --admin-panel: #191917;
+  --admin-panel-raised: #20201d;
+  --admin-ink: #f1eee6;
+  --admin-muted: #9a988f;
+  --admin-faint: #67665f;
+  --admin-rule: #34342e;
+  --admin-rule-strong: #505047;
+  --admin-sage: #a9c7a4;
+  --admin-sage-ink: #152018;
+  --admin-amber: #e0b66e;
+  --admin-red: #e19789;
+  --admin-input-bg: #10100e;
+  --admin-rail-bg: #151513;
+  --admin-sunken: #141412;
+  --admin-raised-hover: #292925;
+  --admin-ink-inverse: #11110f;
+  --admin-primary-hover: #d7d4cc;
+  --admin-ok-rule: #4e694f;
+  --admin-warn-rule: #71582c;
+  --admin-danger-rule: #7d4a40;
+  --admin-danger-bg: #321c18;
+  --admin-danger-bg-hover: #43231d;
+  --admin-danger-zone-rule: #633d35;
+  --admin-danger-zone-bg: #1d1513;
+  --admin-test-ok-rule: #526b53;
+  --admin-editor-bg: #0e0e0c;
+  --admin-confirm-scrim: rgba(10, 10, 8, 0.88);
+  --admin-match-bg: rgba(224, 182, 110, 0.35);
+  --admin-match-bg-active: rgba(224, 182, 110, 0.75);
+  min-height: 100vh;
+  color: var(--admin-ink);
+  background: var(--admin-canvas);
+  font-family: var(--font-admin-mono), ui-monospace, "SFMono-Regular", Consolas, monospace;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
-.admin-control-room button:not([role="switch"]):active {
-  transform: translateY(1px) scale(0.985);
+.admin-control-room *,
+.admin-control-room *::before,
+.admin-control-room *::after {
+  box-sizing: border-box;
 }
 
-.admin-control-room button.bg-white {
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.45) inset, 0 8px 20px rgba(0, 0, 0, 0.18);
-}
-
-.admin-control-room button.bg-white:hover {
-  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.7) inset, 0 10px 24px rgba(0, 0, 0, 0.24);
-}
-
-.admin-control-room button[aria-label]:not([type="submit"]):not([role="switch"]) {
-  min-width: 2.25rem;
+.admin-control-room button,
+.admin-control-room input,
+.admin-control-room textarea,
+.admin-control-room select {
+  font: inherit;
 }
 
 .admin-control-room input,
+.admin-control-room textarea,
+.admin-control-room select {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--admin-rule);
+  border-radius: 2px;
+  background: var(--admin-input-bg);
+  color: var(--admin-ink);
+  outline: none;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.admin-control-room input,
+.admin-control-room select {
+  min-height: 2.5rem;
+  padding: 0.55rem 0.7rem;
+}
+
 .admin-control-room textarea {
-  border-radius: 0.625rem;
-  transition: border-color 160ms ease, box-shadow 160ms ease;
+  display: block;
+  padding: 0.7rem;
+  resize: vertical;
+}
+
+.admin-control-room input::placeholder,
+.admin-control-room textarea::placeholder {
+  color: var(--admin-faint);
 }
 
 .admin-control-room input:focus,
-.admin-control-room textarea:focus {
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.06);
+.admin-control-room textarea:focus,
+.admin-control-room select:focus {
+  border-color: var(--admin-ink);
+  background: var(--admin-rail-bg);
 }
 
-/* The control room is intentionally an editorial workspace, not a card grid. */
-.admin-control-room {
-  background-image: linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
-  background-size: 32px 32px;
+.admin-control-room [data-tooltip]::after {
+  border: 1px solid var(--admin-rule-strong);
+  border-radius: 2px;
+  box-shadow: none !important;
+  background: var(--admin-input-bg);
+  color: var(--admin-ink);
 }
 
-.admin-control-room main {
-  position: relative;
+.admin-layout {
+  display: grid;
+  grid-template-columns: 14.5rem minmax(0, 1fr);
+  min-height: 100vh;
 }
 
-.admin-control-room main::before {
-  content: "";
-  position: absolute;
-  inset: 0 1rem auto;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.28), transparent);
+.admin-rail {
+  position: sticky;
+  top: 0;
+  display: flex;
+  height: 100vh;
+  flex-direction: column;
+  border-right: 1px solid var(--admin-rule);
+  background: var(--admin-rail-bg);
 }
 
-.admin-control-room .rounded-2xl,
-.admin-control-room .rounded-xl {
-  border-radius: 0.25rem !important;
+.admin-rail__brand {
+  display: grid;
+  gap: 0.2rem;
+  padding: 1.5rem 1.35rem 1.4rem;
+  border-bottom: 1px solid var(--admin-rule);
 }
 
-.admin-control-room button:not([role="switch"]) {
-  border-radius: 0.25rem !important;
+.admin-rail__brand > span,
+.admin-rail__brand small,
+.admin-kicker,
+.admin-field__label,
+.admin-section-heading__number,
+.admin-state,
+.admin-match-count {
+  color: var(--admin-muted);
+  font-size: 0.62rem;
+  font-weight: 600;
+  letter-spacing: 0.13em;
+  line-height: 1.3;
+}
+
+.admin-rail__brand > strong {
+  color: var(--admin-ink);
+  font-size: 1.5rem;
+  font-weight: 500;
+  letter-spacing: -0.07em;
+  line-height: 1;
+}
+
+.admin-rail__nav {
+  display: grid;
+  padding: 0.9rem 0;
+}
+
+.admin-rail__nav a {
+  display: flex;
+  gap: 0.85rem;
+  padding: 0.7rem 1.35rem;
+  color: var(--admin-muted);
+  text-decoration: none;
+  transition: color 140ms ease, background-color 140ms ease;
+}
+
+.admin-rail__nav a span {
+  color: var(--admin-faint);
+  font-size: 0.65rem;
+}
+
+.admin-rail__nav a:hover,
+.admin-rail__nav a:focus-visible {
+  color: var(--admin-ink);
+  background: var(--admin-panel-raised);
+  outline: none;
+}
+
+.admin-rail__telemetry {
+  display: grid;
+  gap: 0.75rem;
+  margin: auto 1.35rem 1.35rem;
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--admin-rule);
+}
+
+.admin-rail__telemetry div {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.admin-rail__telemetry dt {
+  color: var(--admin-faint);
+  font-size: 0.62rem;
   text-transform: uppercase;
+}
+
+.admin-rail__telemetry dd {
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 0.65rem;
+  text-align: right;
+}
+
+.admin-control-room .is-healthy {
+  color: var(--admin-sage) !important;
+}
+
+.admin-control-room .is-caution {
+  color: var(--admin-amber) !important;
+}
+
+.admin-control-room .is-danger {
+  color: var(--admin-red) !important;
+}
+
+.admin-canvas {
+  min-width: 0;
+}
+
+.admin-command-bar {
+  display: flex;
+  min-height: 3.8rem;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 1rem;
+  padding: 0 2.25rem;
+  border-bottom: 1px solid var(--admin-rule);
+  background: var(--admin-canvas);
+}
+
+.admin-command-bar > div,
+.admin-pane__header-actions,
+.admin-pane__footer > div,
+.admin-editor-dialog__header-actions,
+.admin-editor-dialog__footer > div,
+.admin-code-entry__actions,
+.admin-code-entry__editor-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-workspace {
+  width: min(100%, 82rem);
+  padding: 3.25rem clamp(1.25rem, 4vw, 4.5rem) 7rem;
+}
+
+.admin-section-heading h2,
+.admin-editor-dialog h2,
+.admin-confirm h2 {
+  margin: 0;
+  color: var(--admin-ink);
+  font-family: var(--font-admin-serif), Georgia, serif;
+  font-weight: 400;
+}
+
+.admin-status-strip {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin: 0 0 3.75rem;
+  border-top: 1px solid var(--admin-rule);
+  border-bottom: 1px solid var(--admin-rule);
+}
+
+.admin-status-strip > div {
+  min-width: 0;
+  padding: 1rem 1.1rem 1rem 0;
+}
+
+.admin-status-strip > div + div {
+  padding-left: 1.1rem;
+  border-left: 1px solid var(--admin-rule);
+}
+
+.admin-status-strip dt,
+.admin-status-strip small {
+  display: block;
+  color: var(--admin-faint);
+  font-size: 0.62rem;
+  text-transform: uppercase;
+}
+
+.admin-status-strip dd {
+  overflow: hidden;
+  margin: 0.38rem 0 0;
+  color: var(--admin-ink);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-status-strip dd.is-healthy,
+.admin-status-strip dd.is-caution,
+.admin-status-strip dd.is-danger {
+  font-size: 0.75rem;
+  letter-spacing: 0.03em;
+}
+
+.admin-section {
+  scroll-margin-top: 1.5rem;
+}
+
+.admin-section + .admin-section {
+  margin-top: 6rem;
+}
+
+.admin-section-heading {
+  display: grid;
+  grid-template-columns: 3.4rem minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 1rem;
+  margin-bottom: 1.3rem;
+  padding-bottom: 1rem;
+  border-bottom: 1px solid var(--admin-rule-strong);
+}
+
+.admin-section-heading__number {
+  padding-top: 0.22rem;
+  color: var(--admin-faint);
+}
+
+.admin-section-heading h2 {
+  font-size: clamp(1.65rem, 2.8vw, 2.25rem);
+  letter-spacing: -0.045em;
+  line-height: 1;
+}
+
+.admin-section-heading p {
+  max-width: 42rem;
+  margin: 0.55rem 0 0;
+  color: var(--admin-muted);
+  line-height: 1.6;
+}
+
+.admin-section-heading__actions {
+  align-self: center;
+}
+
+.admin-pane {
+  margin-top: 0.9rem;
+  border: 1px solid var(--admin-rule);
+  background: var(--admin-panel);
+}
+
+.admin-pane--prompt {
+  border-color: var(--admin-rule-strong);
+}
+
+.admin-pane__header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1.2rem 1.25rem;
+  border-bottom: 1px solid var(--admin-rule);
+}
+
+.admin-pane h3,
+.admin-danger-zone h3 {
+  margin: 0;
+  color: var(--admin-ink);
+  font-size: 0.78rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.admin-pane__header p,
+.admin-row p,
+.admin-danger-zone p {
+  max-width: 45rem;
+  margin: 0.35rem 0 0;
+  color: var(--admin-muted);
+  font-size: 0.72rem;
+  line-height: 1.6;
+}
+
+.admin-state {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.4rem;
+  padding: 0 0.45rem;
+  border: 1px solid var(--admin-rule);
+  border-radius: 2px;
+  color: var(--admin-muted);
+  font-size: 0.56rem;
+  white-space: nowrap;
+}
+
+.admin-state.is-live {
+  border-color: var(--admin-ok-rule);
+  color: var(--admin-sage);
+}
+
+.admin-state.is-caution {
+  border-color: var(--admin-warn-rule);
+  color: var(--admin-amber);
+}
+
+.admin-textarea {
+  min-height: 6.7rem;
+  border: 0 !important;
+  border-bottom: 1px solid var(--admin-rule) !important;
+  border-radius: 0 !important;
+  background: var(--admin-sunken) !important;
+  color: var(--admin-ink);
+  font-size: 0.75rem;
+  line-height: 1.65;
+}
+
+.admin-textarea--prompt {
+  min-height: 14rem;
+}
+
+.admin-pane > .admin-field {
+  padding: 1.15rem 1.25rem;
+}
+
+.admin-pane__footer {
+  display: flex;
+  min-height: 4.2rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.85rem 1.25rem;
+}
+
+.admin-character-count,
+.admin-note {
+  color: var(--admin-faint);
+  font-size: 0.65rem;
+}
+
+.admin-button {
+  display: inline-flex;
+  min-height: 2.2rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.42rem;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  padding: 0.46rem 0.65rem;
+  color: var(--admin-ink);
+  cursor: pointer;
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.045em;
+  line-height: 1;
+  text-transform: uppercase;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.admin-button:disabled,
+.admin-switch:disabled {
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
+.admin-button:focus-visible,
+.admin-switch:focus-visible,
+.admin-rail a:focus-visible {
+  outline: 1px solid var(--admin-ink);
+  outline-offset: 2px;
+}
+
+.admin-button--primary {
+  border-color: var(--admin-ink);
+  background: var(--admin-ink);
+  color: var(--admin-ink-inverse);
+}
+
+.admin-button--primary:hover:not(:disabled) {
+  background: var(--admin-primary-hover);
+}
+
+.admin-button--quiet {
+  border-color: var(--admin-rule-strong);
+  background: var(--admin-panel-raised);
+}
+
+.admin-button--quiet:hover:not(:disabled),
+.admin-button--plain:hover:not(:disabled) {
+  border-color: var(--admin-ink);
+  background: var(--admin-raised-hover);
+}
+
+.admin-button--plain {
+  border-color: var(--admin-rule);
+  background: transparent;
+  color: var(--admin-muted);
+}
+
+.admin-button--danger {
+  border-color: var(--admin-danger-rule);
+  background: var(--admin-danger-bg);
+  color: var(--admin-red);
+}
+
+.admin-button--danger:hover:not(:disabled) {
+  border-color: var(--admin-red);
+  background: var(--admin-danger-bg-hover);
+}
+
+.admin-row {
+  display: flex;
+  min-height: 5.1rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.25rem;
+  border-bottom: 1px solid var(--admin-rule);
+}
+
+.admin-row--compact {
+  min-height: 4.6rem;
+}
+
+.admin-row--input {
+  align-items: flex-end;
+}
+
+.admin-row strong,
+.admin-effort-row strong {
+  color: var(--admin-ink);
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.admin-number-input {
+  width: min(100%, 11rem) !important;
+}
+
+.admin-switch {
+  position: relative;
+  width: 2.75rem;
+  height: 1.45rem;
+  flex: 0 0 auto;
+  border: 1px solid var(--admin-rule-strong);
+  border-radius: 999px;
+  background: var(--admin-input-bg);
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+
+.admin-switch > span {
+  position: absolute;
+  top: 0.22rem;
+  left: 0.22rem;
+  width: 0.95rem;
+  height: 0.95rem;
+  border-radius: 50%;
+  background: var(--admin-muted);
+  transition: transform 140ms ease, background-color 140ms ease;
+}
+
+.admin-switch.is-on {
+  border-color: var(--admin-sage);
+  background: var(--admin-sage-ink);
+}
+
+.admin-switch.is-on > span {
+  background: var(--admin-sage);
+  transform: translateX(1.27rem);
+}
+
+.admin-field-grid,
+.admin-code-create-grid,
+.admin-code-editor-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  border-bottom: 1px solid var(--admin-rule);
+  background: var(--admin-rule);
+}
+
+.admin-code-create-grid {
+  grid-template-columns: minmax(16rem, 1.8fr) minmax(9rem, 0.7fr) minmax(9rem, 0.7fr);
+}
+
+.admin-field {
+  display: grid;
+  gap: 0.42rem;
+  padding: 1rem 1.25rem;
+  background: var(--admin-panel);
+}
+
+.admin-field__label {
+  color: var(--admin-muted);
+  font-size: 0.6rem;
+}
+
+.admin-field__hint {
+  margin-top: -0.25rem;
+  color: var(--admin-faint);
+  font-size: 0.65rem;
+}
+
+.admin-inline-input {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.45rem;
+}
+
+.admin-details {
+  border-bottom: 1px solid var(--admin-rule);
+}
+
+.admin-details > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 3.3rem;
+  padding: 0.7rem 1.25rem;
+  color: var(--admin-muted);
+  cursor: pointer;
+  font-size: 0.68rem;
+  list-style: none;
+}
+
+.admin-details > summary::-webkit-details-marker {
+  display: none;
+}
+
+.admin-details > summary::before {
+  content: "+";
+  margin-right: 0.6rem;
+  color: var(--admin-ink);
+}
+
+.admin-details[open] > summary::before {
+  content: "−";
+}
+
+.admin-details > summary span {
+  color: var(--admin-faint);
+  font-size: 0.58rem;
+  text-transform: uppercase;
+}
+
+.admin-details > .admin-button {
+  margin: 0.9rem 1.25rem 1.1rem;
+}
+
+.admin-model-table {
+  overflow-x: auto;
+  border-bottom: 1px solid var(--admin-rule);
+}
+
+.admin-model-table__head,
+.admin-model-table__row {
+  display: grid;
+  min-width: 43rem;
+  grid-template-columns: 9rem minmax(15rem, 1fr) minmax(15rem, 1fr);
+  gap: 1px;
+  background: var(--admin-rule);
+}
+
+.admin-model-table__head > span {
+  padding: 0.68rem 0.8rem;
+  background: var(--admin-sunken);
+  color: var(--admin-faint);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+}
+
+.admin-model-table__row > span,
+.admin-model-table__row > label {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding: 0.55rem 0.8rem;
+  background: var(--admin-panel);
+}
+
+.admin-model-table__row > span {
+  color: var(--admin-muted);
+  font-size: 0.68rem;
+}
+
+.admin-model-table__row input {
+  min-height: 2.1rem;
   font-size: 0.66rem;
-  letter-spacing: 0.08em;
 }
 
-.admin-control-room button.bg-white {
-  background: #f4f4f5;
-  color: #090a0f;
+.admin-effort-list {
+  border-bottom: 1px solid var(--admin-rule);
 }
 
-.admin-control-room button.bg-neutral-900,
-.admin-control-room button.bg-neutral-800 {
-  background: rgba(255, 255, 255, 0.055);
+.admin-effort-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 12rem;
+  align-items: center;
+  gap: 1rem;
+  min-height: 4.2rem;
+  padding: 0.7rem 1.25rem;
+  border-bottom: 1px solid var(--admin-rule);
 }
 
-.admin-control-room section > .flex.items-center.justify-between.border-b,
-.admin-control-room section > .flex.flex-wrap.items-center.gap-2\.5.mb-4 {
-  min-height: 3rem;
-  border-top: 1px solid rgba(255, 255, 255, 0.14);
-  border-bottom-color: rgba(255, 255, 255, 0.14);
+.admin-effort-row:last-child {
+  border-bottom: 0;
 }
 
-.admin-control-room textarea,
-.admin-control-room input {
-  background: rgba(0, 0, 0, 0.32);
-  border-radius: 0.25rem !important;
+.admin-effort-row span {
+  display: grid;
+  gap: 0.2rem;
 }
 
-.admin-control-room [role="switch"] {
-  border-radius: 999px !important;
+.admin-effort-row small {
+  color: var(--admin-faint);
+  font-size: 0.62rem;
 }
 
-.admin-control-room .border-y {
-  border-color: rgba(255, 255, 255, 0.13);
+.admin-pane--maintenance {
+  border-left: 3px solid var(--admin-rule-strong);
 }
 
-.admin-control-room .bg-neutral-900\/60,
-.admin-control-room .bg-neutral-900\/50,
-.admin-control-room .bg-neutral-900\/45,
-.admin-control-room .bg-neutral-900\/40,
-.admin-control-room .bg-neutral-900\/30,
-.admin-control-room .bg-neutral-900\/25 {
-  background: rgba(12, 13, 17, 0.72);
+.admin-pane--maintenance.is-active {
+  border-left-color: var(--admin-amber);
 }
 
-.admin-control-room .text-white {
-  letter-spacing: 0.005em;
+.admin-diagnostic-controls {
+  display: grid;
+  grid-template-columns: 12rem 12rem auto;
+  align-items: end;
+  gap: 1px;
+  border-bottom: 1px solid var(--admin-rule);
+  background: var(--admin-rule);
+}
+
+.admin-diagnostic-controls > .admin-button {
+  align-self: stretch;
+  margin: 1rem;
+}
+
+.admin-test-result {
+  margin: 1rem 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--admin-rule-strong);
+  background: var(--admin-sunken);
+}
+
+.admin-test-result.is-success {
+  border-color: var(--admin-test-ok-rule);
+}
+
+.admin-test-result.is-error {
+  border-color: var(--admin-danger-rule);
+}
+
+.admin-test-result > div {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-test-result.is-success svg,
+.admin-test-result.is-success strong {
+  color: var(--admin-sage);
+}
+
+.admin-test-result.is-error svg,
+.admin-test-result.is-error strong {
+  color: var(--admin-red);
+}
+
+.admin-test-result span {
+  margin-left: auto;
+  color: var(--admin-faint);
+  font-size: 0.62rem;
+}
+
+.admin-test-result p {
+  margin: 0.7rem 0 0;
+  color: var(--admin-muted);
+  font-size: 0.68rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-danger-zone {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 0.9rem;
+  padding: 1.25rem;
+  border: 1px solid var(--admin-danger-zone-rule);
+  background: var(--admin-danger-zone-bg);
+}
+
+.admin-danger-zone .admin-kicker,
+.admin-danger-zone h3 {
+  color: var(--admin-red);
+}
+
+.admin-code-ledger {
+  margin-top: 0.9rem;
+  border: 1px solid var(--admin-rule);
+  overflow-x: auto;
+}
+
+.admin-code-ledger__head,
+.admin-code-entry {
+  display: grid;
+  min-width: 46rem;
+  grid-template-columns: minmax(14rem, 1.55fr) minmax(14rem, 1.3fr) 7.5rem minmax(10rem, auto);
+  gap: 1px;
+}
+
+.admin-code-ledger__head {
+  background: var(--admin-rule);
+}
+
+.admin-code-ledger__head > span {
+  padding: 0.7rem 0.8rem;
+  background: var(--admin-sunken);
+  color: var(--admin-faint);
+  font-size: 0.6rem;
+  text-transform: uppercase;
+}
+
+.admin-code-entry {
+  position: relative;
+  min-width: 0;
+  background: var(--admin-rule);
+  border-top: 1px solid var(--admin-rule);
+}
+
+.admin-code-entry > div:not(.admin-code-entry__editor) {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  padding: 0.9rem 0.8rem;
+  background: var(--admin-panel);
+}
+
+.admin-code-entry__identity {
+  gap: 0.5rem;
+}
+
+.admin-code-entry__identity strong {
+  overflow: hidden;
+  color: var(--admin-ink);
+  font-size: 0.72rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.admin-code-entry__time {
+  gap: 0.4rem;
+  color: var(--admin-muted);
+  font-size: 0.65rem;
+  overflow-wrap: anywhere;
+}
+
+.admin-code-entry__uses {
+  color: var(--admin-muted);
+  font-size: 0.7rem;
+}
+
+.admin-code-entry__actions {
+  justify-content: flex-end;
+}
+
+.admin-code-entry__actions .admin-button {
+  min-height: 2rem;
+}
+
+.admin-code-entry__editor {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--admin-rule-strong);
+  background: var(--admin-rail-bg);
+}
+
+.admin-code-editor-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.admin-code-entry__editor-actions {
+  justify-content: flex-end;
+  padding: 0.9rem 1.25rem;
+}
+
+.admin-code-ledger__empty {
+  padding: 2.7rem 1.25rem;
+  color: var(--admin-faint);
+  text-align: center;
+}
+
+.admin-notice {
+  position: fixed;
+  z-index: 110;
+  right: 1.25rem;
+  bottom: 1.25rem;
+  display: flex;
+  width: min(30rem, calc(100vw - 2.5rem));
+  align-items: flex-start;
+  gap: 0.6rem;
+  padding: 0.85rem;
+  border: 1px solid var(--admin-rule-strong);
+  border-left-width: 3px;
+  background: var(--admin-rail-bg);
+  color: var(--admin-ink);
+}
+
+.admin-notice.is-success {
+  border-left-color: var(--admin-sage);
+}
+
+.admin-notice.is-error {
+  border-left-color: var(--admin-red);
+}
+
+.admin-notice > svg {
+  flex: 0 0 auto;
+  margin-top: 0.1rem;
+}
+
+.admin-notice.is-success > svg {
+  color: var(--admin-sage);
+}
+
+.admin-notice.is-error > svg {
+  color: var(--admin-red);
+}
+
+.admin-notice > span {
+  flex: 1;
+  color: var(--admin-muted);
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+
+.admin-notice .admin-button {
+  min-height: 1.7rem;
+  padding: 0.3rem;
+}
+
+.admin-editor-dialog,
+.admin-confirm {
+  position: fixed;
+  z-index: 100;
+  inset: 0;
+}
+
+.admin-editor-dialog {
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  background: var(--admin-canvas);
+}
+
+.admin-editor-dialog__header,
+.admin-editor-dialog__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 1.5rem;
+  border-bottom: 1px solid var(--admin-rule);
+  background: var(--admin-rail-bg);
+}
+
+.admin-editor-dialog__header h2 {
+  margin-top: 0.3rem;
+  font-size: 1.65rem;
+  letter-spacing: -0.04em;
+}
+
+.admin-editor-dialog__footer {
+  border-top: 1px solid var(--admin-rule);
+  border-bottom: 0;
+}
+
+.admin-editor-tools {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.7rem 1.5rem;
+  border-bottom: 1px solid var(--admin-rule);
+  background: var(--admin-panel);
+}
+
+.admin-editor-tools__find,
+.admin-editor-tools__options {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.admin-editor-tools input {
+  width: 12rem;
+  min-height: 2rem;
+  font-size: 0.68rem;
+}
+
+.admin-editor-tools__options label {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  color: var(--admin-muted);
+  font-size: 0.65rem;
+}
+
+.admin-editor-tools__options label input[type="number"] {
+  width: 4rem;
+}
+
+.admin-editor-tools__options .admin-check input {
+  width: 0.9rem;
+  min-height: auto;
+  accent-color: var(--admin-sage);
+}
+
+.admin-editor-surface {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--admin-editor-bg);
+}
+
+.admin-editor-lines {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  display: grid;
+  width: 4.2rem;
+  align-content: start;
+  overflow: hidden;
+  padding: 1.5rem 0.7rem;
+  border-right: 1px solid var(--admin-rule);
+  color: var(--admin-faint);
+  font-size: 0.72rem;
+  line-height: 1.65;
+  text-align: right;
+  user-select: none;
+}
+
+.admin-editor-highlight,
+.admin-editor-textarea {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  overflow: auto;
+  padding-top: 1.5rem;
+  padding-right: 1.5rem;
+  padding-bottom: 1.5rem;
+  font-size: 0.72rem;
+  line-height: 1.65;
+  tab-size: 2;
+}
+
+.admin-editor-highlight {
+  pointer-events: none;
+  color: transparent;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+
+.admin-editor-match {
+  border-radius: 1px;
+  background: var(--admin-match-bg);
+  color: transparent;
+}
+
+.admin-editor-match.is-active {
+  background: var(--admin-match-bg-active);
+}
+
+.admin-editor-textarea {
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  color: var(--admin-ink);
+  resize: none;
+}
+
+.admin-confirm {
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: var(--admin-confirm-scrim);
+}
+
+.admin-confirm__panel {
+  width: min(28rem, 100%);
+  padding: 1.5rem;
+  border: 1px solid var(--admin-danger-rule);
+  border-top: 3px solid var(--admin-red);
+  background: var(--admin-danger-zone-bg);
+}
+
+.admin-confirm h2 {
+  margin-top: 0.6rem;
+  font-size: 2rem;
+  letter-spacing: -0.05em;
+}
+
+.admin-confirm p {
+  margin: 0.8rem 0 1.4rem;
+  color: var(--admin-muted);
+  line-height: 1.7;
+}
+
+.admin-confirm strong {
+  color: var(--admin-red);
+}
+
+@media (max-width: 960px) {
+  .admin-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-rail {
+    position: static;
+    display: grid;
+    height: auto;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    border-right: 0;
+    border-bottom: 1px solid var(--admin-rule);
+  }
+
+  .admin-rail__brand {
+    min-width: 10rem;
+    padding: 1rem 1.25rem;
+    border-right: 1px solid var(--admin-rule);
+    border-bottom: 0;
+  }
+
+  .admin-rail__brand > strong {
+    font-size: 1.2rem;
+  }
+
+  .admin-rail__nav {
+    display: flex;
+    min-width: 0;
+    overflow-x: auto;
+    padding: 0;
+  }
+
+  .admin-rail__nav a {
+    min-width: max-content;
+    padding: 1.25rem 0.8rem;
+    font-size: 0.68rem;
+  }
+
+  .admin-rail__telemetry {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .admin-command-bar {
+    padding: 0 1rem;
+  }
+
+  .admin-workspace {
+    padding: 2.5rem 1rem 4rem;
+  }
+
+  .admin-status-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-bottom: 2.75rem;
+  }
+
+  .admin-status-strip > div:nth-child(3) {
+    padding-left: 0;
+    border-left: 0;
+    border-top: 1px solid var(--admin-rule);
+  }
+
+  .admin-status-strip > div:nth-child(4) {
+    border-top: 1px solid var(--admin-rule);
+  }
+
+  .admin-section-heading {
+    grid-template-columns: 2.3rem minmax(0, 1fr);
+  }
+
+  .admin-section-heading__actions {
+    grid-column: 2;
+    justify-self: start;
+    margin-top: 0.25rem;
+  }
+
+  .admin-pane__header,
+  .admin-pane__footer,
+  .admin-row,
+  .admin-danger-zone {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .admin-pane__header-actions,
+  .admin-pane__footer > div,
+  .admin-code-entry__actions,
+  .admin-code-entry__editor-actions {
+    flex-wrap: wrap;
+  }
+
+  .admin-pane__footer {
+    min-height: 0;
+  }
+
+  .admin-pane__footer > .admin-button {
+    align-self: stretch;
+  }
+
+  .admin-field-grid,
+  .admin-code-create-grid,
+  .admin-code-editor-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-effort-row {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-effort-row select {
+    width: 100%;
+  }
+
+  .admin-diagnostic-controls {
+    grid-template-columns: 1fr;
+  }
+
+  .admin-diagnostic-controls > .admin-button {
+    margin: 0 1.25rem 1.25rem;
+  }
+
+  .admin-code-ledger__head {
+    display: none;
+  }
+
+  .admin-code-entry {
+    min-width: 0;
+    grid-template-columns: 1fr;
+    gap: 0;
+    border-top: 1px solid var(--admin-rule);
+  }
+
+  .admin-code-entry > div:not(.admin-code-entry__editor) {
+    padding: 0.75rem 0.85rem;
+    border-bottom: 1px solid var(--admin-rule);
+  }
+
+  .admin-code-entry__time::before {
+    content: "Timing: ";
+    color: var(--admin-faint);
+  }
+
+  .admin-code-entry__uses::before {
+    content: "Redemptions: ";
+    color: var(--admin-faint);
+  }
+
+  .admin-code-entry__actions {
+    justify-content: flex-start;
+  }
+
+  .admin-editor-dialog__header,
+  .admin-editor-dialog__footer,
+  .admin-editor-tools,
+  .admin-editor-tools__find,
+  .admin-editor-tools__options {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .admin-editor-tools input {
+    width: 100%;
+  }
+
+  .admin-editor-dialog {
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+  }
+
+  .admin-editor-dialog__footer > div {
+    display: flex;
+    flex-wrap: wrap;
+  }
+}
+
+/* ── Admin control room: light themes ─────────────────────────────────────
+   `--admin-*` is declared on `.admin-control-room` itself, so its own
+   declaration always beats an inherited one — a `--theme-*` value on <html>
+   can never reach it. The override therefore repeats the whole vocabulary on a
+   matching selector, and it must sit after the base block.
+   These are deliberately separate `--admin-*` names, not `--theme-*`: the admin
+   skin is its own system and other work on it should not have to reason about
+   the chat palette.
+
+   Keyed on the registry's `scheme`, not on `data-theme="light"`, because four
+   themes declare `scheme: "light"` (light, rose, flexoki, claude) and a
+   literal id match would leave the other three rendering the dark admin skin.
+   `applyTheme()` writes `color-scheme` from the same registry field, so this
+   selector cannot drift from the set of light themes. */
+[data-theme="light"] .admin-control-room,
+html[data-theme="rose"] .admin-control-room,
+html[data-theme="flexoki"] .admin-control-room,
+html[data-theme="claude"] .admin-control-room {
+  --admin-canvas: #f4f4f1;
+  --admin-panel: #ffffff;
+  --admin-panel-raised: #eceae4;
+  --admin-ink: #1b1b19;
+  --admin-muted: #5c5b55;
+  --admin-faint: #85847c;
+  --admin-rule: #dcdad2;
+  --admin-rule-strong: #b4b1a6;
+  --admin-sage: #3f6b3c;
+  --admin-sage-ink: #d8e8d5;
+  --admin-amber: #8a6412;
+  --admin-red: #a33327;
+  --admin-input-bg: #ffffff;
+  --admin-rail-bg: #f7f6f2;
+  --admin-sunken: #efeee8;
+  --admin-raised-hover: #e4e2da;
+  --admin-ink-inverse: #ffffff;
+  --admin-primary-hover: #2a2a27;
+  --admin-ok-rule: #93b18f;
+  --admin-warn-rule: #c3a463;
+  --admin-danger-rule: #c98a80;
+  --admin-danger-bg: #fbeae7;
+  --admin-danger-bg-hover: #f5d8d3;
+  --admin-danger-zone-rule: #c98a80;
+  --admin-danger-zone-bg: #fbeae7;
+  --admin-test-ok-rule: #93b18f;
+  --admin-editor-bg: #fbfbf9;
+  --admin-confirm-scrim: rgb(30 30 26 / 0.55);
+  --admin-match-bg: rgb(163 118 20 / 0.30);
+  --admin-match-bg-active: rgb(138 100 18 / 0.55);
 }
 
 .app-shell input,
@@ -360,35 +1590,35 @@
 .mermaid-output .node polygon,
 .mermaid-output .node circle,
 .mermaid-output .node path {
-  fill: #1a1a1e !important;
-  stroke: #4a4d55 !important;
+  fill: var(--theme-diagram-node) !important;
+  stroke: var(--theme-rule-strong) !important;
 }
 
 .mermaid-output .node text {
   font-family: "Inter", system-ui, -apple-system, sans-serif !important;
   font-size: 11px !important;
   font-weight: 500 !important;
-  fill: #e8e8e8 !important;
+  fill: var(--theme-code-ink) !important;
   letter-spacing: 0.01em;
 }
 
 .mermaid-output .edgeLabel text {
-  fill: #8c8f9c !important;
+  fill: var(--theme-ink-muted) !important;
   font-size: 10px !important;
 }
 
 .mermaid-output .edgePath .path {
-  stroke: #6b7280 !important;
+  stroke: var(--theme-diagram-line) !important;
   stroke-width: 1.5px !important;
 }
 
 .mermaid-output marker {
-  fill: #6b7280 !important;
+  fill: var(--theme-diagram-line) !important;
 }
 
 .mermaid-output .cluster rect {
-  fill: rgba(255, 255, 255, 0.03) !important;
-  stroke: rgba(255, 255, 255, 0.08) !important;
+  fill: var(--theme-diagram-cluster) !important;
+  stroke: var(--theme-diagram-cluster-line) !important;
   stroke-width: 1px !important;
   rx: 12px !important;
   ry: 12px !important;
@@ -515,6 +1745,957 @@
   }
 }
 
+/* ═══════════════════════════════════════════════════════════════════════════
+   THEME LAYER — full reference in THEME-TOKENS.md
+
+   Everything the chat skin and the admin control room paint is expressed as a
+   CSS custom property. `--theme-*` is the shared app-wide vocabulary; `--admin-*`
+   is the admin console's own deliberately separate vocabulary.
+
+   Adding a theme is exactly ONE edit: append an entry to `THEMES` in
+   `lib/theme.ts`. Its `tokens` map is written onto <html> as inline custom
+   properties by `applyTheme()`, so there is deliberately no `[data-theme="…"]`
+   palette block here — this file owns the shared vocabulary and the utilities
+   that consume it, never per-theme data. The `initial-value` on each
+   `@property` below is the default (dark) palette, so the server-rendered HTML
+   and any no-JS load still paint correctly.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* Registering the tokens makes them interpolatable. That is what lets the whole
+   page cross-fade when `data-theme` flips instead of snapping between palettes.
+   Browsers without `@property` still resolve every value — they just switch
+   instantly, which is why this block is purely an enhancement. */
+@property --theme-canvas { syntax: "<color>"; inherits: true; initial-value: #0d0d0d; }
+@property --theme-canvas-alt { syntax: "<color>"; inherits: true; initial-value: #14161a; }
+@property --theme-canvas-far { syntax: "<color>"; inherits: true; initial-value: #17191d; }
+@property --theme-canvas-deep { syntax: "<color>"; inherits: true; initial-value: #09090b; }
+@property --theme-surface { syntax: "<color>"; inherits: true; initial-value: #0a0a0c; }
+@property --theme-panel { syntax: "<color>"; inherits: true; initial-value: #1e1e22; }
+@property --theme-panel-2 { syntax: "<color>"; inherits: true; initial-value: #121216; }
+@property --theme-panel-3 { syntax: "<color>"; inherits: true; initial-value: #1e1e1e; }
+@property --theme-panel-4 { syntax: "<color>"; inherits: true; initial-value: #141418; }
+@property --theme-panel-5 { syntax: "<color>"; inherits: true; initial-value: #121215; }
+@property --theme-elevated { syntax: "<color>"; inherits: true; initial-value: #0d0d11; }
+@property --theme-ink { syntax: "<color>"; inherits: true; initial-value: #f4f4f5; }
+@property --theme-ink-strong { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --theme-ink-muted { syntax: "<color>"; inherits: true; initial-value: #8c8f9c; }
+@property --theme-ink-faint { syntax: "<color>"; inherits: true; initial-value: #5e616e; }
+@property --theme-ink-subtle { syntax: "<color>"; inherits: true; initial-value: #4a4d5a; }
+@property --theme-ink-ghost { syntax: "<color>"; inherits: true; initial-value: #454854; }
+@property --theme-ink-inverse { syntax: "<color>"; inherits: true; initial-value: #0d0d0d; }
+@property --theme-ink-on-accent { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --theme-rule { syntax: "<color>"; inherits: true; initial-value: #2a2a2a; }
+@property --theme-rule-soft { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.10); }
+@property --theme-rule-strong { syntax: "<color>"; inherits: true; initial-value: #4a4d55; }
+@property --theme-accent { syntax: "<color>"; inherits: true; initial-value: #4a6cf7; }
+@property --theme-accent-hover { syntax: "<color>"; inherits: true; initial-value: #6a8cf7; }
+@property --theme-accent-ink { syntax: "<color>"; inherits: true; initial-value: #7a9bff; }
+@property --theme-accent-soft { syntax: "<color>"; inherits: true; initial-value: rgb(74 108 247 / 0.15); }
+@property --theme-bubble-user { syntax: "<color>"; inherits: true; initial-value: #1e1e1e; }
+@property --theme-bubble-ai { syntax: "<color>"; inherits: true; initial-value: #1e1e1e; }
+@property --theme-bubble-rule { syntax: "<color>"; inherits: true; initial-value: #2a2a2a; }
+@property --theme-bubble-ink { syntax: "<color>"; inherits: true; initial-value: #dddddd; }
+@property --theme-code { syntax: "<color>"; inherits: true; initial-value: #111115; }
+@property --theme-code-toolbar { syntax: "<color>"; inherits: true; initial-value: #18181c; }
+@property --theme-code-rule { syntax: "<color>"; inherits: true; initial-value: #2a2a2a; }
+@property --theme-code-ink { syntax: "<color>"; inherits: true; initial-value: #e8e8e8; }
+@property --theme-code-ink-muted { syntax: "<color>"; inherits: true; initial-value: #777777; }
+@property --theme-code-chip { syntax: "<color>"; inherits: true; initial-value: #22232b; }
+@property --theme-code-chip-hover { syntax: "<color>"; inherits: true; initial-value: #2c2d38; }
+@property --theme-overlay { syntax: "<color>"; inherits: true; initial-value: rgb(20 20 23 / 0.97); }
+@property --theme-shadow-soft { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.16); }
+@property --theme-shadow-sm { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.40); }
+@property --theme-shadow { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.55); }
+@property --theme-shadow-lg { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.80); }
+@property --theme-shadow-xl { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.90); }
+@property --theme-shadow-2xl { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.25); }
+@property --theme-glow { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.15); }
+@property --theme-glow-strong { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.50); }
+@property --theme-scrim { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.70); }
+@property --theme-scrim-soft { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.60); }
+@property --theme-scrim-top { syntax: "<color>"; inherits: true; initial-value: #09090b; }
+@property --theme-scrim-top-alt { syntax: "<color>"; inherits: true; initial-value: #14161a; }
+@property --theme-scrim-bottom { syntax: "<color>"; inherits: true; initial-value: #09090b; }
+@property --theme-scrim-bottom-alt { syntax: "<color>"; inherits: true; initial-value: #17191d; }
+@property --theme-danger { syntax: "<color>"; inherits: true; initial-value: #ff5c5c; }
+@property --theme-danger-hover { syntax: "<color>"; inherits: true; initial-value: #ff4a4a; }
+@property --theme-danger-soft { syntax: "<color>"; inherits: true; initial-value: rgb(244 63 94 / 0.10); }
+@property --theme-danger-rule { syntax: "<color>"; inherits: true; initial-value: rgb(244 63 94 / 0.25); }
+@property --theme-danger-soft-quiet { syntax: "<color>"; inherits: true; initial-value: rgb(136 19 55 / 0.40); }
+@property --theme-danger-rule-quiet { syntax: "<color>"; inherits: true; initial-value: rgb(159 18 57 / 0.45); }
+@property --theme-danger-glow { syntax: "<color>"; inherits: true; initial-value: rgb(239 68 68 / 0.60); }
+@property --theme-success { syntax: "<color>"; inherits: true; initial-value: #34d399; }
+@property --theme-success-soft { syntax: "<color>"; inherits: true; initial-value: rgb(52 211 153 / 0.10); }
+@property --theme-success-rule { syntax: "<color>"; inherits: true; initial-value: rgb(16 185 129 / 0.20); }
+@property --theme-amber { syntax: "<color>"; inherits: true; initial-value: #fbbf24; }
+@property --theme-amber-soft { syntax: "<color>"; inherits: true; initial-value: rgb(251 191 36 / 0.12); }
+@property --theme-input { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.05); }
+@property --theme-input-rule { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.12); }
+@property --theme-input-ink { syntax: "<color>"; inherits: true; initial-value: #ffffff; }
+@property --theme-placeholder { syntax: "<color>"; inherits: true; initial-value: #787a85; }
+@property --theme-tip-bg { syntax: "<color>"; inherits: true; initial-value: rgb(20 20 23 / 0.97); }
+@property --theme-tip-ink { syntax: "<color>"; inherits: true; initial-value: #f4f4f5; }
+@property --theme-tip-rule { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.13); }
+@property --theme-dot { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.90); }
+@property --theme-dot-soft { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.75); }
+@property --theme-dot-dim { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.48); }
+@property --theme-sweep-dim { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.20); }
+@property --theme-sweep { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 1); }
+@property --theme-thought-ink { syntax: "<color>"; inherits: true; initial-value: #888888; }
+@property --theme-diagram-node { syntax: "<color>"; inherits: true; initial-value: #1a1a1e; }
+@property --theme-diagram-line { syntax: "<color>"; inherits: true; initial-value: #6b7280; }
+@property --theme-diagram-cluster { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.03); }
+@property --theme-diagram-cluster-line { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.08); }
+@property --theme-ink-soft { syntax: "<color>"; inherits: true; initial-value: #cccccc; }
+@property --theme-ink-strong-hover { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.90); }
+@property --theme-danger-ink { syntax: "<color>"; inherits: true; initial-value: #fda4af; }
+@property --theme-amber-hover { syntax: "<color>"; inherits: true; initial-value: #fccb50; }
+@property --theme-input-focus { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.30); }
+@property --theme-shadow-xs { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.10); }
+@property --theme-code-chip-ink { syntax: "<color>"; inherits: true; initial-value: #a8d8ff; }
+@property --theme-table-head { syntax: "<color>"; inherits: true; initial-value: #1a1a1a; }
+@property --theme-stroke-ink { syntax: "<color>"; inherits: true; initial-value: rgb(255 255 255 / 0.60); }
+@property --theme-tint-wash { syntax: "<color>"; inherits: true; initial-value: rgb(127 29 29 / 0.10); }
+@property --theme-tint-wash-strong { syntax: "<color>"; inherits: true; initial-value: rgb(239 68 68 / 0.20); }
+@property --theme-selection-soft { syntax: "<color>"; inherits: true; initial-value: rgb(239 68 68 / 0.30); }
+@property --theme-selection-soft-alt { syntax: "<color>"; inherits: true; initial-value: rgb(148 163 184 / 0.30); }
+@property --theme-sky { syntax: "<color>"; inherits: true; initial-value: #38bdf8; }
+@property --theme-sky-ink { syntax: "<color>"; inherits: true; initial-value: rgb(186 230 253 / 0.90); }
+@property --theme-sky-ink-strong { syntax: "<color>"; inherits: true; initial-value: #e0f2fe; }
+@property --theme-sky-fill { syntax: "<color>"; inherits: true; initial-value: rgb(8 47 73 / 0.20); }
+@property --theme-sky-soft { syntax: "<color>"; inherits: true; initial-value: rgb(56 189 248 / 0.15); }
+@property --theme-sky-soft-hover { syntax: "<color>"; inherits: true; initial-value: rgb(56 189 248 / 0.25); }
+@property --theme-sky-rule { syntax: "<color>"; inherits: true; initial-value: rgb(56 189 248 / 0.15); }
+@property --theme-sky-rule-strong { syntax: "<color>"; inherits: true; initial-value: rgb(125 211 252 / 0.40); }
+@property --theme-success-deep { syntax: "<color>"; inherits: true; initial-value: rgb(6 78 59 / 0.20); }
+@property --theme-success-deep-rule { syntax: "<color>"; inherits: true; initial-value: rgb(16 185 129 / 0.20); }
+@property --theme-success-deep-ink { syntax: "<color>"; inherits: true; initial-value: rgb(167 243 208 / 0.90); }
+@property --theme-success-deep-ink-strong { syntax: "<color>"; inherits: true; initial-value: #d1fae5; }
+@property --theme-success-deep-icon { syntax: "<color>"; inherits: true; initial-value: #6ee7b7; }
+@property --theme-danger-deep { syntax: "<color>"; inherits: true; initial-value: rgb(127 29 29 / 0.30); }
+@property --theme-danger-deep-rule { syntax: "<color>"; inherits: true; initial-value: rgb(127 29 29 / 0.50); }
+@property --theme-danger-deep-ink { syntax: "<color>"; inherits: true; initial-value: #f87171; }
+@property --theme-shadow-banner { syntax: "<color>"; inherits: true; initial-value: rgb(0 0 0 / 0.20); }
+@property --theme-badge-fill { syntax: "<color>"; inherits: true; initial-value: rgb(30 41 59 / 0.80); }
+@property --theme-badge-rule { syntax: "<color>"; inherits: true; initial-value: rgb(51 65 85 / 0.60); }
+@property --theme-badge-ink { syntax: "<color>"; inherits: true; initial-value: #cbd5e1; }
+@property --theme-rail-active { syntax: "<color>"; inherits: true; initial-value: #ef4444; }
+@property --theme-rail-mark { syntax: "<color>"; inherits: true; initial-value: #737373; }
+@property --theme-rail-mark-soft { syntax: "<color>"; inherits: true; initial-value: rgb(115 115 115 / 0.70); }
+@property --theme-rail-mark-hover { syntax: "<color>"; inherits: true; initial-value: #d4d4d4; }
+@property --theme-rail-muted { syntax: "<color>"; inherits: true; initial-value: #a3a3a3; }
+@property --theme-rail-muted-hover { syntax: "<color>"; inherits: true; initial-value: #e5e5e5; }
+@property --theme-rail-chip { syntax: "<color>"; inherits: true; initial-value: #404040; }
+@property --theme-ink-dim { syntax: "<color>"; inherits: true; initial-value: #aaaaaa; }
+@property --theme-ink-note { syntax: "<color>"; inherits: true; initial-value: #999999; }
+@property --theme-ink-quiet { syntax: "<color>"; inherits: true; initial-value: #888888; }
+@property --theme-ink-trace { syntax: "<color>"; inherits: true; initial-value: #666666; }
+@property --theme-ink-cool { syntax: "<color>"; inherits: true; initial-value: #c1c5d0; }
+@property --theme-ink-faint-soft { syntax: "<color>"; inherits: true; initial-value: #6e717c; }
+
+/* Dark is the default palette and is declared once, here. Every value is the
+   colour the product already used before theming existed. */
+:root {
+  --theme-canvas: #0d0d0d;
+  --theme-canvas-alt: #14161a;
+  --theme-canvas-far: #17191d;
+  --theme-canvas-deep: #09090b;
+  --theme-surface: #0a0a0c;
+  --theme-panel: #1e1e22;
+  --theme-panel-2: #121216;
+  --theme-panel-3: #1e1e1e;
+  --theme-panel-4: #141418;
+  --theme-panel-5: #121215;
+  --theme-elevated: #0d0d11;
+  --theme-ink: #f4f4f5;
+  --theme-ink-strong: #ffffff;
+  --theme-ink-muted: #8c8f9c;
+  --theme-ink-faint: #5e616e;
+  --theme-ink-subtle: #4a4d5a;
+  --theme-ink-ghost: #454854;
+  --theme-ink-inverse: #0d0d0d;
+  --theme-ink-on-accent: #ffffff;
+  --theme-rule: #2a2a2a;
+  --theme-rule-soft: rgb(255 255 255 / 0.10);
+  --theme-rule-strong: #4a4d55;
+  --theme-accent: #4a6cf7;
+  --theme-accent-hover: #6a8cf7;
+  --theme-accent-ink: #7a9bff;
+  --theme-accent-soft: rgb(74 108 247 / 0.15);
+  --theme-bubble-user: #1e1e1e;
+  --theme-bubble-ai: #1e1e1e;
+  --theme-bubble-rule: #2a2a2a;
+  --theme-bubble-ink: #dddddd;
+  --theme-code: #111115;
+  --theme-code-toolbar: #18181c;
+  --theme-code-rule: #2a2a2a;
+  --theme-code-ink: #e8e8e8;
+  --theme-code-ink-muted: #777777;
+  --theme-code-chip: #22232b;
+  --theme-code-chip-hover: #2c2d38;
+  --theme-overlay: rgb(20 20 23 / 0.97);
+  --theme-shadow-soft: rgb(0 0 0 / 0.16);
+  --theme-shadow-sm: rgb(0 0 0 / 0.40);
+  --theme-shadow: rgb(0 0 0 / 0.55);
+  --theme-shadow-lg: rgb(0 0 0 / 0.80);
+  --theme-shadow-xl: rgb(0 0 0 / 0.90);
+  --theme-shadow-2xl: rgb(0 0 0 / 0.25);
+  --theme-glow: rgb(255 255 255 / 0.15);
+  --theme-glow-strong: rgb(255 255 255 / 0.50);
+  --theme-scrim: rgb(0 0 0 / 0.70);
+  --theme-scrim-soft: rgb(0 0 0 / 0.60);
+  --theme-scrim-top: #09090b;
+  --theme-scrim-top-alt: #14161a;
+  --theme-scrim-bottom: #09090b;
+  --theme-scrim-bottom-alt: #17191d;
+  --theme-danger: #ff5c5c;
+  --theme-danger-hover: #ff4a4a;
+  --theme-danger-soft: rgb(244 63 94 / 0.10);
+  --theme-danger-rule: rgb(244 63 94 / 0.25);
+  --theme-danger-soft-quiet: rgb(136 19 55 / 0.40);
+  --theme-danger-rule-quiet: rgb(159 18 57 / 0.45);
+  --theme-danger-glow: rgb(239 68 68 / 0.60);
+  --theme-success: #34d399;
+  --theme-success-soft: rgb(52 211 153 / 0.10);
+  --theme-success-rule: rgb(16 185 129 / 0.20);
+  --theme-amber: #fbbf24;
+  --theme-amber-soft: rgb(251 191 36 / 0.12);
+  --theme-input: rgb(255 255 255 / 0.05);
+  --theme-input-rule: rgb(255 255 255 / 0.12);
+  --theme-input-ink: #ffffff;
+  --theme-placeholder: #787a85;
+  --theme-tip-bg: rgb(20 20 23 / 0.97);
+  --theme-tip-ink: #f4f4f5;
+  --theme-tip-rule: rgb(255 255 255 / 0.13);
+  --theme-dot: rgb(255 255 255 / 0.90);
+  --theme-dot-soft: rgb(255 255 255 / 0.75);
+  --theme-dot-dim: rgb(255 255 255 / 0.48);
+  --theme-sweep-dim: rgb(255 255 255 / 0.20);
+  --theme-sweep: rgb(255 255 255 / 1);
+  --theme-thought-ink: #888888;
+  --theme-diagram-node: #1a1a1e;
+  --theme-diagram-line: #6b7280;
+  --theme-diagram-cluster: rgb(255 255 255 / 0.03);
+  --theme-diagram-cluster-line: rgb(255 255 255 / 0.08);
+  --theme-ink-soft: #cccccc;
+  --theme-ink-strong-hover: rgb(255 255 255 / 0.90);
+  --theme-danger-ink: #fda4af;
+  --theme-amber-hover: #fccb50;
+  --theme-input-focus: rgb(255 255 255 / 0.30);
+  --theme-shadow-xs: rgb(0 0 0 / 0.10);
+  --theme-code-chip-ink: #a8d8ff;
+  --theme-table-head: #1a1a1a;
+  --theme-stroke-ink: rgb(255 255 255 / 0.60);
+  --theme-tint-wash: rgb(127 29 29 / 0.10);
+  --theme-tint-wash-strong: rgb(239 68 68 / 0.20);
+  --theme-selection-soft: rgb(239 68 68 / 0.30);
+  --theme-selection-soft-alt: rgb(148 163 184 / 0.30);
+  --theme-sky: #38bdf8;
+  --theme-sky-ink: rgb(186 230 253 / 0.90);
+  --theme-sky-ink-strong: #e0f2fe;
+  --theme-sky-fill: rgb(8 47 73 / 0.20);
+  --theme-sky-soft: rgb(56 189 248 / 0.15);
+  --theme-sky-soft-hover: rgb(56 189 248 / 0.25);
+  --theme-sky-rule: rgb(56 189 248 / 0.15);
+  --theme-sky-rule-strong: rgb(125 211 252 / 0.40);
+  --theme-success-deep: rgb(6 78 59 / 0.20);
+  --theme-success-deep-rule: rgb(16 185 129 / 0.20);
+  --theme-success-deep-ink: rgb(167 243 208 / 0.90);
+  --theme-success-deep-ink-strong: #d1fae5;
+  --theme-success-deep-icon: #6ee7b7;
+  --theme-danger-deep: rgb(127 29 29 / 0.30);
+  --theme-danger-deep-rule: rgb(127 29 29 / 0.50);
+  --theme-danger-deep-ink: #f87171;
+  --theme-shadow-banner: rgb(0 0 0 / 0.20);
+  --theme-badge-fill: rgb(30 41 59 / 0.80);
+  --theme-badge-rule: rgb(51 65 85 / 0.60);
+  --theme-badge-ink: #cbd5e1;
+  --theme-rail-active: #ef4444;
+  --theme-rail-mark: #737373;
+  --theme-rail-mark-soft: rgb(115 115 115 / 0.70);
+  --theme-rail-mark-hover: #d4d4d4;
+  --theme-rail-muted: #a3a3a3;
+  --theme-rail-muted-hover: #e5e5e5;
+  --theme-rail-chip: #404040;
+  --theme-ink-dim: #aaaaaa;
+  --theme-ink-note: #999999;
+  --theme-ink-quiet: #888888;
+  --theme-ink-trace: #666666;
+  --theme-ink-cool: #c1c5d0;
+  --theme-ink-faint-soft: #6e717c;
+}
+
+/* The document background used to be a hard-coded `bg-[#0d0d0d]` on <html>.
+   It is painted from the token now so the whole document follows the theme. */
+html {
+  background-color: var(--theme-canvas);
+}
+
+/* Both must sit after the shadcn `:root` / `.dark` colour-scheme pair so the
+   selected theme wins over the static `.dark` class left on <html>. */
+html[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+/* ── Live transition ───────────────────────────────────────────────────────
+   Gated on `data-theme-motion`, which only `ThemeBoot` sets from a layout
+   effect after hydration. Without that gate the pre-paint script would start a
+   cross-fade from the default palette on every page load instead of switching
+   instantly before the first paint.
+
+   `transition-property: all` on <html> interpolates the registered custom
+   properties above; descendants inherit the interpolated values. It is
+   deliberately NOT a bare `* { transition: … }` — that would be inherited into
+   `.streaming-char-new`, `.streaming-cursor`, `.typing-indicator-*` and every
+   `nova-*` enter animation and break streaming timing.
+
+   Easing: `cubic-bezier(0.4, 0, 0.2, 1)` rather than the keyword `ease` or the
+   nova-* motion curve. Those two are front-loaded — they cover most of the
+   distance in the first third — which reads as a snap once the change is
+   spread across every surface at once. This one eases in and out, so a
+   full-page recolour arrives instead of flashing.
+
+   `transition-property` names all 127 `--theme-*` tokens explicitly instead of
+   leaning on `all`. `all` is not defined to cover custom properties, so the
+   cross-fade is only guaranteed by naming them; it also keeps the property list
+   off anything an unanticipated descendant might change on <html>. Regenerate
+   this list when a token is added — a token missing here snaps instead of
+   fading, which is a one-line visual bug rather than a total failure.
+
+   380ms: a change across every surface at once needs long enough to be read as
+   motion. Much below this and it is perceived as a tint shift with no animation
+   in it at all.
+
+   Kill switch: `<html data-theme-motion="off">`. */
+html[data-theme][data-theme-motion] {
+  transition-property:
+    color, background-color, border-color, fill, stroke, box-shadow, text-decoration-color,
+    outline-color, caret-color, accent-color, column-rule-color,
+    --theme-canvas,
+    --theme-canvas-alt,
+    --theme-canvas-far,
+    --theme-canvas-deep,
+    --theme-surface,
+    --theme-panel,
+    --theme-panel-2,
+    --theme-panel-3,
+    --theme-panel-4,
+    --theme-panel-5,
+    --theme-elevated,
+    --theme-ink,
+    --theme-ink-strong,
+    --theme-ink-muted,
+    --theme-ink-faint,
+    --theme-ink-subtle,
+    --theme-ink-ghost,
+    --theme-ink-inverse,
+    --theme-ink-on-accent,
+    --theme-rule,
+    --theme-rule-soft,
+    --theme-rule-strong,
+    --theme-accent,
+    --theme-accent-hover,
+    --theme-accent-ink,
+    --theme-accent-soft,
+    --theme-bubble-user,
+    --theme-bubble-ai,
+    --theme-bubble-rule,
+    --theme-bubble-ink,
+    --theme-code,
+    --theme-code-toolbar,
+    --theme-code-rule,
+    --theme-code-ink,
+    --theme-code-ink-muted,
+    --theme-code-chip,
+    --theme-code-chip-hover,
+    --theme-overlay,
+    --theme-shadow-soft,
+    --theme-shadow-sm,
+    --theme-shadow,
+    --theme-shadow-lg,
+    --theme-shadow-xl,
+    --theme-shadow-2xl,
+    --theme-glow,
+    --theme-glow-strong,
+    --theme-scrim,
+    --theme-scrim-soft,
+    --theme-scrim-top,
+    --theme-scrim-top-alt,
+    --theme-scrim-bottom,
+    --theme-scrim-bottom-alt,
+    --theme-danger,
+    --theme-danger-hover,
+    --theme-danger-soft,
+    --theme-danger-rule,
+    --theme-danger-soft-quiet,
+    --theme-danger-rule-quiet,
+    --theme-danger-glow,
+    --theme-success,
+    --theme-success-soft,
+    --theme-success-rule,
+    --theme-amber,
+    --theme-amber-soft,
+    --theme-input,
+    --theme-input-rule,
+    --theme-input-ink,
+    --theme-placeholder,
+    --theme-tip-bg,
+    --theme-tip-ink,
+    --theme-tip-rule,
+    --theme-dot,
+    --theme-dot-soft,
+    --theme-dot-dim,
+    --theme-sweep-dim,
+    --theme-sweep,
+    --theme-thought-ink,
+    --theme-diagram-node,
+    --theme-diagram-line,
+    --theme-diagram-cluster,
+    --theme-diagram-cluster-line,
+    --theme-ink-soft,
+    --theme-ink-strong-hover,
+    --theme-danger-ink,
+    --theme-amber-hover,
+    --theme-input-focus,
+    --theme-shadow-xs,
+    --theme-code-chip-ink,
+    --theme-table-head,
+    --theme-stroke-ink,
+    --theme-tint-wash,
+    --theme-tint-wash-strong,
+    --theme-selection-soft,
+    --theme-selection-soft-alt,
+    --theme-sky,
+    --theme-sky-ink,
+    --theme-sky-ink-strong,
+    --theme-sky-fill,
+    --theme-sky-soft,
+    --theme-sky-soft-hover,
+    --theme-sky-rule,
+    --theme-sky-rule-strong,
+    --theme-success-deep,
+    --theme-success-deep-rule,
+    --theme-success-deep-ink,
+    --theme-success-deep-ink-strong,
+    --theme-success-deep-icon,
+    --theme-danger-deep,
+    --theme-danger-deep-rule,
+    --theme-danger-deep-ink,
+    --theme-shadow-banner,
+    --theme-badge-fill,
+    --theme-badge-rule,
+    --theme-badge-ink,
+    --theme-rail-active,
+    --theme-rail-mark,
+    --theme-rail-mark-soft,
+    --theme-rail-mark-hover,
+    --theme-rail-muted,
+    --theme-rail-muted-hover,
+    --theme-rail-chip,
+    --theme-ink-dim,
+    --theme-ink-note,
+    --theme-ink-quiet,
+    --theme-ink-trace,
+    --theme-ink-cool,
+    --theme-ink-faint-soft;
+  transition-duration: 380ms;
+  transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+  transition-delay: 0ms;
+}
+
+html[data-theme-motion="off"] {
+  transition: none !important;
+}
+
+/* ── One switch, not many ───────────────────────────────────────────────────
+   `data-theme-switching` is armed by `applyTheme()` for the length of the
+   cross-fade. While it is set, colour-bearing transitions are dropped on every
+   element so each surface takes the root's interpolated token value directly.
+
+   Without this the change reads as two or three separate animations. A themed
+   surface whose className carries its own `transition-colors` re-smooths every
+   per-frame value the root hands it, so it lags the surfaces that have no
+   transition at all. `components/chat-view.tsx` is the visible case: the
+   conversation scroller has `transition-colors duration-500` for the
+   temporary-mode toggle, so the chat background took 500ms to cross-fade while
+   the sidebar, which has no colour transition, took 280ms.
+
+   Opacity, transform and filter are deliberately preserved: the `nova-*` enter
+   animations, the cross-fading sidebar footers and `theme-panel-in` all depend
+   on them. The window is ~400ms and re-armed on every switch, so a stuck
+   attribute is the only failure mode and `applyTheme` clears it on a timer. */
+html[data-theme-switching] body * {
+  transition-property: opacity, transform, filter !important;
+}
+
+/* The document background used to come from `@layer base` painting `body`
+   from the shadcn `--background`, which the `.dark` class on <html> pins to
+   `oklch(0.145 0 0)` = #252525. Every route paints a full-viewport surface
+   over it, so the bug is invisible in the app — but mobile overscroll, a
+   sub-viewport gap, or any surface that fails to reach the edges would flash
+   dark grey beneath a light page. Derive it from the theme instead.
+
+   Deliberately *unlayered*, and deliberately placed here rather than inside
+   the existing `@layer base`: unlayered author CSS outranks every layer, so
+   this wins over `body { @apply bg-background }` without editing that block,
+   and `--theme-canvas` already resolves on the `:root` / `[data-theme]`
+   selectors above no matter what `data-theme` is set to. `color` moves with
+   it: leaving `--foreground` would pin body text to near-white in light mode.
+   In dark the change is #fafafa -> #f4f4f5, below the 2/255 threshold at which
+   it is visible. */
+body {
+  background-color: var(--theme-canvas);
+  color: var(--theme-ink);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   `t-*` UTILITIES
+
+   These live inside `@layer utilities` on purpose. Unlayered author CSS
+   outranks *every* layer, so while this block sat at the top level a bare
+   `t-*` class silently defeated any Tailwind `hover:` / `focus:` /
+   `group-hover:` variant on the same element: `.t-panel` (0,1,0) unlayered beat
+   `.hover\:bg-\[...\]:hover` (0,2,0) layered, so the dialogs' hovers were
+   dead. Inside the layer, ordinary specificity applies and the variant wins.
+
+   The block also sits *after* Tailwind's generated utilities in that same
+   layer, so at equal specificity a `t-*` class deliberately beats a plain
+   colour utility. `twMerge` does not know these names — it passes them through
+   untouched — so this source order is the only thing keeping an element's
+   colour deterministic. Put exactly one `t-*` class per CSS property on an
+   element.
+
+   Variants still do not compose. A hand-written class is not a Tailwind
+   utility, so `hover:t-fill-10` and `md:t-surface-glass-90` generate no rules at
+   all. For a state-dependent colour use an arbitrary value
+   (`hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)]`) or one of
+   the self-contained state classes below, which carry their own pseudo-class.
+   ═══════════════════════════════════════════════════════════════════════════ */
+@layer utilities {
+
+  /* Opt-in per-element colour transition, for surfaces that animate their own
+     colours independently of the token cross-fade (e.g. a floating panel).
+     Deliberately NOT the `transition` shorthand: inside the utilities layer that
+     would clobber a co-located `transition-colors` / `transition-all` /
+     `transition-[...]`. The duration reads `--tw-duration`, which Tailwind's
+     `duration-*` utilities set, so a `duration-200` on the same element still
+     wins. */
+  .t-theme {
+    transition-property: color, background-color, border-color, box-shadow, fill, stroke;
+    transition-duration: var(--tw-duration, 180ms);
+    transition-timing-function: ease;
+  }
+
+  /* ── Background utilities ───────────────────────────────────────────────── */
+  .t-canvas { background-color: var(--theme-canvas); }
+  .t-canvas-alt { background-color: var(--theme-canvas-alt); }
+  .t-canvas-far { background-color: var(--theme-canvas-far); }
+  .t-canvas-deep { background-color: var(--theme-canvas-deep); }
+  .t-surface { background-color: var(--theme-surface); }
+  .t-surface-glass { background-color: color-mix(in srgb, var(--theme-surface) 95%, transparent); }
+  .t-surface-glass-90 { background-color: color-mix(in srgb, var(--theme-surface) 90%, transparent); }
+  .t-panel { background-color: var(--theme-panel); }
+  .t-panel-glass { background-color: color-mix(in srgb, var(--theme-panel) 95%, transparent); }
+  .t-panel-2 { background-color: var(--theme-panel-2); }
+  .t-panel-2-glass { background-color: color-mix(in srgb, var(--theme-panel-2) 95%, transparent); }
+  .t-panel-3 { background-color: var(--theme-panel-3); }
+  .t-panel-3-glass { background-color: color-mix(in srgb, var(--theme-panel-3) 95%, transparent); }
+  .t-panel-3-glass-80 { background-color: color-mix(in srgb, var(--theme-panel-3) 80%, transparent); }
+  .t-panel-4 { background-color: var(--theme-panel-4); }
+  .t-panel-4-glass-30 { background-color: color-mix(in srgb, var(--theme-panel-4) 30%, transparent); }
+  .t-panel-4-glass-40 { background-color: color-mix(in srgb, var(--theme-panel-4) 40%, transparent); }
+  .t-panel-4-glass-50 { background-color: color-mix(in srgb, var(--theme-panel-4) 50%, transparent); }
+  .t-panel-4-glass-60 { background-color: color-mix(in srgb, var(--theme-panel-4) 60%, transparent); }
+  .t-panel-4-glass-70 { background-color: color-mix(in srgb, var(--theme-panel-4) 70%, transparent); }
+  .t-panel-4-glass-80 { background-color: color-mix(in srgb, var(--theme-panel-4) 80%, transparent); }
+  .t-panel-5 { background-color: var(--theme-panel-5); }
+  .t-panel-5-glass-80 { background-color: color-mix(in srgb, var(--theme-panel-5) 80%, transparent); }
+  .t-elevated { background-color: var(--theme-elevated); }
+  .t-elevated-glass { background-color: color-mix(in srgb, var(--theme-elevated) 95%, transparent); }
+  .t-bubble-user {
+    background-color: var(--theme-bubble-user);
+  }
+
+  .t-bubble-ai { background-color: var(--theme-bubble-ai); }
+
+  .t-code { background-color: var(--theme-code); }
+  .t-code-toolbar { background-color: var(--theme-code-toolbar); }
+  .t-input { background-color: var(--theme-input); }
+  .t-scrim { background-color: var(--theme-scrim); }
+  .t-scrim-soft { background-color: var(--theme-scrim-soft); }
+  .t-overlay { background-color: var(--theme-overlay); }
+  .t-tip { background-color: var(--theme-tip-bg); }
+  .t-transparent { background-color: transparent; }
+  .t-tint-wash-strong { background-color: var(--theme-tint-wash-strong); }
+
+  /* ── Text utilities ──────────────────────────────────────────────────────── */
+  .t-ink { color: var(--theme-ink); }
+  .t-ink-strong { color: var(--theme-ink-strong); }
+  .t-ink-muted { color: var(--theme-ink-muted); }
+  .t-ink-soft { color: var(--theme-ink-soft); }
+  .t-ink-faint { color: var(--theme-ink-faint); }
+  .t-ink-subtle { color: var(--theme-ink-subtle); }
+  .t-ink-ghost { color: var(--theme-ink-ghost); }
+  .t-ink-inverse { color: var(--theme-ink-inverse); }
+  .t-ink-on-accent { color: var(--theme-ink-on-accent); }
+  .t-accent { color: var(--theme-accent); }
+  .t-accent-ink { color: var(--theme-accent-ink); }
+  .t-code-ink { color: var(--theme-code-ink); }
+  .t-code-ink-muted { color: var(--theme-code-ink-muted); }
+  .t-code-chip-ink { color: var(--theme-code-chip-ink); }
+  .t-danger { color: var(--theme-danger); }
+  .t-danger-ink { color: var(--theme-danger-ink); }
+  .t-amber { color: var(--theme-amber); }
+  /* Text class, NOT a background like `t-accent-hover` / `t-danger-hover`: the
+     only role for the amber hover step is the locked-model tab's label ink. */
+  .t-amber-hover { color: var(--theme-amber-hover); }
+  .t-success { color: var(--theme-success); }
+  .t-bubble-ink { color: var(--theme-bubble-ink); }
+  .t-input-ink { color: var(--theme-input-ink); }
+  .t-thought-ink { color: var(--theme-thought-ink); }
+  .t-sky-ink { color: var(--theme-sky-ink); }
+  .t-sky-ink-strong { color: var(--theme-sky-ink-strong); }
+  .t-ink-dim { color: var(--theme-ink-dim); }
+  .t-ink-note { color: var(--theme-ink-note); }
+  .t-ink-quiet { color: var(--theme-ink-quiet); }
+  .t-ink-trace { color: var(--theme-ink-trace); }
+  .t-ink-cool { color: var(--theme-ink-cool); }
+  .t-ink-faint-soft { color: var(--theme-ink-faint-soft); }
+  .t-success-deep-ink { color: var(--theme-success-deep-ink); }
+  .t-success-deep-ink-strong { color: var(--theme-success-deep-ink-strong); }
+  .t-success-deep-icon { color: var(--theme-success-deep-icon); }
+  .t-danger-deep-ink { color: var(--theme-danger-deep-ink); }
+  .t-badge-ink { color: var(--theme-badge-ink); }
+  .t-rail-muted { color: var(--theme-rail-muted); }
+
+  .t-placeholder::placeholder {
+    color: var(--theme-placeholder);
+  }
+
+  /* ── Background utilities for tokens that are used as fills ──────────────── */
+  .t-accent-fill { background-color: var(--theme-accent); }
+  .t-accent-hover { background-color: var(--theme-accent-hover); }
+  .t-danger-fill { background-color: var(--theme-danger); }
+  .t-danger-hover { background-color: var(--theme-danger-hover); }
+  .t-danger-soft { background-color: var(--theme-danger-soft); }
+  .t-danger-soft-quiet { background-color: var(--theme-danger-soft-quiet); }
+  .t-success-fill { background-color: var(--theme-success); }
+  .t-success-soft { background-color: var(--theme-success-soft); }
+  .t-amber-fill { background-color: var(--theme-amber); }
+  .t-amber-soft { background-color: var(--theme-amber-soft); }
+  /* `bg-amber-500/15` — a step denser than `--theme-amber-soft` (12%). */
+  .t-amber-soft-15 { background-color: color-mix(in srgb, var(--theme-amber) 15%, transparent); }
+  .t-ink-inverse-fill { background-color: var(--theme-ink-inverse); }
+  .t-ink-strong-fill { background-color: var(--theme-ink-strong); }
+  .t-accent-soft { background-color: var(--theme-accent-soft); }
+  .t-accent-soft-hover { background-color: color-mix(in srgb, var(--theme-accent) 24%, transparent); }
+  .t-code-chip { background-color: var(--theme-code-chip); }
+  .t-code-chip-hover { background-color: var(--theme-code-chip-hover); }
+  .t-danger-glow-fill { background-color: var(--theme-danger-glow); }
+  .t-success-deep { background-color: var(--theme-success-deep); }
+  .t-danger-deep { background-color: var(--theme-danger-deep); }
+  .t-badge { background-color: var(--theme-badge-fill); }
+  .t-rail-active { background-color: var(--theme-rail-active); }
+  .t-rail-mark { background-color: var(--theme-rail-mark); }
+  .t-rail-mark-soft { background-color: var(--theme-rail-mark-soft); }
+  .t-rail-chip { background-color: var(--theme-rail-chip); }
+
+  /* ── Border utilities ────────────────────────────────────────────────────── */
+  .t-rule { border-color: var(--theme-rule); }
+  .t-rule-soft { border-color: var(--theme-rule-soft); }
+  .t-rule-strong { border-color: var(--theme-rule-strong); }
+  .t-code-rule { border-color: var(--theme-code-rule); }
+  .t-bubble-rule { border-color: var(--theme-bubble-rule); }
+  .t-input-rule { border-color: var(--theme-input-rule); }
+  .t-sky-rule { border-color: var(--theme-sky-rule); }
+  .t-sky-rule-strong { border-color: var(--theme-sky-rule-strong); }
+  .t-success-deep-rule { border-color: var(--theme-success-deep-rule); }
+  .t-danger-deep-rule { border-color: var(--theme-danger-deep-rule); }
+  .t-badge-rule { border-color: var(--theme-badge-rule); }
+  .t-diagram-cluster-line { border-color: var(--theme-diagram-cluster-line); }
+  .t-tip-rule { border-color: var(--theme-tip-rule); }
+  .t-danger-rule { border-color: var(--theme-danger-rule); }
+  .t-danger-rule-quiet { border-color: var(--theme-danger-rule-quiet); }
+  .t-success-rule { border-color: var(--theme-success-rule); }
+  .t-accent-rule { border-color: var(--theme-accent); }
+  .t-sky-fill { background-color: var(--theme-sky-fill); }
+  .t-sky { color: var(--theme-sky); }
+  .t-sky-soft { background-color: var(--theme-sky-soft); }
+  .t-diagram-node { background-color: var(--theme-diagram-node); }
+  .t-diagram-cluster { background-color: var(--theme-diagram-cluster); }
+  .t-table-head { background-color: var(--theme-table-head); }
+
+  /* ── Neutral translucent veils (replace `bg-white/N`, `border-white/N`) ───── */
+  .t-fill-03 { background-color: color-mix(in srgb, var(--theme-ink) 3%, transparent); }
+  .t-fill-04 { background-color: color-mix(in srgb, var(--theme-ink) 4%, transparent); }
+  .t-fill-045 { background-color: color-mix(in srgb, var(--theme-ink) 4.5%, transparent); }
+  .t-fill-05 { background-color: color-mix(in srgb, var(--theme-ink) 5%, transparent); }
+  .t-fill-08 { background-color: color-mix(in srgb, var(--theme-ink) 8%, transparent); }
+  .t-fill-10 { background-color: color-mix(in srgb, var(--theme-ink) 10%, transparent); }
+  .t-fill-15 { background-color: color-mix(in srgb, var(--theme-ink) 15%, transparent); }
+  .t-fill-20 { background-color: color-mix(in srgb, var(--theme-ink) 20%, transparent); }
+  .t-fill-25 { background-color: color-mix(in srgb, var(--theme-ink) 25%, transparent); }
+  .t-fill-30 { background-color: color-mix(in srgb, var(--theme-ink) 30%, transparent); }
+  .t-fill-40 { background-color: color-mix(in srgb, var(--theme-ink) 40%, transparent); }
+  .t-fill-60 { background-color: color-mix(in srgb, var(--theme-ink) 60%, transparent); }
+
+  .t-line-05 { border-color: color-mix(in srgb, var(--theme-ink) 5%, transparent); }
+  .t-line-08 { border-color: color-mix(in srgb, var(--theme-ink) 8%, transparent); }
+  .t-line-10 { border-color: color-mix(in srgb, var(--theme-ink) 10%, transparent); }
+  .t-line-15 { border-color: color-mix(in srgb, var(--theme-ink) 15%, transparent); }
+  .t-line-20 { border-color: color-mix(in srgb, var(--theme-ink) 20%, transparent); }
+  .t-line-25 { border-color: color-mix(in srgb, var(--theme-ink) 25%, transparent); }
+  .t-line-30 { border-color: color-mix(in srgb, var(--theme-ink) 30%, transparent); }
+  .t-line-40 { border-color: color-mix(in srgb, var(--theme-ink) 40%, transparent); }
+  .t-line-60 { border-color: color-mix(in srgb, var(--theme-ink) 60%, transparent); }
+
+  /* Translucent *ink*, not a veil. `--theme-ink` steps mirror `text-white/N`;
+     `--theme-ink-strong` steps mirror `text-black/N` on a filled button. */
+  .t-ink-30 { color: color-mix(in srgb, var(--theme-ink) 30%, transparent); }
+  .t-ink-50 { color: color-mix(in srgb, var(--theme-ink) 50%, transparent); }
+  .t-ink-60 { color: color-mix(in srgb, var(--theme-ink) 60%, transparent); }
+  .t-ink-70 { color: color-mix(in srgb, var(--theme-ink) 70%, transparent); }
+  .t-ink-90 { color: color-mix(in srgb, var(--theme-ink) 90%, transparent); }
+  .t-ink-strong-70 { color: color-mix(in srgb, var(--theme-ink-strong) 70%, transparent); }
+  .t-ink-strong-90 { color: color-mix(in srgb, var(--theme-ink-strong) 90%, transparent); }
+
+  /* ── Interaction states ────────────────────────────────────────────────────
+     These are the only self-contained state classes: they paint nothing at rest
+     and resolve on their own pseudo-class, which is what a `t-*` class needs
+     because Tailwind cannot generate a variant for a hand-written class.
+
+     A `t-hover` / `t-hover-strong` / `t-hover-ink` family used to live here. It
+     was removed rather than repaired: nothing in `app/` or `components/` ever
+     referenced it, its `transition` shorthand sat in the same layer as
+     `transition-colors` and would have clobbered it, and every hover in the tree
+     had already been written as `hover:bg-[color-mix(...)]` instead. Shipping an
+     unused class that breaks co-located transitions is a trap, not a feature. */
+  .t-active {
+    background-color: color-mix(in srgb, var(--theme-ink) 16%, transparent);
+  }
+
+  /* ── Gradient utilities ──────────────────────────────────────────────────── */
+  .t-fade-bottom {
+    background-image: linear-gradient(
+      to top,
+      var(--theme-surface) 0%,
+      color-mix(in srgb, var(--theme-surface) 80%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-fade-top {
+    background-image: linear-gradient(
+      to bottom,
+      var(--theme-surface) 0%,
+      color-mix(in srgb, var(--theme-surface) 80%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-top {
+    background-image: linear-gradient(
+      to bottom,
+      var(--theme-scrim-top) 0%,
+      color-mix(in srgb, var(--theme-scrim-top) 80%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-top-alt {
+    background-image: linear-gradient(
+      to bottom,
+      var(--theme-scrim-top-alt) 0%,
+      color-mix(in srgb, var(--theme-scrim-top-alt) 80%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-bottom {
+    background-image: linear-gradient(
+      to top,
+      var(--theme-scrim-bottom) 0%,
+      color-mix(in srgb, var(--theme-scrim-bottom) 95%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-bottom-alt {
+    background-image: linear-gradient(
+      to top,
+      var(--theme-scrim-bottom-alt) 0%,
+      color-mix(in srgb, var(--theme-scrim-bottom-alt) 95%, transparent) 50%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-accent {
+    background-image: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--theme-accent) 18%, transparent) 0%,
+      transparent 100%
+    );
+  }
+
+  .t-grad-left {
+    background-image: linear-gradient(to right, var(--theme-panel-4) 0%, transparent 100%);
+  }
+
+  .t-grad-right {
+    background-image: linear-gradient(to left, var(--theme-panel-4) 0%, transparent 100%);
+  }
+
+  /* ── Shadow utilities ────────────────────────────────────────────────────── */
+  .t-shadow-soft { box-shadow: 0 4px 18px var(--theme-shadow-soft); }
+  .t-shadow-sm { box-shadow: 0 12px 30px var(--theme-shadow-sm); }
+  .t-shadow { box-shadow: 0 12px 40px var(--theme-shadow); }
+  .t-shadow-lg { box-shadow: 0 20px 60px var(--theme-shadow-lg); }
+  .t-shadow-xl { box-shadow: 0 24px 80px var(--theme-shadow-xl); }
+  .t-shadow-2xl { box-shadow: 0 25px 50px -12px var(--theme-shadow-2xl); }
+  .t-shadow-xs { box-shadow: 0 1px 3px 0 var(--theme-shadow-xs), 0 1px 2px -1px var(--theme-shadow-xs); }
+  /* The glow, not a fill. `t-danger-glow-fill` is the background-color of the
+     same token — this is its only shadow-shaped use. */
+  .t-shadow-danger-glow { box-shadow: 0 0 8px var(--theme-danger-glow); }
+  .t-glow { box-shadow: 0 2px 12px var(--theme-glow); }
+  .t-glow-strong { box-shadow: 0 0 10px var(--theme-glow-strong); }
+  .t-shadow-none { box-shadow: none; }
+
+  /* ── Ring, caret, selection ──────────────────────────────────────────────── */
+  .t-ring { --tw-ring-color: var(--theme-accent); }
+  .t-stroke-ink { stroke: var(--theme-stroke-ink); }
+  .t-diagram-line-stroke { stroke: var(--theme-diagram-line); }
+  .t-caret { caret-color: var(--theme-accent); }
+  .t-selection::selection {
+    background-color: var(--theme-accent);
+    color: var(--theme-ink-on-accent);
+  }
+  .t-selection ::selection {
+    background-color: var(--theme-accent);
+    color: var(--theme-ink-on-accent);
+  }
+
+  /* A ~30% text-selection wash, not a solid accent block. The `::selection` pair
+     (self + descendants) mirrors `t-selection`; only the background is set, so
+     the selected glyphs keep whatever colour they already had. */
+  .t-selection-soft::selection { background-color: var(--theme-selection-soft); }
+  .t-selection-soft ::selection { background-color: var(--theme-selection-soft); }
+  .t-selection-soft-alt::selection { background-color: var(--theme-selection-soft-alt); }
+  .t-selection-soft-alt ::selection { background-color: var(--theme-selection-soft-alt); }
+
+  /* ── Theme preview swatch ───────────────────────────────────────────────────
+     `.t-preview` paints a miniature of the real surfaces. It reads overridable
+     `--preview-*` variables that default to the *live* theme, so the switcher can
+     point them at a candidate theme's own token values and render that theme's
+     preview without touching the live page. */
+  .t-preview {
+    --preview-canvas: var(--theme-canvas);
+    --preview-surface: var(--theme-surface);
+    --preview-panel: var(--theme-panel);
+    --preview-bubble: var(--theme-bubble-ai);
+    --preview-code: var(--theme-code);
+    --preview-ink: var(--theme-ink);
+    --preview-muted: var(--theme-ink-muted);
+    --preview-accent: var(--theme-accent);
+    --preview-rule: var(--theme-rule);
+    position: relative;
+    overflow: hidden;
+    flex-shrink: 0;
+    border: 1px solid var(--preview-rule);
+    border-radius: 8px;
+    background-color: var(--preview-canvas);
+  }
+
+  .t-preview__rail {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 26%;
+    background-color: var(--preview-surface);
+    border-right: 1px solid var(--preview-rule);
+  }
+
+  .t-preview__bubble {
+    position: absolute;
+    top: 22%;
+    right: 8%;
+    left: 36%;
+    height: 22%;
+    border-radius: 4px;
+    background-color: var(--preview-bubble);
+  }
+
+  .t-preview__bubble--ai {
+    top: 52%;
+    left: 36%;
+    right: 26%;
+  }
+
+  .t-preview__code {
+    position: absolute;
+    right: 8%;
+    bottom: 10%;
+    left: 36%;
+    height: 26%;
+    border-radius: 4px;
+    background-color: var(--preview-code);
+  }
+
+  .t-preview__accent {
+    position: absolute;
+    top: 8%;
+    left: 5%;
+    width: 5px;
+    height: 5px;
+    border-radius: 999px;
+    background-color: var(--preview-accent);
+  }
+
+  .t-preview__ink {
+    position: absolute;
+    top: 9%;
+    left: 36%;
+    width: 34%;
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--preview-ink);
+  }
+
+  .t-preview__muted {
+    position: absolute;
+    top: 9%;
+    left: 74%;
+    width: 18%;
+    height: 3px;
+    border-radius: 2px;
+    background-color: var(--preview-muted);
+  }
+
+} /* end @layer utilities */
+
+/* Theme panel: grows out of the trigger instead of fading in place.
+   `zoom-in-95` scales from the panel's own centre, so the picker used to pop
+   into existence mid-air. The origin and the travel offset are measured from
+   the trigger's rect and set inline, so the panel reads as coming off the
+   button. Same blur + rise signature as the other nova-* motion. */
+@keyframes theme-panel-in {
+  from {
+    opacity: 0;
+    filter: blur(4px);
+    transform: scale(0.92) translateY(var(--theme-panel-from-y, 6px));
+  }
+  to {
+    opacity: 1;
+    filter: blur(0);
+    transform: scale(1) translateY(0);
+  }
+}
+
+.theme-panel-in {
+  transform-origin: var(--theme-panel-origin-x, 50%) var(--theme-panel-origin-y, 100%);
+  animation: theme-panel-in 220ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
+}
+
 /* Streaming tail animations */
 @keyframes char-blur-in {
   0% {
@@ -602,7 +2783,7 @@
   width: 5px;
   height: 5px;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.9);
+  background: var(--theme-dot);
   animation: typing-indicator-dot 1.2s ease-in-out infinite;
 }
 
@@ -618,11 +2799,11 @@
   color: transparent;
   background-image: linear-gradient(
     90deg,
-    rgba(255, 255, 255, 0.2) 0%,
-    rgba(255, 255, 255, 0.2) 30%,
-    rgba(255, 255, 255, 1) 50%,
-    rgba(255, 255, 255, 0.2) 70%,
-    rgba(255, 255, 255, 0.2) 100%
+    var(--theme-sweep-dim) 0%,
+    var(--theme-sweep-dim) 30%,
+    var(--theme-sweep) 50%,
+    var(--theme-sweep-dim) 70%,
+    var(--theme-sweep-dim) 100%
   );
   background-size: 200% 100%;
   background-clip: text;
@@ -646,7 +2827,7 @@
 }
 
 .typing-indicator--thought .typing-indicator-label {
-  color: #888;
+  color: var(--theme-thought-ink);
   font-size: 11px;
   font-weight: 500;
   letter-spacing: 0;
@@ -655,7 +2836,7 @@
 .typing-indicator--thought .typing-indicator-dot {
   width: 4px;
   height: 4px;
-  background: rgba(255, 255, 255, 0.75);
+  background: var(--theme-dot-soft);
 }
 
 .typing-indicator--thought .typing-indicator-brain {
@@ -689,8 +2870,22 @@
   }
 
   .typing-indicator-label {
-    color: rgba(255, 255, 255, 0.48);
+    color: var(--theme-dot-dim);
     background: none;
+  }
+
+  /* The theme cross-fade is a motion effect; users who asked for less of it
+     get the instant switch instead. */
+  html[data-theme][data-theme-motion] {
+    transition: none;
+  }
+
+  .t-theme {
+    transition: none;
+  }
+
+  .theme-panel-in {
+    animation: none;
   }
 }
 

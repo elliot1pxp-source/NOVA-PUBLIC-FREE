@@ -2,6 +2,7 @@
 
 import { useContext, useEffect, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
+import { getThemeDefinition, useTheme } from "@/lib/theme";
 
 import { StreamingContext } from "./chat-message";
 
@@ -13,6 +14,117 @@ type Props = {
 
 
 const UNSAFE_NODE_CHARS = /[()[\]{}:;#=<>|@]/;
+
+/**
+ * Mermaid paints its own palette into the SVG, so a CSS theme switch cannot
+ * reach it — `.mermaid-output` only re-skins the parts it has `!important`
+ * rules for. `themeVariables` therefore has to be fed real colour values read
+ * off the live tokens, and mermaid has to be re-initialised on a theme change.
+ *
+ * The second member of each pair is the literal this component hardcoded before
+ * the theme layer existed, used verbatim whenever a token cannot be read (SSR,
+ * or `getComputedStyle` throwing). That keeps dark mode byte-identical to the
+ * old behaviour.
+ */
+const DIAGRAM_TOKEN_FALLBACKS = {
+  background: "#0d0d0d",
+  primaryColor: "#1a1a1e",
+  primaryTextColor: "#e8e8e8",
+  primaryBorderColor: "#4a6cf7",
+  secondaryColor: "#141418",
+  tertiaryColor: "#111115",
+  edgeLabelBackground: "#0d0d0d",
+  lineColor: "#6b7280",
+} as const;
+
+/**
+ * Resolves once the theme cross-fade on `<html>` has finished.
+ *
+ * `--theme-*` is registered with `@property`, which is what makes it
+ * interpolatable, and `html[data-theme][data-theme-motion]` then transitions it
+ * for 180ms. `getComputedStyle` during a transition returns the *interpolated*
+ * value, so a read taken from the effect that runs immediately after
+ * `applyTheme()` flips `data-theme` sees a colour that is mostly still the old
+ * palette. Mermaid bakes `themeVariables` into the SVG at `initialize()` time
+ * and only re-reads them when the theme *signature* changes, so that stale
+ * value would stick: the diagram would stay dark in light mode while the
+ * `.mermaid-output` CSS rules around it tracked the theme.
+ *
+ * The wait is driven by the transitions themselves rather than by a timer, so it
+ * is correct in every case without knowing the duration:
+ *
+ *   - a normal switch        -> awaits the running `--theme-*` transitions
+ *   - `prefers-reduced-motion` (the reduced-motion block sets `transition: none`)
+ *                              -> no transitions exist, resolves on the next tick
+ *   - before hydration (`data-theme-motion` not yet set by `ThemeBoot`)
+ *                              -> no transitions exist, resolves on the next tick
+ *   - a switch to the same theme -> nothing transitions, resolves immediately
+ *
+ * `CSSTransition` is feature-detected; where it is missing we fall back to a
+ * delay read from the root's own computed `transition-duration` plus a margin,
+ * so the constant below can never drift out of step with the stylesheet.
+ */
+const THEME_CROSSFADE_FALLBACK_MS = 360;
+
+function fallbackCrossfadeMs(): number {
+  if (typeof window === "undefined") return THEME_CROSSFADE_FALLBACK_MS;
+  const declared = getComputedStyle(document.documentElement).transitionDuration;
+  const longest = declared
+    .split(",")
+    .map((value) => Number.parseFloat(value))
+    .filter((value) => Number.isFinite(value))
+    .reduce((max, value) => Math.max(max, value), 0);
+  // Seconds -> ms, plus enough slack for the final frame to be committed.
+  return Math.max(THEME_CROSSFADE_FALLBACK_MS, Math.round(longest * 1000) + 80);
+}
+
+function whenThemeSettled(): Promise<void> {
+  if (typeof document === "undefined") return Promise.resolve();
+  const root = document.documentElement;
+  const canInspect =
+    typeof (root as any).getAnimations === "function" && typeof CSSTransition !== "undefined";
+  if (!canInspect) {
+    return new Promise((resolve) => setTimeout(resolve, fallbackCrossfadeMs()));
+  }
+  const running = root
+    .getAnimations()
+    .filter(
+      (animation): animation is CSSTransition =>
+        animation instanceof CSSTransition && animation.transitionProperty.startsWith("--theme-")
+    );
+  if (running.length === 0) return Promise.resolve();
+  return Promise.all(running.map((animation) => animation.finished.catch(() => undefined))).then(
+    () => undefined
+  );
+}
+
+/** SSR-safe read of a `--theme-*` custom property off `<html>`. */
+function readThemeToken(token: string, fallback: string): string {
+  if (typeof window === "undefined" || typeof document === "undefined") return fallback;
+  try {
+    const value = getComputedStyle(document.documentElement).getPropertyValue(token).trim();
+    return value || fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function buildDiagramThemeVariables(isDark: boolean) {
+  return {
+    darkMode: isDark,
+    background: readThemeToken("--theme-canvas", DIAGRAM_TOKEN_FALLBACKS.background),
+    primaryColor: readThemeToken("--theme-diagram-node", DIAGRAM_TOKEN_FALLBACKS.primaryColor),
+    primaryTextColor: readThemeToken("--theme-code-ink", DIAGRAM_TOKEN_FALLBACKS.primaryTextColor),
+    primaryBorderColor: readThemeToken("--theme-accent", DIAGRAM_TOKEN_FALLBACKS.primaryBorderColor),
+    secondaryColor: readThemeToken("--theme-panel-4", DIAGRAM_TOKEN_FALLBACKS.secondaryColor),
+    tertiaryColor: readThemeToken("--theme-code", DIAGRAM_TOKEN_FALLBACKS.tertiaryColor),
+    fontFamily: "Inter, sans-serif",
+    fontSize: "11px",
+    roundRadius: 8,
+    edgeLabelBackground: readThemeToken("--theme-canvas", DIAGRAM_TOKEN_FALLBACKS.edgeLabelBackground),
+    lineColor: readThemeToken("--theme-diagram-line", DIAGRAM_TOKEN_FALLBACKS.lineColor),
+  };
+}
 
 const FLOWCHART_HEADER = /^(flowchart|graph)\b/i;
 const VALID_DIRECTIONS = ["tb", "td", "bt", "rl", "lr"];
@@ -187,6 +299,11 @@ export function MermaidDiagram({ code }: Props) {
   
   const isStreaming = useContext(StreamingContext);
 
+  // Mermaid bakes its palette in at initialize() time, so the render effect
+  // below is keyed on the theme and re-initialises + re-renders on a switch.
+  const { theme } = useTheme();
+  const isDark = (getThemeDefinition(theme)?.scheme ?? "dark") === "dark";
+
   
   
   const codeKey = code.trim();
@@ -235,33 +352,35 @@ export function MermaidDiagram({ code }: Props) {
 
     async function render() {
       try {
+        // Every `--theme-*` read below has to happen *after* the cross-fade has
+        // settled — see whenThemeSettled(). Reading earlier bakes an
+        // interpolated (old-palette) value into the SVG and it never recovers.
+        await whenThemeSettled();
+
+        // A newer render superseded this one while we were waiting. Bailing here
+        // matters: `mermaid.initialize` is global and stamps `__initialized`
+        // below, so initialising with the wrong palette would make the effect
+        // that supersedes us skip its own re-initialisation.
+        if (cancelled) return;
+
         const mermaidModule = await import("mermaid");
         const mermaid = mermaidModule.default;
         
         
         
         
-        if (!(mermaid as any).__initialized) {
+        // Stamped with the theme it was initialized for, so a theme switch
+        // re-initializes exactly once instead of being skipped by the old
+        // boolean flag.
+        // Mermaid spells its light theme "default"; "light" is not a valid id.
+        const themeSignature = isDark ? "dark" : "light";
+        const mermaidTheme = isDark ? "dark" : "default";
+        if ((mermaid as any).__initialized !== themeSignature) {
           mermaid.initialize({
             startOnLoad: false,
             suppressErrorRendering: true, 
-            theme: "dark",
-            themeVariables: {
-              darkMode: true,
-              background: "#0d0d0d",
-              primaryColor: "#1a1a1e",
-              primaryTextColor: "#e8e8e8",
-              primaryBorderColor: "#4a6cf7",
-              secondaryColor: "#141418",
-              tertiaryColor: "#111115",
-              fontFamily: "Inter, sans-serif",
-              fontSize: "11px",
-              
-              roundRadius: 8,
-              
-              edgeLabelBackground: "#0d0d0d",
-              lineColor: "#6b7280",
-            },
+            theme: mermaidTheme,
+            themeVariables: buildDiagramThemeVariables(isDark),
             securityLevel: "loose",
             flowchart: {
               useMaxWidth: true,
@@ -272,7 +391,7 @@ export function MermaidDiagram({ code }: Props) {
               padding: 8,
             },
           });
-          (mermaid as any).__initialized = true;
+          (mermaid as any).__initialized = themeSignature;
         }
 
         const renderOnce = async (src: string) => {
@@ -365,12 +484,12 @@ export function MermaidDiagram({ code }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [debouncedKey]);
+  }, [debouncedKey, isDark]);
 
   return (
     <div
       className={cn(
-        "w-full rounded-2xl border border-white/10 bg-[#0d0d11]/95 p-3 sm:p-4 backdrop-blur-2xl"
+        "w-full rounded-2xl t-rule-soft t-elevated-glass p-3 sm:p-4 backdrop-blur-2xl"
       )}
     >
       {svg ? (
@@ -380,16 +499,16 @@ export function MermaidDiagram({ code }: Props) {
         />
       ) : showRaw ? (
         <div className="flex flex-col items-center gap-1.5 text-center">
-          <span className="text-[#8c8f9c] text-[11px] font-medium">
+          <span className="t-ink-muted text-[11px] font-medium">
             Diagram source
           </span>
-          <pre className="text-[10px] text-[#c1c5d0] font-mono whitespace-pre-wrap break-words max-w-full bg-white/[0.03] border border-white/10 rounded-lg p-2.5">
+          <pre className="text-[10px] t-ink-cool font-mono whitespace-pre-wrap break-words max-w-full t-fill-03 t-rule-soft rounded-lg p-2.5">
             {code}
           </pre>
         </div>
       ) : (
         <div className="flex items-center justify-center py-4">
-          <div className="h-5 w-5 animate-spin rounded-full border-2 border-[#4a6cf7] border-t-transparent" />
+          <div className="h-5 w-5 animate-spin rounded-full border-2 t-accent-rule border-t-transparent" />
         </div>
       )}
     </div>

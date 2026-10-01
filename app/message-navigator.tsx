@@ -48,7 +48,7 @@ export function MessageNavigator({
       tabIndex={0}
       role="navigation"
       aria-label="Jump to message"
-      className="fixed right-2 sm:right-4 top-1/2 -translate-y-1/2 z-30 flex flex-col items-end rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+      className="fixed right-2 sm:right-4 top-1/2 -translate-y-1/2 z-30 flex flex-col items-end rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--theme-ink-strong)_60%,transparent)]"
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
       onFocus={() => setIsHovered(true)}
@@ -65,14 +65,14 @@ export function MessageNavigator({
                 onClick={() => onSelect(item.id)}
                 aria-label={item.text}
                 aria-current={isActive ? "true" : undefined}
-                className="group rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                className="group rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--theme-ink-strong)_60%,transparent)]"
                 data-tooltip={item.text}
               >
                 <div
                   className={`h-[2px] sm:h-[2.5px] rounded-full transition-all duration-200 ${
                     isActive
-                      ? "w-3 sm:w-3.5 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
-                      : "w-2 sm:w-2.5 bg-neutral-600/70 hover:bg-neutral-300 hover:w-3 sm:hover:w-3.5"
+                      ? "w-3 sm:w-3.5 t-rail-active t-shadow-danger-glow"
+                      : "w-2 sm:w-2.5 t-rail-mark-soft hover:bg-[var(--theme-rail-mark-hover)] hover:w-3 sm:hover:w-3.5"
                   }`}
                 />
               </button>
@@ -83,7 +83,7 @@ export function MessageNavigator({
 
       
       {isHovered && (
-        <div className="w-[220px] sm:w-[280px] max-h-[70vh] sm:max-h-[75vh] overflow-y-auto no-scrollbar bg-[#1c1c1e]/95 border border-white/10 rounded-xl sm:rounded-2xl p-3 sm:p-4 shadow-2xl backdrop-blur-xl transition-all duration-200 flex flex-col gap-1.5 sm:gap-2">
+        <div className="w-[220px] sm:w-[280px] max-h-[70vh] sm:max-h-[75vh] overflow-y-auto no-scrollbar t-panel-3-glass t-rule-soft rounded-xl sm:rounded-2xl p-3 sm:p-4 t-shadow-2xl backdrop-blur-xl transition-all duration-200 flex flex-col gap-1.5 sm:gap-2">
           {items.map((item) => {
             const isActive = item.id === activeId;
             return (
@@ -92,19 +92,19 @@ export function MessageNavigator({
                 type="button"
                 onClick={() => onSelect(item.id)}
                 aria-current={isActive ? "true" : undefined}
-                className="flex items-center justify-between w-full text-left group gap-2 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg transition-colors hover:bg-white/5 cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-white/60"
+                className="flex items-center justify-between w-full text-left group gap-2 py-1 px-1.5 sm:py-1.5 sm:px-2 rounded-lg transition-colors hover:bg-[color-mix(in_srgb,var(--theme-ink)_5%,transparent)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--theme-ink-strong)_60%,transparent)]"
               >
                 <div className="flex items-center gap-1.5 sm:gap-2 truncate pr-1.5">
                   {item.badge && (
-                    <span className="text-[9px] sm:text-[10px] bg-neutral-800 text-neutral-400 px-1 sm:px-1.5 py-0.5 rounded font-mono shrink-0 border border-white/5">
+                    <span className="text-[9px] sm:text-[10px] t-rail-chip t-rail-muted px-1 sm:px-1.5 py-0.5 rounded font-mono shrink-0 t-line-05">
                       {item.badge}
                     </span>
                   )}
                   <span
                     className={`text-[11px] sm:text-xs truncate transition-colors ${
                       isActive
-                        ? "text-white font-medium"
-                        : "text-neutral-400 group-hover:text-neutral-200"
+                        ? "t-ink-strong font-medium"
+                        : "t-rail-muted group-hover:text-[var(--theme-rail-muted-hover)]"
                     }`}
                   >
                     {item.text}
@@ -115,8 +115,8 @@ export function MessageNavigator({
                 <div
                   className={`h-[2px] sm:h-[2.5px] shrink-0 rounded-full transition-all duration-200 ${
                     isActive
-                      ? "w-3 sm:w-3.5 bg-red-500 shadow-[0_0_8px_rgba(239,68,68,0.6)]"
-                      : "w-2 sm:w-2.5 bg-neutral-600 group-hover:bg-neutral-400"
+                      ? "w-3 sm:w-3.5 t-rail-active t-shadow-danger-glow"
+                      : "w-2 sm:w-2.5 t-rail-mark group-hover:bg-[var(--theme-rail-muted)]"
                   }`}
                 />
               </button>

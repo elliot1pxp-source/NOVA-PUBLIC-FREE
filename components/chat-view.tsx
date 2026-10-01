@@ -6,7 +6,7 @@ import Image from "next/image";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, type UIMessage } from "ai";
 import { Zap, Shield, Code2, AlertTriangle, Send, Ghost, Check } from "lucide-react";
-import { ChatInput, PendingAttachment } from "./chat-input";
+import { ChatInput, type MessageAttachmentPreview, PendingAttachment } from "./chat-input";
 import { ChatMessage, TypingIndicator } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
 import { cn } from "@/lib/utils";
@@ -15,7 +15,7 @@ import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
 
-import { getSupportedAttachmentMimeType, isImageMimeType, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
+import { decodeTextAttachment, getSupportedAttachmentMimeType, isImageMimeType, isNonTextMedia, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
 import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
 import { grantLocalTelegramBonus, hasLocalTelegramBonus, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
 
@@ -71,7 +71,7 @@ function ModelSwitcher({
   compact?: boolean;
 }) {
   return (
-    <div className="relative flex items-center gap-1 bg-[#121215]/80 backdrop-blur-xl border border-white/10 shadow-2xl shadow-black/60 rounded-full p-1 transition-all duration-300">
+    <div className="relative flex items-center gap-1 t-panel-5-glass-80 backdrop-blur-xl border t-rule-soft shadow-2xl shadow-[color:var(--theme-shadow)] rounded-full p-1 transition-all duration-300">
       {MODEL_TABS.map((tab) => {
         const isPaidOnly = isPaidOnlyModel(tab.id);
         const isActive = model === tab.id;
@@ -92,10 +92,10 @@ function ModelSwitcher({
               "flex items-center rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
               compact ? "gap-1 px-3 py-1.5 sm:px-4 sm:py-1.5" : "gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2",
               isActive
-                ? "bg-white/15 text-white shadow-inner border border-white/20"
+                ? "t-fill-15 t-ink-strong shadow-inner border t-line-20"
                 : isLocked
-                  ? "text-amber-400 hover:text-amber-300 hover:bg-amber-500/10"
-                  : "text-slate-400 hover:text-slate-200 hover:bg-white/[0.04]"
+                  ? "t-amber hover:text-[var(--theme-amber-hover)] hover:bg-[var(--theme-amber-soft)]"
+                  : "t-ink-muted hover:text-[var(--theme-ink)] hover:bg-[var(--theme-ink)]/5"
             )}
           >
             {tab.icon}
@@ -298,6 +298,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
    * just no longer displayed on the DeepThink button.
    */
   const [attachments, setAttachments] = useState<PendingAttachment[]>([]);
+  const [messageAttachmentPreview, setMessageAttachmentPreview] = useState<MessageAttachmentPreview | null>(null);
   const [attachmentError, setAttachmentError] = useState("");
   const [existingFiles, setExistingFiles] = useState<ChatFile[]>([]);
   const [freeTierStatus, setFreeTierStatus] = useState<{
@@ -1176,17 +1177,38 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     }
   }, [messages, onFirstMessage, isActive]);
 
-  const handleAddFiles = useCallback((files: FileList | null) => {
+  const handleAddFiles = useCallback(async (files: FileList | null) => {
     if (!files || files.length === 0) return;
 
     const acceptedFiles: File[] = [];
     let errorMsg = "";
 
     for (const file of Array.from(files)) {
-      const mimeType = getSupportedAttachmentMimeType({ mimeType: file.type, filename: file.name });
-      if (!mimeType) {
-        errorMsg = `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+      let mimeType = getSupportedAttachmentMimeType({ mimeType: file.type, filename: file.name });
+      let acceptedFile = file;
+      const validation = validateFileSize(file);
+      if (!validation.valid) {
+        errorMsg = validation.error || `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
         continue;
+      }
+
+      if (!mimeType) {
+        if (isNonTextMedia(file.type, file.name)) {
+          errorMsg = `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+          continue;
+        }
+        try {
+          const content = decodeTextAttachment(await file.arrayBuffer());
+          if (content === null) {
+            errorMsg = `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+            continue;
+          }
+          mimeType = "text/plain";
+          acceptedFile = new File([content], file.name, { type: mimeType, lastModified: file.lastModified });
+        } catch {
+          errorMsg = `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
+          continue;
+        }
       }
 
       if (isImageMimeType(mimeType)) {
@@ -1194,12 +1216,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         continue;
       }
 
-      const validation = validateFileSize(file);
-      if (!validation.valid) {
-        errorMsg = validation.error || `Unsupported file type. ${SUPPORTED_ATTACHMENT_DESCRIPTION}`;
-        continue;
-      }
-      acceptedFiles.push(file);
+      acceptedFiles.push(acceptedFile);
     }
 
     const batch = validateAttachmentBatch(acceptedFiles);
@@ -1274,6 +1291,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       return combined;
     });
   }, []);
+
+  const handlePreviewMessageAttachment = useCallback((file: MessageAttachmentPreview) => {
+    const savedFile = existingFiles.find(
+      (candidate) => candidate.name === file.name && candidate.mimeType === file.mimeType
+    ) ?? existingFiles.find((candidate) => candidate.name === file.name);
+    const dataUrl = file.dataUrl || savedFile?.dataUrl;
+    if (!dataUrl) return;
+    setMessageAttachmentPreview({ ...file, dataUrl });
+  }, [existingFiles]);
 
   const handleSubmit = async () => {
     if ((!input.trim() && attachments.length === 0) || isLoading) return;
@@ -1621,9 +1647,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const isEmpty = messages.length === 0;
 
   return (
-    <div ref={chatViewRef} className={cn("relative flex flex-col h-full w-full text-slate-100 overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "bg-[#14161a] selection:bg-slate-400/30" : "bg-[#09090b] selection:bg-red-500/30")}>
+    <div ref={chatViewRef} className={cn("relative flex flex-col h-full w-full t-ink overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "t-canvas-alt t-selection-soft-alt" : "t-canvas-deep t-selection-soft")}>
       
-      <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-slate-200/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-red-900/10 via-transparent to-transparent opacity-100")} />
+      <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-ink)]/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-tint-wash)] via-transparent to-transparent opacity-100")} />
 
       
       {isEmpty ? (
@@ -1653,7 +1679,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             landingConfigReady ? "nova-welcome-enter" : "invisible"
           )}>
           
-          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[560px] h-[560px] rounded-full blur-[120px] pointer-events-none transition-colors", landingConfigReady && "animate-in fade-in duration-500 delay-75 fill-mode-both", temporaryMode ? "bg-slate-300/10" : "bg-red-500/10")} />
+          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full blur-[150px] pointer-events-none transition-colors", landingConfigReady && "animate-in fade-in duration-500 delay-75 fill-mode-both", temporaryMode ? "t-fill-10" : "t-tint-wash-strong")} />
 
           
           <div className={cn("flex flex-col items-center gap-2.5 text-center", landingConfigReady && "nova-welcome-stagger-1")}>
@@ -1665,25 +1691,25 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 height={32}
                 loading="eager"
                 fetchPriority="high"
-                className="rounded-lg sm:rounded-xl w-9 h-9 sm:w-11 sm:h-11 shadow-lg shadow-black/40"
+                className="w-9 h-9 sm:w-11 sm:h-11 mix-blend-screen"
               />
-              <h1 className="text-xl sm:text-[28px] font-semibold tracking-tight text-white">
+              <h1 className="text-xl sm:text-[28px] font-semibold tracking-tight t-ink-strong">
                 Start chatting with NOVA
               </h1>
             </div>
 
           
             {temporaryMode ? (
-              <div className="flex items-center gap-1.5 text-slate-300 text-xs font-medium">
+              <div className="flex items-center gap-1.5 t-ink text-xs font-medium">
                 <Ghost className="w-3.5 h-3.5" />
                 <span>Temporary Mode Active</span>
               </div>
             ) : showWelcomeSubtitle && welcomeSubtitle.trim().length > 0 ? (
-              <p className="max-w-md text-xs sm:text-[13px] text-[#8c8f9c] leading-relaxed">
+              <p className="max-w-md text-xs sm:text-[13px] t-ink-muted leading-relaxed">
                 {welcomeSubtitle}
               </p>
             ) : (
-              <p className="max-w-md text-xs sm:text-[13px] text-[#5e616e] leading-relaxed select-none">
+              <p className="max-w-md text-xs sm:text-[13px] t-ink-faint leading-relaxed select-none">
                 Ask anything. Attach files, search the web, or enable DeepThink for harder questions.
               </p>
             )}
@@ -1718,6 +1744,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               onRemoveAttachment={handleRemoveAttachment}
               existingFiles={existingFiles}
               onAttachExistingFile={handleAttachExistingFile}
+              messageAttachmentPreview={messageAttachmentPreview}
               freeTierStatus={freeTierStatus}
               showFreeTierUsage={showFreeTierUsage}
               freeTierStatusError={freeTierStatusError}
@@ -1726,16 +1753,16 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             />
             </div>
             {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
-              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center justify-between gap-3 rounded-2xl border border-sky-400/15 bg-sky-950/20 px-4 py-2.5 shadow-lg shadow-sky-950/20 backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
-                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug text-sky-200/90">
+              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center justify-between gap-3 rounded-2xl border t-sky-rule t-sky-fill px-4 py-2.5 shadow-lg shadow-[color:var(--theme-sky-fill)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug t-sky-ink">
                   Join the Telegram group to unlock{" "}
-                  <span className="font-semibold text-sky-100">+{TELEGRAM_BONUS_MESSAGES} messages</span>
+                  <span className="font-semibold t-sky-ink-strong">+{TELEGRAM_BONUS_MESSAGES} messages</span>
                 </p>
                 <button
                   type="button"
                   onClick={handleTelegramJoin}
                   disabled={telegramCountdown !== null}
-                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-sky-300/40 bg-sky-400/15 px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold text-sky-100 transition-all hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-70"
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-full border t-sky-rule-strong t-sky-soft px-3.5 py-1.5 text-[11px] sm:text-xs font-semibold t-sky-ink-strong transition-all hover:bg-[var(--theme-sky-soft-hover)] disabled:cursor-wait disabled:opacity-70"
                 >
                   {telegramCountdown !== null ? `Checking… ${telegramCountdown}s` : <><Send className="h-3.5 w-3.5" /> Join</>}
                 </button>
@@ -1743,18 +1770,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </div>
             )}
             {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
-              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center gap-2 rounded-2xl border border-emerald-500/20 bg-emerald-950/20 px-4 py-2.5 shadow-lg shadow-emerald-950/20 backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
-                <Check className="h-3.5 w-3.5 shrink-0 text-emerald-300" />
-                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug text-emerald-200/90">
+              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center gap-2 rounded-2xl border t-success-deep-rule t-success-deep px-4 py-2.5 shadow-lg shadow-[color:var(--theme-success-deep)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+                <Check className="h-3.5 w-3.5 shrink-0 t-success-deep-icon" />
+                <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug t-success-deep-ink">
                   Telegram bonus unlocked —{" "}
-                  <span className="font-semibold text-emerald-100">
+                  <span className="font-semibold t-success-deep-ink-strong">
                     {freeTierStatus ? `${freeTierStatus.limit}` : `+${TELEGRAM_BONUS_MESSAGES}`} messages
                   </span>{" "}
                   available in this chat.
                 </p>
               </div>
             )}
-            <p className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-12 right-24 px-2 text-center text-[10px] leading-relaxed text-[#5e616e] z-10 sm:left-0 sm:right-24">
+            <p className="absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] left-12 right-24 px-2 text-center text-[10px] leading-relaxed t-ink-faint z-10 sm:left-0 sm:right-24">
               By chatting with NOVA, you agree that you use this service entirely at your own risk.
             </p>
 </div>
@@ -1778,7 +1805,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             width={40}
             height={40}
             loading="eager"
-            className="h-9 w-9 object-contain"
+            className="h-9 w-9 rounded-full object-cover"
           />
         </div>
         </>
@@ -1809,8 +1836,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </div>
 
               {temporaryMode && (
-                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-slate-800/80 border border-slate-700/60 backdrop-blur-md text-[11px] font-medium text-slate-300 shadow-lg animate-in fade-in duration-200 pointer-events-auto">
-                  <Ghost className="w-3.5 h-3.5 text-slate-300" />
+                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full t-badge border t-badge-rule backdrop-blur-md text-[11px] font-medium t-badge-ink shadow-lg animate-in fade-in duration-200 pointer-events-auto">
+                  <Ghost className="w-3.5 h-3.5 t-badge-ink" />
                   <span>Temporary</span>
                 </div>
               )}
@@ -1818,7 +1845,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           {/* Background Fade Elements */}
-          <div className={cn("absolute top-0 left-0 right-0 h-16 bg-gradient-to-b z-10 pointer-events-none transition-colors duration-500", temporaryMode ? "from-[#14161a] via-[#14161a]/80 to-transparent" : "from-[#09090b] via-[#09090b]/80 to-transparent")} />
+          <div className={cn("absolute top-0 left-0 right-0 h-16 z-10 pointer-events-none transition-colors duration-500", temporaryMode ? "t-grad-top-alt" : "t-grad-top")} />
 
           
           <div
@@ -1873,6 +1900,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                       interrupted={isLastAssistant ? interruptedKind : undefined}
                       disableActions={isLoading}
                       showThinkingContext={showThinkingContext}
+                      onOpenAttachment={handlePreviewMessageAttachment}
                       animateIn={!noAnimateIdsRef.has(message.id)}
                     />
                   </div>
@@ -1893,8 +1921,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               
               {displayError && (
                 <div className="flex gap-3 w-full max-w-3xl mx-auto py-3">
-                  <div className="flex items-center gap-2.5 text-xs sm:text-sm leading-relaxed text-red-400 bg-red-950/30 border border-red-900/50 rounded-xl px-4 py-3 backdrop-blur-md shadow-lg shadow-black/20">
-                    <AlertTriangle className="w-4 h-4 shrink-0 text-red-400" />
+                  <div className="flex items-center gap-2.5 text-xs sm:text-sm leading-relaxed t-danger-deep-ink t-danger-deep border t-danger-deep-rule rounded-xl px-4 py-3 backdrop-blur-md shadow-lg shadow-[color:var(--theme-shadow-banner)]">
+                    <AlertTriangle className="w-4 h-4 shrink-0 t-danger-deep-ink" />
                     <span>{displayError}</span>
                   </div>
                 </div>
@@ -1913,7 +1941,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           )}
 
           
-          <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none bg-gradient-to-t pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "from-[#17191d] via-[#17191d]/95 to-transparent" : "from-[#09090b] via-[#09090b]/95 to-transparent")}>
+          <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "t-grad-bottom-alt" : "t-grad-bottom")}>
             <div className="pointer-events-auto max-w-3xl mx-auto nova-conversation-enter">
               <ChatInput
                 input={input}
@@ -1933,6 +1961,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 onRemoveAttachment={handleRemoveAttachment}
                 existingFiles={existingFiles}
                 onAttachExistingFile={handleAttachExistingFile}
+                messageAttachmentPreview={messageAttachmentPreview}
                 freeTierStatus={freeTierStatus}
                 showFreeTierUsage={showFreeTierUsage}
                 freeTierStatusError={freeTierStatusError}

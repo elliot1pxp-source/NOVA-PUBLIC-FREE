@@ -1,9 +1,21 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { IBM_Plex_Mono, Source_Serif_4 } from "next/font/google";
 import { isAdminAuthorizedFromHeaders } from "@/lib/admin-auth";
 import AdminConsole from "./admin-console";
 
 export const dynamic = "force-dynamic";
+
+const adminMono = IBM_Plex_Mono({
+  subsets: ["latin"],
+  weight: ["400", "500", "600"],
+  variable: "--font-admin-mono",
+});
+
+const adminSerif = Source_Serif_4({
+  subsets: ["latin"],
+  variable: "--font-admin-serif",
+});
 
 /**
  * Server-side gate for the admin control room.
@@ -29,5 +41,9 @@ export default async function AdminGatePage() {
     redirect("/gihreheiedjvdkvhdkjpp1/login");
   }
 
-  return <AdminConsole />;
+  return (
+    <div className={`${adminMono.variable} ${adminSerif.variable}`}>
+      <AdminConsole />
+    </div>
+  );
 }

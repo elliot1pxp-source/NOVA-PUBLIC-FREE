@@ -9,7 +9,7 @@ import {
 } from "ai";
 import {
   scrapeSearchResults,
-  searchSearXNG,
+  searchWeb,
   type SearchResult,
 } from "@/app/api/search/route";
 import {
@@ -102,9 +102,6 @@ function isChatStart(messages: UIMessage[]): boolean {
 type GlobalSettings = {
   MAIN_BASED_URL_KEY?: string;
   FALLBACK_API_KEY?: string;
-  SEARXNG_URL?: string;
-  SEARXNG_FALLBACK_URLS?: string;
-  SEARXNG_API_KEY?: string;
   MAIN_BASED_URL?: string;
   FALLBACK_BASED_URL?: string;
   useFallbackAsPrimary?: boolean;
@@ -247,9 +244,6 @@ export async function POST(req: Request) {
     
     let apiKey = getServerEnvValue("MAIN_BASED_URL_KEY");
     let fallbackApiKey = getServerEnvValue("FALLBACK_API_KEY");
-    let searxngUrl = getServerEnvValue("SEARXNG_URL");
-    let searxngFallbackUrls = getServerEnvValue("SEARXNG_FALLBACK_URLS");
-    let searxngApiKey = getServerEnvValue("SEARXNG_API_KEY");
     let primaryBaseURL = getServerEnvValue("MAIN_BASED_URL");
     let fallbackBaseURL = getServerEnvValue("FALLBACK_BASED_URL");
     let useFallbackAsPrimary = false;
@@ -266,9 +260,6 @@ export async function POST(req: Request) {
       globalSettings.thinkEffortDefaults ?? DEFAULT_THINKING_EFFORT;
     if (globalSettings.MAIN_BASED_URL_KEY) apiKey = globalSettings.MAIN_BASED_URL_KEY;
     if (globalSettings.FALLBACK_API_KEY) fallbackApiKey = globalSettings.FALLBACK_API_KEY;
-    if (globalSettings.SEARXNG_URL) searxngUrl = globalSettings.SEARXNG_URL;
-    if (globalSettings.SEARXNG_FALLBACK_URLS) searxngFallbackUrls = globalSettings.SEARXNG_FALLBACK_URLS;
-    if (globalSettings.SEARXNG_API_KEY) searxngApiKey = globalSettings.SEARXNG_API_KEY;
     if (globalSettings.MAIN_BASED_URL) primaryBaseURL = globalSettings.MAIN_BASED_URL;
     if (globalSettings.FALLBACK_BASED_URL) fallbackBaseURL = globalSettings.FALLBACK_BASED_URL;
     useFallbackAsPrimary = Boolean(globalSettings.useFallbackAsPrimary);
@@ -749,7 +740,7 @@ export async function POST(req: Request) {
                     });
                     try {
                       const results = query
-                        ? (await searchSearXNG(query, searxngUrl, searxngApiKey, 20, searxngFallbackUrls)).map(
+                        ? (await searchWeb(query, 20)).map(
                             (result, index) => ({ ...result, searchIndex: index + 1 })
                           )
                         : [];

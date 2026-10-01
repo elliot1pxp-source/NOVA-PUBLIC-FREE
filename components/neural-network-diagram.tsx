@@ -13,8 +13,8 @@ function Node({ active }: { active?: boolean }) {
       className={cn(
         "flex h-5 w-5 items-center justify-center rounded-full border text-[9px] font-bold transition-all",
         active
-          ? "border-white bg-white/25 text-black shadow-[0_0_10px_rgba(255,255,255,0.5)]"
-          : "border-white/30 bg-white/5 text-white/60"
+          ? "border-[var(--theme-ink-strong)] t-fill-25 t-ink-inverse t-glow-strong"
+          : "t-line-30 t-fill-05 t-ink-60"
       )}
     >
       <span className="sr-only">node</span>
@@ -31,12 +31,12 @@ export function NeuralNetworkDiagram() {
   ];
 
   return (
-    <div className="w-full rounded-2xl border border-white/10 bg-[#0d0d11]/95 p-4 sm:p-6 backdrop-blur-2xl">
+    <div className="w-full rounded-2xl border t-rule-soft t-elevated-glass p-4 sm:p-6 backdrop-blur-2xl">
 
       <div className="flex flex-wrap items-start justify-center gap-6 sm:gap-8">
         {columns.map((col, colIdx) => (
           <div key={colIdx} className="flex flex-col items-center">
-            <span className="mb-2 text-[10px] font-mono font-bold uppercase tracking-wider text-[#8c8f9c]">
+            <span className="mb-2 text-[10px] font-mono font-bold uppercase tracking-wider t-ink-muted">
               {col.label}
             </span>
 
@@ -50,7 +50,7 @@ export function NeuralNetworkDiagram() {
             {}
             <WeightLines nodeCount={col.nodeCount} />
 
-            <span className="mt-1 text-[10px] font-mono font-bold uppercase tracking-wider text-[#8c8f9c]">
+            <span className="mt-1 text-[10px] font-mono font-bold uppercase tracking-wider t-ink-muted">
               [Weights]
             </span>
           </div>
@@ -78,11 +78,11 @@ function WeightLines({ nodeCount }: { nodeCount: number }) {
     lines.push(
       <line
         key={i}
+        className="t-stroke-ink"
         x1={x}
         y1={nodeY}
         x2={convergeX}
         y2={convergeY}
-        stroke="rgba(255,255,255,0.6)"
         strokeWidth="1.5"
         strokeDasharray="4 3"
         strokeOpacity={opacity}

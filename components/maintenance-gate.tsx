@@ -137,7 +137,7 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
   
   
   if (!checked) {
-    return <div className="fixed inset-0 bg-[#0d0d0d]" aria-hidden />;
+    return <div className="fixed inset-0 t-canvas" aria-hidden />;
   }
 
   
@@ -151,17 +151,17 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
   const message = state.message.trim().length > 0 ? state.message : DEFAULT_MAINTENANCE_MESSAGE;
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center bg-[#0d0d0d] px-6">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center t-canvas px-6">
       <div className="flex max-w-md flex-col items-center text-center">
-        <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border border-white/10 bg-white/[0.04]">
-          <Wrench className="h-8 w-8 text-[#8c8f9c]" />
+        <div className="mb-6 flex h-16 w-16 items-center justify-center rounded-2xl border t-rule-soft t-fill-05">
+          <Wrench className="h-8 w-8 t-ink-muted" />
         </div>
-        <h1 className="text-2xl font-semibold text-white">Under Maintenance</h1>
-        <div className="mt-3 flex items-center gap-2 text-sm text-[#8c8f9c]">
+        <h1 className="text-2xl font-semibold t-ink-strong">Under Maintenance</h1>
+        <div className="mt-3 flex items-center gap-2 text-sm t-ink-muted">
           <Clock className="h-4 w-4" />
           <span>{message}</span>
         </div>
-        <p className="mt-8 text-xs text-[#5e616e]">Thank you for your patience.</p>
+        <p className="mt-8 text-xs t-ink-faint">Thank you for your patience.</p>
       </div>
     </div>
   );

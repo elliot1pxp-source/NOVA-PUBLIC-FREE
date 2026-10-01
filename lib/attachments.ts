@@ -217,6 +217,35 @@ function normalizedMimeType(mimeType: string | undefined) {
   return aliases[normalized] ?? normalized;
 }
 
+const NON_TEXT_MEDIA_EXTENSIONS = new Set([
+  "aac", "aif", "aiff", "avif", "avi", "bmp", "flac", "gif", "heic", "heif",
+  "jpeg", "jpg", "m4a", "m4v", "mkv", "mov", "mp3", "mp4", "mpeg", "mpg",
+  "ogg", "opus", "png", "tif", "tiff", "wav", "webm", "webp", "wma", "wmv",
+]);
+
+export function isNonTextMedia(mimeType: string | undefined, filename: string | undefined): boolean {
+  const normalized = normalizedMimeType(mimeType);
+  const extension = filename?.split(".").pop()?.toLowerCase() ?? "";
+  return normalized.startsWith("image/") || normalized.startsWith("audio/") || normalized.startsWith("video/") || NON_TEXT_MEDIA_EXTENSIONS.has(extension);
+}
+
+export function decodeTextAttachment(buffer: ArrayBuffer): string | null {
+  const bytes = new Uint8Array(buffer);
+  const encoding = bytes[0] === 0xff && bytes[1] === 0xfe
+    ? "utf-16le"
+    : bytes[0] === 0xfe && bytes[1] === 0xff
+      ? "utf-16be"
+      : "utf-8";
+
+  try {
+    const content = new TextDecoder(encoding, { fatal: true }).decode(buffer).replace(/^\uFEFF/, "");
+    if (/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/.test(content)) return null;
+    return content;
+  } catch {
+    return null;
+  }
+}
+
 function mimeTypeFromFilename(filename: string | undefined) {
   const extension = filename?.split(".").pop()?.toLowerCase();
   return extension ? EXTENSION_TO_MIME_TYPE[extension] : undefined;
@@ -231,6 +260,7 @@ export function getSupportedAttachmentMimeType({
 }) {
   const normalized = normalizedMimeType(mimeType);
   if (SUPPORTED_ATTACHMENT_MIME_TYPES.has(normalized)) return normalized;
+  if (normalized.startsWith("text/")) return "text/plain";
 
   
   

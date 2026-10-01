@@ -402,7 +402,7 @@ export default function Home() {
       {isReady ? (
         <>
           <div
-            className="app-shell flex h-screen w-full overflow-hidden bg-[#0d0d0d]"
+            className="app-shell flex h-screen w-full overflow-hidden t-canvas"
             onCopy={(event) => {
               if (!isCopyableTarget(event.target)) event.preventDefault();
             }}

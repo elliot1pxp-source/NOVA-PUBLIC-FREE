@@ -20,7 +20,7 @@ export type SearchResult = {
 
 
 const SERVER_FETCH_INIT: RequestInit = {
-  redirect: "follow",
+  redirect: "manual",
   credentials: "omit",
 };
 
@@ -86,11 +86,17 @@ const MAX_RESULTS = 20;
 const MAX_PAGE_TEXT_LENGTH = 100_000;
 
 const MAX_RESULT_CONTENT_LENGTH = 4_000;
-const SEARXNG_MAX_RETRIES = 2;
-export const DEFAULT_SEARXNG_URL = "https://priv.au/search";
-export const DEFAULT_SEARXNG_FALLBACK_URLS = [
-  "https://search.lumy.live/search",
-  "https://paulgo.io/search",
+const SEARCH_ENGINES = [
+  {
+    name: "DuckDuckGo",
+    endpoint: "https://html.duckduckgo.com/html/",
+    parse: parseDuckDuckGoHtml,
+  },
+  {
+    name: "Brave Search",
+    endpoint: "https://search.brave.com/search",
+    parse: parseBraveHtml,
+  },
 ];
 
 
@@ -109,20 +115,79 @@ function stripHtml(input: string): string {
     .trim();
 }
 
-function parseSearXNGHtml(html: string, limit = MAX_RESULTS): SearchResult[] {
-  const results: SearchResult[] = [];
-  const articlePattern = /<article\b[^>]*class=["'][^"']*\bresult\b[^"']*["'][\s\S]*?<\/article>/gi;
+function extractDivBlocks(html: string, matchesClass: (className: string) => boolean): string[] {
+  const blocks: string[] = [];
+  const divTagPattern = /<\/?div\b[^>]*>/gi;
+  const divStack: Array<{ start: number; captures: boolean }> = [];
+  let match: RegExpExecArray | null;
 
-  for (const match of html.matchAll(articlePattern)) {
-    const article = match[0];
-    const linkMatch = article.match(/<h3[\s\S]*?<a\b[^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i);
+  while ((match = divTagPattern.exec(html)) !== null) {
+    if (/^<\//.test(match[0])) {
+      const div = divStack.pop();
+      if (div?.captures) blocks.push(html.slice(div.start, divTagPattern.lastIndex));
+      continue;
+    }
+
+    const className = match[0].match(/\bclass=["']([^"']*)["']/i)?.[1] ?? "";
+    divStack.push({ start: match.index, captures: matchesClass(className) });
+  }
+
+  return blocks;
+}
+
+function normalizeResultUrl(rawUrl: string, baseUrl: string): string | undefined {
+  try {
+    const normalizedHref = rawUrl.replace(/&amp;/g, "&");
+    let url = new URL(normalizedHref, baseUrl);
+    if (url.hostname.endsWith("duckduckgo.com") && url.pathname === "/l/") {
+      const destination = url.searchParams.get("uddg");
+      if (!destination) return undefined;
+      url = new URL(destination);
+    }
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    url.hash = "";
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+function parseDuckDuckGoHtml(html: string, limit = MAX_RESULTS): SearchResult[] {
+  const results: SearchResult[] = [];
+
+  const resultBlocks = extractDivBlocks(html, (className) => /(?:^|\s)result(?:\s|$)/.test(className));
+  for (const block of resultBlocks) {
+    const linkMatch = block.match(/<a\b[^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/i)
+      ?? block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*class=["'][^"']*\bresult__a\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i);
     if (!linkMatch) continue;
 
-    const url = linkMatch[1].replace(/&amp;/g, "&");
+    const url = normalizeResultUrl(linkMatch[1], "https://html.duckduckgo.com/");
+    if (!url) continue;
     const title = stripHtml(linkMatch[2]);
-    const snippetMatch = article.match(/<p\b[^>]*class=["'][^"']*\bcontent\b[^"']*["'][^>]*>([\s\S]*?)<\/p>/i);
+    const snippetMatch = block.match(/<a\b[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)
+      ?? block.match(/<div\b[^>]*class=["'][^"']*\bresult__snippet\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
     const snippet = snippetMatch ? stripHtml(snippetMatch[1]) : "";
-    results.push({ title: title || "Untitled", snippet, url });
+    if (title) results.push({ title, snippet, url });
+    if (results.length >= limit) break;
+  }
+
+  return results;
+}
+
+function parseBraveHtml(html: string, limit = MAX_RESULTS): SearchResult[] {
+  const results: SearchResult[] = [];
+  const resultBlocks = extractDivBlocks(html, (className) => /(?:^|\s)snippet(?:\s|$)/.test(className));
+
+  for (const block of resultBlocks) {
+    const linkMatch = block.match(/<a\b[^>]*href=["']([^"']+)["'][^>]*>[\s\S]*?<div\b[^>]*class=["'][^"']*\bsearch-snippet-title\b[^"']*["'][^>]*>([\s\S]*?)<\/div>[\s\S]*?<\/a>/i);
+    if (!linkMatch) continue;
+
+    const url = normalizeResultUrl(linkMatch[1], "https://search.brave.com/");
+    if (!url) continue;
+    const title = stripHtml(linkMatch[2]);
+    const snippetMatch = block.match(/<div\b[^>]*class=["'][^"']*\bcontent\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i);
+    const snippet = snippetMatch ? stripHtml(snippetMatch[1]) : "";
+    if (title) results.push({ title, snippet, url });
     if (results.length >= limit) break;
   }
 
@@ -181,64 +246,71 @@ async function fetchPageContent(url: string): Promise<string | undefined> {
 }
 
 
-export async function searchSearXNG(
-  query: string,
-  baseUrl = DEFAULT_SEARXNG_URL,
-  apiKey?: string,
-  limit = MAX_RESULTS,
-  fallbackUrls?: string,
-): Promise<SearchResult[]> {
-  const configuredFallbacks = (fallbackUrls ?? process.env.SEARXNG_FALLBACK_URLS ?? "")
-    .split(",")
-    .map((url) => url.trim())
-    .filter(Boolean);
-  const urls = [...new Set([baseUrl, ...configuredFallbacks, ...DEFAULT_SEARXNG_FALLBACK_URLS])];
+async function searchEngine(engine: typeof SEARCH_ENGINES[number], query: string, limit: number): Promise<SearchResult[]> {
+  const searchUrl = new URL(engine.endpoint);
+  searchUrl.searchParams.set("q", query);
 
-  for (const url of urls) {
-    try {
-      const searchUrl = new URL(url);
-      searchUrl.searchParams.set("q", query);
-      searchUrl.searchParams.set("categories", "general");
-      searchUrl.searchParams.set("language", "en");
-      searchUrl.searchParams.set("time_range", "");
-      searchUrl.searchParams.set("safesearch", "0");
+  const response = await fetch(searchUrl, {
+    ...SERVER_FETCH_INIT,
+    headers: {
+      Accept: "text/html,application/xhtml+xml",
+      "User-Agent": SEARCH_USER_AGENT,
+    },
+    signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
+  });
 
-      for (let attempt = 0; attempt <= SEARXNG_MAX_RETRIES; attempt++) {
-        const response = await fetch(searchUrl, {
-          ...SERVER_FETCH_INIT,
-          headers: {
-            Accept: "text/html,application/xhtml+xml",
-            "User-Agent": SEARCH_USER_AGENT,
-            ...(apiKey ? { "X-API-Key": apiKey } : {}),
-          },
-          signal: AbortSignal.timeout(SEARCH_TIMEOUT_MS),
-        });
+  if (!response.ok) throw new Error(`${engine.name} returned ${response.status}`);
+  const contentType = response.headers.get("content-type") ?? "";
+  if (!contentType.includes("text/html") && !contentType.includes("application/xhtml+xml")) {
+    throw new Error(`${engine.name} returned a non-HTML response`);
+  }
+  return engine.parse(await response.text(), limit);
+}
 
-        if (response.status === 429 && attempt < SEARXNG_MAX_RETRIES) {
-          const retryAfter = Number(response.headers.get("retry-after"));
-          const delayMs = Number.isFinite(retryAfter)
-            ? Math.min(Math.max(retryAfter * 1000, 250), 4_000)
-            : 750 * (attempt + 1);
-          await new Promise((resolve) => setTimeout(resolve, delayMs));
-          continue;
-        }
+function canonicalResultUrl(rawUrl: string): string {
+  const url = new URL(rawUrl);
+  url.hostname = url.hostname.toLowerCase().replace(/^www\./, "");
+  for (const key of [...url.searchParams.keys()]) {
+    if (/^(utm_|ref$|source$|fbclid$|gclid$)/i.test(key)) url.searchParams.delete(key);
+  }
+  url.pathname = url.pathname.replace(/\/$/, "") || "/";
+  return url.href;
+}
 
-        if (!response.ok) {
-          throw new Error(`SearXNG returned ${response.status}`);
-        }
-
-        return parseSearXNGHtml(await response.text(), limit);
+export async function searchWeb(query: string, limit = MAX_RESULTS): Promise<SearchResult[]> {
+  const engineResults = await Promise.all(
+    SEARCH_ENGINES.map(async (engine) => {
+      try {
+        return await searchEngine(engine, query, limit);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Search failed";
+        console.error(`[search] ${engine.name} failed:`, message);
+        return [];
       }
+    })
+  );
 
-      throw new Error("SearXNG search was rate-limited");
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "SearXNG request failed";
-      console.error(`SearXNG provider failed (${url}):`, message);
+  const combined: SearchResult[] = [];
+  const seen = new Set<string>();
+  const maxRows = Math.max(...engineResults.map((results) => results.length), 0);
+  for (let row = 0; row < maxRows && combined.length < limit; row += 1) {
+    for (const results of engineResults) {
+      const result = results[row];
+      if (!result?.url) continue;
+      let canonical: string;
+      try {
+        canonical = canonicalResultUrl(result.url);
+      } catch {
+        continue;
+      }
+      if (seen.has(canonical)) continue;
+      seen.add(canonical);
+      combined.push(result);
+      if (combined.length >= limit) break;
     }
   }
 
-  console.error("All SearXNG providers failed");
-  return [];
+  return combined;
 }
 
 export async function scrapeSearchResults(results: SearchResult[]): Promise<SearchResult[]> {
@@ -260,16 +332,9 @@ export async function scrapeSearchResults(results: SearchResult[]): Promise<Sear
 
 export async function searchWithPageContent(
   query: string,
-  searxngUrl?: string,
-  searxngApiKey?: string,
   limit = MAX_RESULTS,
 ): Promise<SearchResult[]> {
-  const results = await searchSearXNG(
-    query,
-    searxngUrl || DEFAULT_SEARXNG_URL,
-    searxngApiKey,
-    limit,
-  );
+  const results = await searchWeb(query, limit);
   return scrapeSearchResults(results);
 }
 

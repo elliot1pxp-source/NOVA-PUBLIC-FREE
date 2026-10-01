@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type TouchEvent,
   type WheelEvent,
 } from "react";
@@ -31,7 +32,6 @@ import {
   Check,
   Brain,
   X,
-  FileSearch,
 } from "lucide-react";
 
 type Props = {
@@ -52,6 +52,7 @@ type Props = {
   onBranchNav?: (direction: "prev" | "next") => void;
   
   showThinkingContext?: boolean;
+  onOpenAttachment?: (file: { name: string; mimeType: string; dataUrl: string }) => void;
 };
 
 type WebSearchResult = {
@@ -105,6 +106,63 @@ function useThrottledValue<T>(value: T, active: boolean, intervalMs = 200): T {
 }
 
 const SCROLL_BOTTOM_THRESHOLD = 24;
+
+/**
+ * Drives Tailwind Typography's custom properties from the theme layer.
+ *
+ * `prose-invert` was the old way to keep prose legible on a dark canvas, but it
+ * is a fixed light-on-dark palette: it inverts wrongly the moment the app runs
+ * a light theme, and it cannot be re-pointed at `--theme-*`. Setting the
+ * `--tw-prose-*` variables from the tokens keeps the rendered prose on-theme in
+ * both modes and needs no change to `app/globals.css`.
+ *
+ * The `--tw-prose-invert-*` half is kept in step so the map stays correct if
+ * `prose-invert` is ever reintroduced somewhere.
+ *
+ * Note: `@tailwindcss/typography` is not currently installed, so these
+ * variables have no consumer today — every visible prose colour comes from the
+ * explicit `components` overrides in `createMarkdownComponents()` below, which
+ * are tokenised. The map is here so the prose surface is theme-reactive the
+ * moment the plugin (or a hand-written `t-prose` class) lands.
+ */
+const PROSE_THEME_VARS = {
+  "--tw-prose-body": "var(--theme-bubble-ink)",
+  "--tw-prose-headings": "var(--theme-ink)",
+  "--tw-prose-lead": "var(--theme-ink)",
+  "--tw-prose-links": "var(--theme-accent)",
+  "--tw-prose-bold": "var(--theme-ink-strong)",
+  "--tw-prose-bold-links": "var(--theme-accent)",
+  "--tw-prose-counters": "var(--theme-ink-muted)",
+  "--tw-prose-bullets": "var(--theme-ink-muted)",
+  "--tw-prose-hr": "var(--theme-rule)",
+  "--tw-prose-quotes": "var(--theme-ink-muted)",
+  "--tw-prose-quote-borders": "var(--theme-accent)",
+  "--tw-prose-captions": "var(--theme-ink-faint)",
+  "--tw-prose-code": "var(--theme-accent-ink)",
+  "--tw-prose-pre-bg": "var(--theme-code)",
+  "--tw-prose-pre-code": "var(--theme-code-ink)",
+  "--tw-prose-pre-borders": "var(--theme-code-rule)",
+  "--tw-prose-th-borders": "var(--theme-rule)",
+  "--tw-prose-td-borders": "var(--theme-rule)",
+  "--tw-prose-invert-body": "var(--theme-bubble-ink)",
+  "--tw-prose-invert-headings": "var(--theme-ink)",
+  "--tw-prose-invert-lead": "var(--theme-ink)",
+  "--tw-prose-invert-links": "var(--theme-accent)",
+  "--tw-prose-invert-bold": "var(--theme-ink-strong)",
+  "--tw-prose-invert-bold-links": "var(--theme-accent)",
+  "--tw-prose-invert-counters": "var(--theme-ink-muted)",
+  "--tw-prose-invert-bullets": "var(--theme-ink-muted)",
+  "--tw-prose-invert-hr": "var(--theme-rule)",
+  "--tw-prose-invert-quotes": "var(--theme-ink-muted)",
+  "--tw-prose-invert-quote-borders": "var(--theme-accent)",
+  "--tw-prose-invert-captions": "var(--theme-ink-faint)",
+  "--tw-prose-invert-code": "var(--theme-accent-ink)",
+  "--tw-prose-invert-pre-bg": "var(--theme-code)",
+  "--tw-prose-invert-pre-code": "var(--theme-code-ink)",
+  "--tw-prose-invert-pre-borders": "var(--theme-code-rule)",
+  "--tw-prose-invert-th-borders": "var(--theme-rule)",
+  "--tw-prose-invert-td-borders": "var(--theme-rule)",
+} as CSSProperties;
 
 
 
@@ -203,31 +261,31 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   };
 
   return (
-    <div className="relative my-2 sm:my-3 rounded-lg sm:rounded-xl border border-[#2a2a2a] bg-[#111115] overflow-hidden max-w-full shadow-md">
+    <div className="relative my-2 sm:my-3 rounded-lg sm:rounded-xl t-code-rule t-code overflow-hidden max-w-full shadow-md">
       {/* Top Header Bar */}
-      <div className="flex items-center justify-between px-2.5 py-1 sm:px-3 sm:py-1.5 bg-[#18181c] border-b border-[#2a2a2a] text-[11px] sm:text-xs">
+      <div className="flex items-center justify-between px-2.5 py-1 sm:px-3 sm:py-1.5 t-code-toolbar border-b t-code-rule text-[11px] sm:text-xs">
         {/* Copy button on TOP LEFT */}
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md bg-[#22232b] hover:bg-[#2c2d38] text-[#ccc] hover:text-white transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
           aria-label="Copy code"
         >
           {copied ? (
             <>
-              <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-emerald-400" />
-              <span className="text-emerald-400 font-medium text-[10px] sm:text-[11px]">Copied!</span>
+              <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-success" />
+              <span className="t-success font-medium text-[10px] sm:text-[11px]">Copied!</span>
             </>
           ) : (
             <>
-              <Copy className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#aaa]" />
+              <Copy className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-ink-dim" />
               <span className="text-[10px] sm:text-[11px]">Copy code</span>
             </>
           )}
         </button>
 
         {/* Language Badge on TOP RIGHT */}
-        <span className="font-mono text-[9px] sm:text-[10px] text-[#777] uppercase tracking-wider font-semibold">
+        <span className="font-mono text-[9px] sm:text-[10px] t-code-ink-muted uppercase tracking-wider font-semibold">
           {language || "code"}
         </span>
       </div>
@@ -240,9 +298,9 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
         onTouchStart={handleCodeTouchStart}
         onTouchMove={handleCodeTouchMove}
         data-code-scroll
-        className="overflow-x-auto max-h-[360px] sm:max-h-[480px] overflow-y-auto p-2.5 sm:p-4 scrollbar-thin scrollbar-thumb-white/10"
+        className="overflow-x-auto max-h-[360px] sm:max-h-[480px] overflow-y-auto p-2.5 sm:p-4"
       >
-        <pre className="m-0 font-mono text-[11px] sm:text-xs leading-relaxed text-[#e8e8e8] whitespace-pre">
+        <pre className="m-0 font-mono text-[11px] sm:text-xs leading-relaxed t-code-ink whitespace-pre">
           <code className={className}>{codeString}</code>
         </pre>
       </div>
@@ -262,7 +320,7 @@ function createMarkdownComponents() {
     if (isInline) {
       return (
         <code
-          className="bg-[#2a2a2a] px-1 sm:px-1.5 py-0.5 rounded text-[#a8d8ff] text-[11px] sm:text-xs font-mono break-words"
+          className="t-code-chip px-1 sm:px-1.5 py-0.5 rounded t-code-chip-ink text-[11px] sm:text-xs font-mono break-words"
           {...props}
         >
           {children}
@@ -290,32 +348,32 @@ function createMarkdownComponents() {
     
     
     
-    return <p className="mb-2 sm:mb-3 text-[#ccc] leading-relaxed">{children}</p>;
+    return <p className="mb-2 sm:mb-3 t-bubble-ink leading-relaxed">{children}</p>;
   },
   ul({ children }: any) {
-    return <ul className="list-disc pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 text-[#ccc]">{children}</ul>;
+    return <ul className="list-disc pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ul>;
   },
   ol({ children }: any) {
-    return <ol className="list-decimal pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 text-[#ccc]">{children}</ol>;
+    return <ol className="list-decimal pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ol>;
   },
   h1({ children }: any) {
-    return <h1 className="text-lg sm:text-xl font-bold text-white mb-2 sm:mb-3 mt-3 sm:mt-4">{children}</h1>;
+    return <h1 className="text-lg sm:text-xl font-bold t-ink-strong mb-2 sm:mb-3 mt-3 sm:mt-4">{children}</h1>;
   },
   h2({ children }: any) {
-    return <h2 className="text-base sm:text-lg font-semibold text-white mb-1.5 sm:mb-2 mt-2.5 sm:mt-3">{children}</h2>;
+    return <h2 className="text-base sm:text-lg font-semibold t-ink-strong mb-1.5 sm:mb-2 mt-2.5 sm:mt-3">{children}</h2>;
   },
   h3({ children }: any) {
-    return <h3 className="text-sm sm:text-base font-semibold text-white mb-1.5 sm:mb-2 mt-2">{children}</h3>;
+    return <h3 className="text-sm sm:text-base font-semibold t-ink-strong mb-1.5 sm:mb-2 mt-2">{children}</h3>;
   },
   blockquote({ children }: any) {
     return (
-      <blockquote className="border-l-2 border-[#4a6cf7] pl-3 sm:pl-4 my-2 sm:my-3 text-[#888] italic">
+      <blockquote className="border-l-2 t-accent-rule pl-3 sm:pl-4 my-2 sm:my-3 t-ink-quiet italic">
         {children}
       </blockquote>
     );
   },
   strong({ children }: any) {
-    return <strong className="font-semibold text-white">{children}</strong>;
+    return <strong className="font-semibold t-ink-strong">{children}</strong>;
   },
   a({ href, children }: any) {
     
@@ -333,7 +391,7 @@ function createMarkdownComponents() {
             target="_blank"
             rel="noopener noreferrer"
             title={result.title}
-            className="inline-flex items-center justify-center align-super mx-0.5 h-3.5 min-w-[1.1rem] px-1 rounded-full bg-[#4a6cf7]/15 text-[#7a9bff] text-[9px] sm:text-[10px] font-medium leading-none no-underline hover:bg-[#4a6cf7]/30 hover:text-white transition-colors"
+            className="inline-flex items-center justify-center align-super mx-0.5 h-3.5 min-w-[1.1rem] px-1 rounded-full t-accent-soft t-accent-ink text-[9px] sm:text-[10px] font-medium leading-none no-underline hover:bg-[color-mix(in_srgb,var(--theme-accent)_30%,transparent)] hover:text-[var(--theme-ink-strong)] transition-colors"
           >
             {num}
           </a>
@@ -344,7 +402,7 @@ function createMarkdownComponents() {
       
       
       return (
-        <span className="inline-flex items-center justify-center align-super mx-0.5 h-3.5 min-w-[1.1rem] px-1 rounded-full bg-white/5 text-[#777] text-[9px] sm:text-[10px] font-medium leading-none">
+        <span className="inline-flex items-center justify-center align-super mx-0.5 h-3.5 min-w-[1.1rem] px-1 rounded-full t-fill-05 t-code-ink-muted text-[9px] sm:text-[10px] font-medium leading-none">
           {num}
         </span>
       );
@@ -355,7 +413,7 @@ function createMarkdownComponents() {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className="text-[#4a6cf7] underline underline-offset-2 hover:text-[#6a8cf7] transition-colors"
+        className="t-accent underline underline-offset-2 hover:text-[var(--theme-accent-hover)] transition-colors"
       >
         {children}
       </a>
@@ -363,31 +421,31 @@ function createMarkdownComponents() {
   },
   table({ children }: any) {
     return (
-      <div className="overflow-x-auto my-2 sm:my-3 rounded-lg border border-[#2a2a2a]">
-        <table className="w-full text-left text-[11px] sm:text-xs text-[#ccc] border-collapse min-w-full">
+      <div className="overflow-x-auto my-2 sm:my-3 rounded-lg t-rule">
+        <table className="w-full text-left text-[11px] sm:text-xs t-bubble-ink border-collapse min-w-full">
           {children}
         </table>
       </div>
     );
   },
   thead({ children }: any) {
-    return <thead className="bg-[#1a1a1a] text-white">{children}</thead>;
+    return <thead className="t-table-head t-ink-strong">{children}</thead>;
   },
   tbody({ children }: any) {
-    return <tbody className="divide-y divide-[#2a2a2a]">{children}</tbody>;
+    return <tbody className="divide-y divide-[var(--theme-rule)]">{children}</tbody>;
   },
   tr({ children }: any) {
-    return <tr className="hover:bg-[#1a1a1a]/60 transition-colors">{children}</tr>;
+    return <tr className="hover:bg-[color-mix(in_srgb,var(--theme-table-head)_60%,transparent)] transition-colors">{children}</tr>;
   },
   th({ children }: any) {
     return (
-      <th className="px-2.5 sm:px-3 py-2 font-semibold text-white whitespace-nowrap border-b border-[#2a2a2a]">
+      <th className="px-2.5 sm:px-3 py-2 font-semibold t-ink-strong whitespace-nowrap border-b t-rule">
         {children}
       </th>
     );
   },
   td({ children }: any) {
-    return <td className="px-2.5 sm:px-3 py-2 align-top border-b border-[#2a2a2a] last:border-b-0">{children}</td>;
+    return <td className="px-2.5 sm:px-3 py-2 align-top border-b t-rule last:border-b-0">{children}</td>;
   },
   };
 }
@@ -674,11 +732,11 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
         className={cn(
           "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
           isThinking
-            ? "text-white animate-pulse scale-110"
-            : "text-[#888]"
+            ? "t-ink-strong animate-pulse scale-110"
+            : "t-thought-ink"
         )}
       />
-      <span className="font-medium text-[#aaa] group-hover:text-[#ddd]">
+      <span className="font-medium t-ink-dim group-hover:text-[var(--theme-bubble-ink)]">
         {isThinking
           ? `Thinking… ${displaySeconds}s`
           : status === "error"
@@ -698,34 +756,34 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
         <button
           type="button"
           onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] hover:text-[#bbb] transition-colors select-none group w-full text-left"
+          className="flex items-center gap-1.5 text-[11px] sm:text-xs t-ink-quiet hover:text-[var(--theme-ink-soft)] transition-colors select-none group w-full text-left"
         >
           {headerContent}
           <ChevronDown
             className={cn(
-              "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 text-[#666]",
+              "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 t-ink-trace",
               open && "rotate-180"
             )}
           />
         </button>
       ) : (
-        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-[#888] select-none">
+        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs t-thought-ink select-none">
           {headerContent}
         </div>
       )}
 
       
       {open && showContext && (
-        <div className="mt-2 sm:mt-2.5 border-l-2 border-white/30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs text-[#999] leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
+        <div className="mt-2 sm:mt-2.5 border-l-2 t-line-30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs t-ink-note leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
           {thoughtText ? (
-            <div className="relative prose prose-invert prose-xs max-w-none text-[#999]">
+            <div className="relative prose prose-xs max-w-none t-ink-note" style={PROSE_THEME_VARS}>
               <StreamingMarkdown
                 text={thoughtText}
                 isStreaming={isThinking}
               />
             </div>
           ) : isThinking ? (
-            <div className="flex items-center gap-2 text-[#777] italic py-1">
+            <div className="flex items-center gap-2 t-code-ink-muted italic py-1">
               <span>Analyzing & thinking step-by-step…</span>
             </div>
           ) : null}
@@ -762,7 +820,7 @@ function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
       <button
         type="button"
         onClick={() => setOpen((value) => !value)}
-        className="flex items-center gap-1.5 rounded-md p-1 text-[11px] text-[#777] transition-colors hover:bg-white/[0.04] hover:text-[#bbb]"
+        className="flex items-center gap-1.5 rounded-md p-1 text-[11px] t-code-ink-muted transition-colors hover:bg-[color-mix(in_srgb,var(--theme-ink)_4%,transparent)] hover:text-[var(--theme-ink-soft)]"
         aria-expanded={open}
         aria-label="Show web search results"
       >
@@ -772,7 +830,7 @@ function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
       </button>
 
       {open && (
-        <div className="absolute left-0 top-full z-30 mt-1.5 grid w-[min(90vw,32rem)] max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg border border-white/10 bg-[#151518]/95 p-2.5 shadow-[0_12px_30px_rgba(0,0,0,0.4)] backdrop-blur-md sm:max-w-xl">
+        <div className="absolute left-0 bottom-full z-30 mb-1.5 grid w-[min(90vw,32rem)] max-w-[calc(100vw-2rem)] gap-1.5 rounded-lg t-rule-soft t-panel-2 p-2.5 t-shadow-sm opacity-100 sm:max-w-xl">
           {results.map((result, index) => (
             <div key={`${result.url ?? result.title ?? "source"}-${index}`} className="min-w-0 text-[11px] leading-relaxed">
               {result.url ? (
@@ -780,15 +838,15 @@ function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
                   href={result.url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex max-w-full items-center gap-1 text-[#ccc] hover:text-white hover:underline"
+                  className="inline-flex max-w-full items-center gap-1 t-bubble-ink hover:text-[var(--theme-ink-strong)] hover:underline"
                 >
                   <span className="truncate">[{index + 1}] {result.title || result.url}</span>
                   <ExternalLink className="h-3 w-3 shrink-0" />
                 </a>
               ) : (
-                <span className="text-[#aaa]">[{index + 1}] {result.title || "Web source"}</span>
+                <span className="t-ink-dim">[{index + 1}] {result.title || "Web source"}</span>
               )}
-              {result.snippet && <p className="mt-0.5 text-[#777]">{result.snippet}</p>}
+              {result.snippet && <p className="mt-0.5 t-code-ink-muted">{result.snippet}</p>}
             </div>
           ))}
         </div>
@@ -802,7 +860,13 @@ function SearchResultsPanel({ results }: { results: WebSearchResult[] }) {
 
 
 
-function Attachment({ part }: { part: any }) {
+function Attachment({
+  part,
+  onOpenAttachment,
+}: {
+  part: any;
+  onOpenAttachment?: (file: { name: string; mimeType: string; dataUrl: string }) => void;
+}) {
   const isImage = typeof part.mediaType === "string" && part.mediaType.startsWith("image/");
   if (isImage) {
     return (
@@ -810,15 +874,27 @@ function Attachment({ part }: { part: any }) {
       <img
         src={part.url}
         alt={part.filename || "attachment"}
-        className="max-w-[160px] max-h-[160px] sm:max-w-[220px] sm:max-h-[220px] rounded-lg border border-[#2a2a2a] object-cover transition-transform hover:scale-[1.02]"
+        className="max-w-[160px] max-h-[160px] sm:max-w-[220px] sm:max-h-[220px] rounded-lg t-rule object-cover transition-transform hover:scale-[1.02]"
       />
     );
   }
   return (
-    <div className="flex items-center gap-1.5 sm:gap-2 bg-[#111] border border-[#2a2a2a] rounded-lg px-2.5 py-1.5 sm:px-3 sm:py-2 text-[11px] sm:text-xs text-[#ccc]">
-      <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#888]" />
+    <button
+      type="button"
+      onClick={() => {
+        if (typeof part.mediaType !== "string") return;
+        onOpenAttachment?.({
+          name: typeof part.filename === "string" ? part.filename : "file",
+          mimeType: part.mediaType,
+          dataUrl: typeof part.url === "string" ? part.url : "",
+        });
+      }}
+      aria-label={`Preview attached file ${part.filename || "file"}`}
+      className="flex max-w-full cursor-pointer items-center gap-1.5 rounded-lg t-code t-code-rule px-2.5 py-1.5 text-left text-[11px] t-bubble-ink transition-colors hover:bg-[var(--theme-code-toolbar)] sm:gap-2 sm:px-3 sm:py-2 sm:text-xs"
+    >
+      <FileText className="w-3.5 h-3.5 sm:w-4 sm:h-4 t-ink-quiet" />
       <span className="truncate max-w-[120px] sm:max-w-[160px]">{part.filename || "file"}</span>
-    </div>
+    </button>
   );
 }
 
@@ -833,6 +909,7 @@ function ChatMessageInner({
   branchInfo,
   onBranchNav,
   showThinkingContext = false,
+  onOpenAttachment,
 }: Props) {
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
@@ -951,13 +1028,13 @@ function ChatMessageInner({
         {fileParts.length > 0 && (
           <div className={cn("flex flex-wrap gap-1.5 sm:gap-2", isUser && "justify-end")}>
             {fileParts.map((part, i) => (
-              <Attachment key={i} part={part} />
+              <Attachment key={i} part={part} onOpenAttachment={onOpenAttachment} />
             ))}
           </div>
         )}
 
         {isUser && isEditing ? (
-          <div className="bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 text-white w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
+          <div className="relative t-bubble-user t-bubble-rule rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 t-ink-strong w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
             <textarea
               autoFocus
               value={editValue}
@@ -972,18 +1049,18 @@ function ChatMessageInner({
                 }
               }}
               rows={Math.min(10, Math.max(2, editValue.split("\n").length))}
-              className="w-full bg-transparent text-xs sm:text-sm leading-relaxed text-white resize-none focus:outline-none"
+              className="w-full bg-transparent text-xs sm:text-sm leading-relaxed t-input-ink resize-none focus:outline-none"
             />
             <div className="flex items-center justify-end gap-2 sm:gap-3 mt-3">
               <button
                 onClick={handleEditCancel}
-                className="px-3 py-1.5 rounded-md text-xs sm:text-sm text-[#aaa] hover:text-white hover:bg-[#2a2a2a] transition-all duration-150 active:scale-95"
+                className="px-3 py-1.5 rounded-md text-xs sm:text-sm t-ink-dim hover:text-[var(--theme-ink-strong)] hover:bg-[var(--theme-rule)] transition-all duration-150 active:scale-95"
               >
                 Cancel
               </button>
               <button
                 onClick={handleEditSave}
-                className="px-3 py-1.5 rounded-md text-xs sm:text-sm bg-white text-black hover:bg-white/90 transition-all duration-150 active:scale-95"
+                className="px-3 py-1.5 rounded-md text-xs sm:text-sm t-ink-strong-fill t-ink-inverse hover:bg-[var(--theme-ink-strong-hover)] transition-all duration-150 active:scale-95"
               >
                 Save
               </button>
@@ -994,9 +1071,10 @@ function ChatMessageInner({
             className={cn(
               "text-xs sm:text-sm leading-relaxed min-w-0",
               isUser
-                ? "w-fit max-w-full bg-[#1e1e1e] border border-[#2a2a2a] rounded-xl sm:rounded-2xl rounded-tr-sm px-3.5 py-2.5 sm:px-4 sm:py-3 text-white shadow-sm overflow-hidden break-words"
-                : "w-full text-[#ddd] prose prose-invert prose-xs sm:prose-sm max-w-none overflow-visible"
+                ? "relative w-fit max-w-full t-bubble-user t-bubble-rule rounded-xl sm:rounded-2xl rounded-tr-sm px-3.5 py-2.5 sm:px-4 sm:py-3 t-ink-strong t-shadow-xs overflow-hidden break-words"
+                : "w-full t-bubble-ink prose prose-xs sm:prose-sm max-w-none overflow-visible"
             )}
+            style={PROSE_THEME_VARS}
           >
             {/*
               Reasoning ("thinking") traces. The server streams these as
@@ -1037,20 +1115,20 @@ function ChatMessageInner({
 
         
         {!isEditing && showActions && (
-          <div className={cn("flex items-center gap-1 text-[#666] animate-in fade-in duration-200", isUser ? "justify-end" : "justify-start")}>
+          <div className={cn("flex items-center gap-1 t-ink-trace animate-in fade-in duration-200", isUser ? "justify-end" : "justify-start")}>
             <button
                 onClick={handleCopy}
-                className="p-1 sm:p-1.5 rounded-md hover:bg-[#1e1e1e] hover:text-[#ccc] transition-all duration-150 active:scale-90"
+                className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90"
                 aria-label="Copy message"
               >
-                {copied ? <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-[#4a6cf7] scale-110 transition-transform" /> : <Copy className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
+                {copied ? <Check className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-accent scale-110 transition-transform" /> : <Copy className="w-3 h-3 sm:w-3.5 sm:h-3.5" />}
               </button>
 
             {isUser && onEdit && (
               <button
                 onClick={() => setIsEditing(true)}
                 disabled={disableActions}
-                className="p-1 sm:p-1.5 rounded-md hover:bg-[#1e1e1e] hover:text-[#ccc] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
+                className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
                 aria-label="Edit message"
               >
                 <Pencil className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -1061,7 +1139,7 @@ function ChatMessageInner({
               <button
                 onClick={onRegenerate}
                 disabled={disableActions}
-                className="p-1 sm:p-1.5 rounded-md hover:bg-[#1e1e1e] hover:text-[#ccc] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
+                className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
                 aria-label="Regenerate response"
               >
                 <RotateCcw className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -1073,7 +1151,7 @@ function ChatMessageInner({
             )}
 
             {!isUser && interrupted === "text" && (
-              <span className="ml-1 text-[11px] sm:text-xs text-rose-400 font-medium select-none animate-in fade-in duration-200">
+              <span className="ml-1 text-[11px] sm:text-xs t-danger font-medium select-none animate-in fade-in duration-200">
                 You stopped the response
               </span>
             )}
@@ -1083,18 +1161,18 @@ function ChatMessageInner({
                 <button
                   onClick={() => onBranchNav?.("prev")}
                   disabled={disableActions || branchInfo.current <= 1}
-                  className="p-1 sm:p-1.5 rounded-md hover:bg-[#1e1e1e] hover:text-[#ccc] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
+                  className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
                   aria-label="Previous version"
                 >
                   <ChevronLeft className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 </button>
-                <span className="text-[10px] sm:text-[11px] text-[#666] font-medium tabular-nums whitespace-nowrap">
+                <span className="text-[10px] sm:text-[11px] t-ink-trace font-medium tabular-nums whitespace-nowrap">
                   {branchInfo.current} / {branchInfo.total}
                 </span>
                 <button
                   onClick={() => onBranchNav?.("next")}
                   disabled={disableActions || branchInfo.current >= branchInfo.total}
-                  className="p-1 sm:p-1.5 rounded-md hover:bg-[#1e1e1e] hover:text-[#ccc] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
+                  className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
                   aria-label="Next version"
                 >
                   <ChevronRight className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -1138,6 +1216,7 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
     prev.disableActions === next.disableActions &&
     prev.animateIn === next.animateIn &&
     prev.showThinkingContext === next.showThinkingContext &&
+    prev.onOpenAttachment === next.onOpenAttachment &&
     branchInfoEqual
   );
 });
@@ -1168,11 +1247,11 @@ export function TypingIndicator({
   return (
     <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">
       <div
-        className="typing-indicator flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-full border border-white/[0.08] bg-white/[0.045] px-2.5 py-1.5 shadow-[0_4px_18px_rgba(0,0,0,0.16)] sm:gap-2 sm:px-3 sm:py-2"
+        className="typing-indicator flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-full t-line-08 t-fill-045 px-2.5 py-1.5 t-shadow-soft sm:gap-2 sm:px-3 sm:py-2"
         role="status"
         aria-label={label}
       >
-        <span className="typing-indicator-pulse h-1.5 w-1.5 rounded-full bg-white/75" aria-hidden="true" />
+        <span className="typing-indicator-pulse h-1.5 w-1.5 rounded-full bg-[var(--theme-dot-soft)]" aria-hidden="true" />
         <span className="typing-indicator-dots flex items-center gap-1" aria-hidden="true">
           <span className="typing-indicator-dot" />
           <span className="typing-indicator-dot" />

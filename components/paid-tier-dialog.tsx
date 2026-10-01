@@ -300,7 +300,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
   return (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-50 bg-[#090a0f] text-neutral-100 flex flex-col overflow-y-auto animate-in fade-in duration-200"
+      className="fixed inset-0 z-50 t-canvas-deep t-ink flex flex-col overflow-y-auto animate-in fade-in duration-200"
       role="dialog"
       aria-modal="true"
       aria-label="NOVA paid access"
@@ -311,21 +311,21 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           <button
             type="button"
             onClick={handleClose}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-neutral-900/80 hover:bg-neutral-800 text-neutral-300 hover:text-white border border-neutral-800/80 shadow-lg shadow-black/20 text-xs font-medium transition-all"
+            className="flex items-center gap-2 px-3.5 py-2 rounded-xl t-panel-4-glass-80 hover:bg-[var(--theme-panel)] t-ink hover:text-[var(--theme-ink-strong)] border t-rule shadow-lg shadow-[color:var(--theme-shadow-soft)] text-xs font-medium transition-all"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Chat</span>
           </button>
-          <div className="h-4 w-px bg-neutral-800/60 hidden sm:block" />
-          <span className="text-xs font-semibold uppercase tracking-widest text-neutral-400 hidden sm:inline-block">
+          <div className="h-4 w-px bg-[var(--theme-rule)]/60 hidden sm:block" />
+          <span className="text-xs font-semibold uppercase tracking-widest t-ink-muted hidden sm:inline-block">
             NOVA Access Tier
           </span>
         </div>
 
         <div className="flex items-center gap-3">
           {dialogState === "paid-user" && (
-            <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
-              <span className="w-2 h-2 rounded-full bg-emerald-400" />
+            <div className="flex items-center gap-2 px-3 py-1 rounded-full t-success-soft border t-success-rule t-success text-xs font-medium">
+              <span className="w-2 h-2 rounded-full t-success-fill" />
               <span>Paid Active</span>
             </div>
           )}
@@ -336,48 +336,48 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
       <main className="flex-1 max-w-5xl w-full mx-auto px-6 sm:px-12 py-10 sm:py-16 flex flex-col">
         {verifyingServer ? (
           <div className="my-auto py-24 text-center space-y-4">
-            <div className="inline-flex p-4 rounded-xl bg-neutral-900 border border-neutral-800 text-neutral-300">
+            <div className="inline-flex p-4 rounded-xl t-panel-4 border t-rule t-ink">
               <Clock className="w-6 h-6 animate-spin" />
             </div>
-            <h2 className="text-base font-medium text-neutral-200">Verifying your access credentials...</h2>
+            <h2 className="text-base font-medium t-ink">Verifying your access credentials...</h2>
           </div>
         ) : dialogState === "paid-user" ? (
           /* Active Paid Tier State */
           <div className="my-auto max-w-2xl mx-auto w-full space-y-8">
-            <div className="p-8 sm:p-10 rounded-2xl bg-neutral-900/70 border border-neutral-800 text-center space-y-6">
-              <div className="inline-flex p-3 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
+            <div className="p-8 sm:p-10 rounded-2xl t-panel-4-glass-70 border t-rule text-center space-y-6">
+              <div className="inline-flex p-3 rounded-full t-success-soft border t-success-rule t-success">
                 <Check className="w-8 h-8" />
               </div>
               <div className="space-y-2">
-                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-white">
+                <h1 className="text-2xl sm:text-3xl font-bold tracking-tight t-ink-strong">
                   Paid Tier Active
                 </h1>
-                <p className="text-sm text-neutral-400 max-w-md mx-auto">
+                <p className="text-sm t-ink-muted max-w-md mx-auto">
                   Your code is verified and active. You have complete unrestricted access to all models and capabilities.
                 </p>
               </div>
 
-              <div className="p-4 rounded-xl bg-neutral-950 border border-neutral-800/80 inline-flex flex-col sm:flex-row items-center gap-3 px-6">
-                <span className="text-xs text-neutral-400 font-medium flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-neutral-400" /> Time Remaining:
+              <div className="p-4 rounded-xl t-surface border t-rule inline-flex flex-col sm:flex-row items-center gap-3 px-6">
+                <span className="text-xs t-ink-muted font-medium flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 t-ink-muted" /> Time Remaining:
                 </span>
-                <span className="text-lg font-mono font-semibold text-white tabular-nums">
+                <span className="text-lg font-mono font-semibold t-ink-strong tabular-nums">
                   {timeLeft || "Calculating..."}
                 </span>
               </div>
 
               {/* Mode Switcher */}
-              <div className="pt-4 border-t border-neutral-800/80 max-w-md mx-auto">
-                <p className="text-xs text-neutral-400 mb-3 font-medium">Server Routing Mode</p>
-                <div className="grid grid-cols-2 gap-2 p-1 bg-neutral-950 rounded-xl border border-neutral-800">
+              <div className="pt-4 border-t t-rule max-w-md mx-auto">
+                <p className="text-xs t-ink-muted mb-3 font-medium">Server Routing Mode</p>
+                <div className="grid grid-cols-2 gap-2 p-1 t-surface rounded-xl border t-rule">
                   <button
                     type="button"
                     onClick={() => handleToggleServerMode("global")}
                     className={cn(
                       "py-2 px-3 rounded-lg text-xs font-medium flex items-center justify-center gap-2 transition-colors",
                       serverMode === "global"
-                        ? "bg-neutral-800 text-white"
-                        : "text-neutral-400 hover:text-neutral-200"
+                        ? "t-panel t-ink-strong"
+                        : "t-ink-muted hover:text-[var(--theme-ink)]"
                     )}
                   >
                     <Globe className="w-3.5 h-3.5" />
@@ -389,8 +389,8 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     className={cn(
                       "py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-2 transition-colors",
                       serverMode === "paid"
-                        ? "bg-white text-black"
-                        : "text-neutral-400 hover:text-neutral-200"
+                        ? "t-ink-strong-fill t-ink-inverse"
+                        : "t-ink-muted hover:text-[var(--theme-ink)]"
                     )}
                   >
                     <Server className="w-3.5 h-3.5" />
@@ -401,43 +401,43 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div className="rounded-xl border border-rose-500/20 bg-rose-500/[0.04] p-4 text-left space-y-3">
+              <div className="rounded-xl border t-danger-rule t-danger-soft p-4 text-left space-y-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-rose-300 flex items-center gap-2">
+                  <h2 className="text-sm font-semibold t-danger-ink flex items-center gap-2">
                     <Trash2 className="w-4 h-4" /> Delete Code
                   </h2>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-400">
+                  <p className="mt-1.5 text-[11px] leading-relaxed t-ink-muted">
                     Permanently removes this code from the system. Every device using it will lose access and it cannot be recovered.
                   </p>
                 </div>
                 {accountAction === "deleting" ? (
-                  <div className="text-center text-xs font-semibold text-rose-300 py-2">Deleting code…</div>
+                  <div className="text-center text-xs font-semibold t-danger-ink py-2">Deleting code…</div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setConfirmAction("delete")}
-                    className="w-full rounded-lg border border-rose-500/30 bg-rose-950/40 px-3 py-2 text-xs font-semibold text-rose-300 transition-colors hover:bg-rose-900/60"
+                    className="w-full rounded-lg border t-danger-rule-quiet t-danger-soft-quiet px-3 py-2 text-xs font-semibold t-danger-ink transition-colors hover:bg-[var(--theme-danger)]/20"
                   >
                     Delete Permanently
                   </button>
                 )}
               </div>
-              <div className="rounded-xl border border-neutral-800 bg-neutral-900/50 p-4 text-left space-y-3">
+              <div className="rounded-xl border t-rule t-panel-4-glass-50 p-4 text-left space-y-3">
                 <div>
-                  <h2 className="text-sm font-semibold text-neutral-200 flex items-center gap-2">
+                  <h2 className="text-sm font-semibold t-ink flex items-center gap-2">
                     <ArrowLeft className="w-4 h-4" /> Disredeem Code
                   </h2>
-                  <p className="mt-1.5 text-[11px] leading-relaxed text-neutral-400">
+                  <p className="mt-1.5 text-[11px] leading-relaxed t-ink-muted">
                     Sign out of this code and return to Free Tier. The redemption stays linked to this browser, so using it again will not count twice.
                   </p>
                 </div>
                 {accountAction === "disredeeming" ? (
-                  <div className="text-center text-xs font-semibold text-neutral-300 py-2">Returning to Free Tier…</div>
+                  <div className="text-center text-xs font-semibold t-ink py-2">Returning to Free Tier…</div>
                 ) : (
                   <button
                     type="button"
                     onClick={() => setConfirmAction("disredeem")}
-                    className="w-full rounded-lg border border-neutral-700 bg-neutral-800 px-3 py-2 text-xs font-semibold text-neutral-200 transition-colors hover:bg-neutral-700"
+                    className="w-full rounded-lg border t-rule-strong t-panel px-3 py-2 text-xs font-semibold t-ink transition-colors hover:bg-[var(--theme-ink-ghost)]"
                   >
                     Disredeem &amp; Sign Out
                   </button>
@@ -445,14 +445,14 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
               </div>
             </div>
             {accountActionError && (
-              <p className="text-center text-xs text-rose-400" role="alert">{accountActionError}</p>
+              <p className="text-center text-xs t-danger" role="alert">{accountActionError}</p>
             )}
 
             {confirmAction && (
-              <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/70 px-4 backdrop-blur-sm" role="presentation">
+              <div className="fixed inset-0 z-[60] flex items-center justify-center t-scrim px-4 backdrop-blur-sm" role="presentation">
                 <div
                   ref={confirmRef}
-                  className="w-full max-w-md rounded-2xl border border-neutral-700 bg-neutral-900 p-6 text-left shadow-2xl shadow-black/50"
+                  className="w-full max-w-md rounded-2xl border t-rule-strong t-panel-4 p-6 text-left shadow-2xl shadow-[color:var(--theme-shadow)]"
                   role="dialog"
                   aria-modal="true"
                   aria-labelledby="paid-tier-confirm-title"
@@ -461,16 +461,16 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     <div className={cn(
                       "mt-0.5 rounded-xl border p-2",
                       confirmAction === "delete"
-                        ? "border-rose-500/30 bg-rose-500/10 text-rose-400"
-                        : "border-neutral-700 bg-neutral-800 text-neutral-300"
+                        ? "border t-danger-rule t-danger-soft t-danger"
+                        : "border t-rule-strong t-panel t-ink"
                     )}>
                       {confirmAction === "delete" ? <Trash2 className="h-5 w-5" /> : <AlertTriangle className="h-5 w-5" />}
                     </div>
                     <div>
-                      <h2 id="paid-tier-confirm-title" className="text-base font-semibold text-white">
+                      <h2 id="paid-tier-confirm-title" className="text-base font-semibold t-ink-strong">
                         {confirmAction === "delete" ? "Delete this code permanently?" : "Disredeem this code?"}
                       </h2>
-                      <p className="mt-2 text-xs leading-relaxed text-neutral-400">
+                      <p className="mt-2 text-xs leading-relaxed t-ink-muted">
                         {confirmAction === "delete"
                           ? "This removes the code from the system for every device. Paid access will end immediately and this cannot be undone."
                           : "This signs out this browser and returns it to Free Tier. The redemption stays linked, so using the code again will not consume another redemption."}
@@ -481,7 +481,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     <button
                       type="button"
                       onClick={() => setConfirmAction(null)}
-                      className="rounded-lg border border-neutral-700 bg-neutral-800 px-4 py-2 text-xs font-medium text-neutral-300 transition-colors hover:bg-neutral-700"
+                      className="rounded-lg border t-rule-strong t-panel px-4 py-2 text-xs font-medium t-ink transition-colors hover:bg-[var(--theme-ink-ghost)]"
                     >
                       Cancel
                     </button>
@@ -499,8 +499,8 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       className={cn(
                         "rounded-lg px-4 py-2 text-xs font-semibold transition-colors",
                         confirmAction === "delete"
-                          ? "bg-rose-600 text-white hover:bg-rose-500"
-                          : "bg-white text-black hover:bg-neutral-200"
+                          ? "t-danger-fill t-ink-on-accent hover:bg-[var(--theme-danger-hover)]"
+                          : "t-ink-strong-fill t-ink-inverse hover:bg-[var(--theme-ink)]"
                       )}
                     >
                       {confirmAction === "delete" ? "Delete Code" : "Disredeem Code"}
@@ -512,13 +512,13 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           </div>
         ) : dialogState === "expired" ? (
           /* Expired State */
-          <div className="my-auto max-w-xl mx-auto w-full p-8 sm:p-10 rounded-2xl bg-neutral-900/60 border border-neutral-800 text-center space-y-6">
-            <div className="inline-flex p-3 rounded-full bg-rose-500/10 border border-rose-500/20 text-rose-400">
+          <div className="my-auto max-w-xl mx-auto w-full p-8 sm:p-10 rounded-2xl t-panel-4-glass-60 border t-rule text-center space-y-6">
+            <div className="inline-flex p-3 rounded-full t-danger-soft border t-danger-rule t-danger">
               <AlertTriangle className="w-8 h-8" />
             </div>
             <div className="space-y-2">
-              <h1 className="text-2xl font-bold text-white tracking-tight">Code Expired</h1>
-              <p className="text-sm text-neutral-400">
+              <h1 className="text-2xl font-bold t-ink-strong tracking-tight">Code Expired</h1>
+              <p className="text-sm t-ink-muted">
                 Your previous paid pass period has concluded. Your workspace has transitioned back to free tier capacity.
               </p>
             </div>
@@ -526,7 +526,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
               <button
                 type="button"
                 onClick={handleBackToCodeEntry}
-                className="px-6 py-2.5 rounded-xl bg-white text-black text-xs font-semibold hover:bg-neutral-200 transition-colors"
+                className="px-6 py-2.5 rounded-xl t-ink-strong-fill t-ink-inverse text-xs font-semibold hover:bg-[var(--theme-ink)] transition-colors"
               >
                 Enter a New Code
               </button>
@@ -537,24 +537,24 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           <div className="space-y-16">
             {/* Header / Pitch */}
             <div className="space-y-4 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md bg-neutral-900 border border-neutral-800 text-neutral-300 text-xs font-mono">
+              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md t-panel-4 border t-rule t-ink text-xs font-mono">
                 <span>ONE-TIME ACCESS</span>
                 <span>•</span>
                 <span>NO SUBSCRIPTIONS</span>
               </div>
-              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight text-white leading-tight">
+              <h1 className="text-3xl sm:text-5xl font-bold tracking-tight t-ink-strong leading-tight">
                 Paid Tier Access to NOVA
               </h1>
-              <p className="text-base sm:text-lg text-neutral-400 leading-relaxed">
+              <p className="text-base sm:text-lg t-ink-muted leading-relaxed">
                 Simple access codes with no recurring charges. Unlock all model, and bypass per-chat daily message limits.
               </p>
             </div>
 
             {/* Code Activation Card */}
-            <section className="p-6 sm:p-8 rounded-2xl bg-neutral-900/80 border border-neutral-800 space-y-4">
+            <section className="p-6 sm:p-8 rounded-2xl t-panel-4-glass-80 border t-rule space-y-4">
               <div className="space-y-1">
-                <h2 className="text-base font-semibold text-white">Activate an Access Code</h2>
-                <p className="text-xs text-neutral-400">
+                <h2 className="text-base font-semibold t-ink-strong">Activate an Access Code</h2>
+                <p className="text-xs t-ink-muted">
                   Enter your paid pass code below to immediately unlock your tier. (Fully Anonymous, no accounts required.)
                 </p>
               </div>
@@ -576,7 +576,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     if (e.key === "Enter" && !checking) handleCheckCode();
                   }}
                   placeholder="NOVA-XXXX-XXXX-XXXX"
-                  className="flex-1 bg-neutral-950 border border-neutral-800 focus:border-neutral-500 rounded-xl px-4 py-3.5 text-sm font-mono text-white placeholder-neutral-600 focus:outline-none transition-colors"
+                  className="flex-1 t-surface border t-rule focus:border-[var(--theme-rule-strong)] rounded-xl px-4 py-3.5 text-sm font-mono t-input-ink t-placeholder focus:outline-none transition-colors"
                   disabled={checking}
                   maxLength={PAID_CODE_MAX_LENGTH}
                   autoComplete="off"
@@ -590,11 +590,11 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                   type="button"
                   onClick={handleCheckCode}
                   disabled={checking || !normalizePaidCode(code)}
-                  className="px-8 py-3.5 rounded-xl bg-white text-black font-semibold text-sm hover:bg-neutral-200 transition-all disabled:opacity-30 disabled:hover:bg-white disabled:cursor-not-allowed flex items-center justify-center gap-2 shrink-0"
+                  className="px-8 py-3.5 rounded-xl t-ink-strong-fill t-ink-inverse font-semibold text-sm hover:bg-[var(--theme-ink)] transition-all disabled:opacity-30 disabled:hover:bg-[var(--theme-ink-strong)] disabled:cursor-not-allowed flex items-center justify-center gap-2 shrink-0"
                 >
                   {checking ? (
                     <>
-                      <Clock className="w-4 h-4 animate-spin text-black" />
+                      <Clock className="w-4 h-4 animate-spin t-ink-inverse" />
                       <span>Checking...</span>
                     </>
                   ) : (
@@ -604,7 +604,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
               </div>
 
               {error && (
-                <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/20 text-xs text-rose-400 flex items-center gap-2">
+                <div className="p-3 rounded-lg t-danger-soft border t-danger-rule text-xs t-danger flex items-center gap-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
                   <span>{error}</span>
                 </div>
@@ -613,39 +613,39 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
             {/* Plans Grid */}
             <section className="space-y-6">
-              <div className="flex items-center justify-between border-b border-neutral-800 pb-3">
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+              <div className="flex items-center justify-between border-b t-rule pb-3">
+                <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
                   Available Passes
                 </h2>
-                <span className="text-xs text-neutral-500">Pay Once · Active on First Use</span>
+                <span className="text-xs t-ink-faint">Pay Once · Active on First Use</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* 7 Days */}
-                <div className="p-8 rounded-2xl bg-neutral-900/50 border border-neutral-800 flex flex-col justify-between space-y-6">
+                <div className="p-8 rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-6">
                   <div className="space-y-4">
                     <div className="flex items-baseline justify-between">
                       <div>
-                        <h3 className="text-xl font-bold text-white">7-Day Sprint Pass</h3>
-                        <p className="text-xs text-neutral-400 mt-0.5">Ideal for short projects & tests</p>
+                        <h3 className="text-xl font-bold t-ink-strong">7-Day Sprint Pass</h3>
+                        <p className="text-xs t-ink-muted mt-0.5">Ideal for short projects & tests</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold text-white">$5</span>
-                        <span className="text-xs text-neutral-500 block">one-time</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">$5</span>
+                        <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
 
-                    <ul className="space-y-2.5 pt-4 border-t border-neutral-800/60 text-sm text-neutral-300">
+                    <ul className="space-y-2.5 pt-4 border-t t-rule text-sm t-ink">
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
                         <span>7 continuous days of access</span>
                       </li>
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
                         <span>Zero message quotas</span>
                       </li>
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-neutral-400 shrink-0" />
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
                         <span>All models unlocked</span>
                       </li>
                     </ul>
@@ -655,7 +655,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     href="https://t.me/elliotpxp"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full py-3 rounded-xl t-panel hover:bg-[var(--theme-ink-ghost)] t-ink-strong text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span>Purchase via Telegram</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -663,37 +663,37 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 </div>
 
                 {/* 30 Days */}
-                <div className="p-8 rounded-2xl bg-neutral-900 border border-neutral-700 flex flex-col justify-between space-y-6 relative">
+                <div className="p-8 rounded-2xl t-panel-4 border t-rule-strong flex flex-col justify-between space-y-6 relative">
                   <div className="space-y-4">
                     <div className="flex items-baseline justify-between">
                       <div>
-                        <div className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase bg-white text-black mb-2">
+                        <div className="inline-block px-2 py-0.5 rounded text-[10px] font-bold uppercase t-ink-strong-fill t-ink-inverse mb-2">
                           Popular
                         </div>
-                        <h3 className="text-xl font-bold text-white">30-Day Pro Pass</h3>
-                        <p className="text-xs text-neutral-400 mt-0.5">Best value for everyday coding & research</p>
+                        <h3 className="text-xl font-bold t-ink-strong">30-Day Pro Pass</h3>
+                        <p className="text-xs t-ink-muted mt-0.5">Best value for everyday coding & research</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold text-white">$15</span>
-                        <span className="text-xs text-neutral-500 block">one-time</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">$15</span>
+                        <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
 
-                    <ul className="space-y-2.5 pt-4 border-t border-neutral-800 text-sm text-neutral-300">
+                    <ul className="space-y-2.5 pt-4 border-t t-rule text-sm t-ink">
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-white shrink-0" />
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>30 continuous days of access</span>
                       </li>
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-white shrink-0" />
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>Zero message quotas</span>
                       </li>
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-white shrink-0" />
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>All models unlocked</span>
                       </li>
                       <li className="flex items-center gap-2.5">
-                        <Check className="w-4 h-4 text-white shrink-0" />
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>Priority server routing</span>
                       </li>
                     </ul>
@@ -703,7 +703,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                     href="https://t.me/elliotpxp"
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-3 rounded-xl bg-white hover:bg-neutral-200 text-black text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
+                    className="w-full py-3 rounded-xl t-ink-strong-fill hover:bg-[var(--theme-ink)] t-ink-inverse text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors"
                   >
                     <span>Purchase via Telegram</span>
                     <ExternalLink className="w-3.5 h-3.5" />
@@ -714,25 +714,25 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
             {/* Comparison Table */}
             <section className="space-y-6">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400 border-b border-neutral-800 pb-3">
+              <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted border-b t-rule pb-3">
                 Free vs Paid Comparison
               </h2>
 
-              <div className="overflow-x-auto rounded-2xl border border-neutral-800 bg-neutral-900/30">
+              <div className="overflow-x-auto rounded-2xl border t-rule t-panel-4-glass-30">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
-                    <tr className="border-b border-neutral-800 bg-neutral-900/60 text-xs uppercase tracking-wider text-neutral-400">
+                    <tr className="border-b t-rule t-panel-4-glass-60 text-xs uppercase tracking-wider t-ink-muted">
                       <th className="py-4 px-6 font-semibold">Feature</th>
                       <th className="py-4 px-6 font-semibold">Free Tier</th>
-                      <th className="py-4 px-6 font-semibold text-white">Paid Pass</th>
+                      <th className="py-4 px-6 font-semibold t-ink-strong">Paid Pass</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-neutral-800/60">
+                  <tbody className="divide-y divide-[var(--theme-rule)]">
                     {COMPARISON_ROWS.map((row, idx) => (
-                      <tr key={idx} className="hover:bg-neutral-900/40 transition-colors">
-                        <td className="py-3.5 px-6 font-medium text-neutral-300">{row.feature}</td>
-                        <td className="py-3.5 px-6 text-neutral-500">{row.free}</td>
-                        <td className="py-3.5 px-6 font-medium text-white">{row.paid}</td>
+                      <tr key={idx} className="hover:bg-[var(--theme-panel-4)]/40 transition-colors">
+                        <td className="py-3.5 px-6 font-medium t-ink">{row.feature}</td>
+                        <td className="py-3.5 px-6 t-ink-faint">{row.free}</td>
+                        <td className="py-3.5 px-6 font-medium t-ink-strong">{row.paid}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -742,21 +742,21 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
             {/* Core Pillars */}
             <section className="pt-4">
-              <div className="flex items-center justify-between border-b border-neutral-800 pb-3 mb-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-400">
+              <div className="flex items-center justify-between border-b t-rule pb-3 mb-4">
+                <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
                   Included With Every Pass
                 </h2>
-                <span className="text-xs text-neutral-500">Simple access · no extras</span>
+                <span className="text-xs t-ink-faint">Simple access · no extras</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-px overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-800">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-px overflow-hidden rounded-2xl border t-rule t-panel">
                 {FEATURE_LIST.map((feat, i) => (
-                  <div key={i} className="relative flex min-h-[150px] flex-col justify-between bg-neutral-900/80 p-5 transition-colors hover:bg-neutral-900">
+                  <div key={i} className="relative flex min-h-[150px] flex-col justify-between t-panel-4-glass-80 p-5 transition-colors hover:bg-[var(--theme-panel-4)]">
                     <div className="flex items-center justify-between gap-3">
-                      <Check className="h-4 w-4 text-neutral-500" />
+                      <Check className="h-4 w-4 t-ink-faint" />
                     </div>
                     <div className="space-y-1.5">
-                      <h3 className="text-sm font-semibold text-white">{feat.title}</h3>
-                      <p className="text-xs leading-relaxed text-neutral-400">{feat.description}</p>
+                      <h3 className="text-sm font-semibold t-ink-strong">{feat.title}</h3>
+                      <p className="text-xs leading-relaxed t-ink-muted">{feat.description}</p>
                     </div>
                   </div>
                 ))}
@@ -764,7 +764,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
             </section>
 
             {/* Footer Telegram Support Link */}
-            <footer className="pt-8 border-t border-neutral-800 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-neutral-500">
+            <footer className="pt-8 border-t t-rule flex flex-col sm:flex-row items-center justify-between gap-4 text-xs t-ink-faint">
               <div className="flex items-center gap-2">
                 <Shield className="w-4 h-4" />
                 <span>Zero recurring obligations. Codes activate on redemption.</span>
@@ -773,7 +773,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 href="https://t.me/elliotpxp"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-neutral-400 hover:text-white transition-colors"
+                className="inline-flex items-center gap-1.5 t-ink-muted hover:text-[var(--theme-ink-strong)] transition-colors"
               >
                 <span>Direct Inquiries: @elliotpxp</span>
                 <Send className="w-3.5 h-3.5" />
