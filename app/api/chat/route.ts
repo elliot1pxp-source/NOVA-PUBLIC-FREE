@@ -37,9 +37,9 @@ import {
 } from "@/lib/llm-providers";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveSystemPrompt, getEffectiveInitialPrompt, getModePrompt } from "@/lib/system-prompt";
-import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
+import { hasRedeemedCode, hasRedeemedCodeForDevice, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { enforceFreeTierLimit, reconcileFreeTierUsage, FreeTierLimitError, FreeTierStorageError } from "@/lib/free-tier";
-import { getFreeTierIdentity, FreeTierIdentityError } from "@/lib/free-tier-identity";
+import { getFreeTierIdentity, FreeTierIdentityError, type FreeTierIdentity } from "@/lib/free-tier-identity";
 
 export const maxDuration = 300;
 
@@ -182,14 +182,24 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
   }
 }
 
-async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promise<PaidCode | null> {
+async function readPaidCodeByRedeemedCode(
+  code: string,
+  identity: FreeTierIdentity,
+  legacyClientId?: string
+): Promise<PaidCode | null> {
   try {
     const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-    
-    
+
+    /*
+     * Ownership is checked against the signed cookie subject, which is how
+     * redemption is recorded. Matching only the browser-supplied `clientId`
+     * made every redeemed code look unredeemed here, so paid users were told
+     * they needed a code. The legacy id is still accepted so codes redeemed
+     * before the identity change keep working.
+     */
     return (
       codes.find(
-        (c) => c.code === code && hasRedeemedCode(c, clientId) && !isCodeExpired(c)
+        (c) => c.code === code && hasRedeemedCodeForDevice(c, identity.subject, legacyClientId) && !isCodeExpired(c)
       ) || null
     );
   } catch {
@@ -256,11 +266,17 @@ export async function POST(req: Request) {
 
     const normalizedClientId = paidTierClientId || clientId || "";
 
-    
-    
+    /*
+     * Resolve the signed identity once and reuse it. Paid-code ownership and the
+     * free-tier quota must agree, otherwise a redeemed code is rejected here
+     * while the quota counts it under a different subject.
+     */
+    const identity = getFreeTierIdentity(req);
+    freeTierSetCookie = identity.setCookie;
+
     const paidCode =
       paidTierCode && paidTierClientId
-        ? await readPaidCodeByRedeemedCode(paidTierCode, paidTierClientId)
+        ? await readPaidCodeByRedeemedCode(paidTierCode, identity, normalizedClientId)
         : null;
 
     const hasPaidAccess = Boolean(paidCode);
@@ -338,8 +354,6 @@ export async function POST(req: Request) {
     const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
 
     if (!hasPaidAccess) {
-      const identity = getFreeTierIdentity(req);
-      freeTierSetCookie = identity.setCookie;
       if (typeof chatId !== "string" || chatId.length < 1 || chatId.length > 256) {
         throw new Error("A valid chat ID is required for free-tier usage tracking.");
       }

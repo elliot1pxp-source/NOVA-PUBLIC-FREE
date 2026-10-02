@@ -1,6 +1,7 @@
 import { convertToModelMessages, UIMessage } from "ai";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
-import { hasRedeemedCode, isCodeExpired, PaidCode } from "@/lib/paid-codes";
+import { hasRedeemedCodeForDevice, isCodeExpired, PaidCode } from "@/lib/paid-codes";
+import { getFreeTierIdentity, type FreeTierIdentity } from "@/lib/free-tier-identity";
 import {
   createProviderClients,
   getServerEnvValue,
@@ -33,10 +34,23 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
   }
 }
 
-async function readPaidCodeByRedeemedCode(code: string, clientId: string): Promise<PaidCode | null> {
+async function readPaidCodeByRedeemedCode(
+  code: string,
+  identity: FreeTierIdentity,
+  legacyClientId?: string
+): Promise<PaidCode | null> {
   try {
     const codes = await readData<PaidCode[]>(STORAGE_KEYS.PAID_CODES, []);
-    return codes.find((c) => c.code === code && hasRedeemedCode(c, clientId) && !isCodeExpired(c)) || null;
+    /*
+     * Match on the signed cookie subject (how redemption is recorded), with the
+     * browser-supplied id only as a legacy fallback. Matching `clientId` alone
+     * reported every redeemed code as missing and blocked paid models.
+     */
+    return (
+      codes.find(
+        (c) => c.code === code && hasRedeemedCodeForDevice(c, identity.subject, legacyClientId) && !isCodeExpired(c)
+      ) || null
+    );
   } catch {
     return null;
   }
@@ -70,9 +84,10 @@ export async function POST(req: Request) {
   let runtimePrimaryModels: Record<string, string> | undefined;
   let runtimeFallbackModels: Record<string, string> | undefined;
 
+  const identity = getFreeTierIdentity(req);
   const paidCode =
     paidTierCode && paidTierClientId
-      ? await readPaidCodeByRedeemedCode(paidTierCode, paidTierClientId)
+      ? await readPaidCodeByRedeemedCode(paidTierCode, identity, paidTierClientId)
       : null;
 
   const hasPaidAccess = Boolean(paidCode);
