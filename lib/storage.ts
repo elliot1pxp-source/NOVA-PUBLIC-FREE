@@ -27,15 +27,14 @@ import { clearStatusCache } from "@/lib/status-cache";
 
 export type ModelParams = {
   temperature: number;
-  topK: number;
   maxTokens: number;
   
   thinkEffort: ThinkingEffort;
   /*
-   * Per-mode master switch for the three sliders above. When false, NOVA stops
-   * sending temperature/topK/maxTokens for THIS model only and the provider's
-   * own defaults apply, so the UI can never disagree with what reached the
-   * model. Each of Instant / Expert / Coding carries its own flag.
+   * Per-mode master switch for the temperature and token sliders above. When
+   * false, NOVA stops sending temperature/maxTokens for THIS model only and
+   * the provider's own defaults apply, so the UI can never disagree with what
+   * reached the model. Each of Instant / Expert / Coding carries its own flag.
    * Defaults to true: existing users keep exactly the behaviour they had.
    */
   customParamsEnabled?: boolean;
@@ -52,21 +51,18 @@ export type ModelSettings = {
 export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
   instant: {
     temperature: 0.5,
-    topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.instant,
     customParamsEnabled: true,
   },
   expert: {
     temperature: 0.5,
-    topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.expert,
     customParamsEnabled: true,
   },
   coding: {
     temperature: 0.5,
-    topK: 40,
     maxTokens: 32768,
     thinkEffort: DEFAULT_THINKING_EFFORT.coding,
     customParamsEnabled: true,
@@ -80,6 +76,28 @@ export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
  */
 export const MODEL_KEYS: readonly ModelKey[] = ["instant", "expert", "coding"];
 
+export type AgentModePreference = "nova-built-in" | "docker";
+export const DEFAULT_AGENT_MODE: AgentModePreference = "nova-built-in";
+const AGENT_MODE_KEY = "nova_agent_mode_v1";
+
+export function loadAgentModePreference(): AgentModePreference {
+  if (!isBrowser()) return DEFAULT_AGENT_MODE;
+  try {
+    const raw = window.localStorage.getItem(AGENT_MODE_KEY);
+    return raw === "docker" ? "docker" : "nova-built-in";
+  } catch {
+    return DEFAULT_AGENT_MODE;
+  }
+}
+
+export function saveAgentModePreference(mode: AgentModePreference) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(AGENT_MODE_KEY, mode === "docker" ? "docker" : "nova-built-in");
+  } catch {
+    
+  }
+}
 
 const CHATS_KEY = "nova_chats_v1";
 const MESSAGES_PREFIX = "nova_messages_v1_";
@@ -376,6 +394,7 @@ export function deleteChat(chatId: string) {
   saveChats(chats);
   deleteMessages(chatId);
   deleteChatFiles(chatId);
+  clearBuiltInAgentWorkspaceForChat(chatId);
   
   
   deleteBranchSnapshots(chatId);
@@ -455,7 +474,9 @@ export function clearAllChats() {
         (key === CHATS_KEY ||
           key.startsWith(MESSAGES_PREFIX) ||
           key.startsWith(FILES_PREFIX) ||
-          key.startsWith(BRANCHES_PREFIX))
+          key.startsWith(BRANCHES_PREFIX) ||
+          key === BUILT_IN_AGENT_WORKSPACE_KEY ||
+          key.startsWith(`${BUILT_IN_AGENT_WORKSPACE_KEY}_`))
       ) {
         keysToRemove.push(key);
       }
@@ -504,8 +525,15 @@ export function deleteChatFiles(chatId: string) {
   window.localStorage.removeItem(filesKey(chatId));
 }
 
+export const BUILT_IN_AGENT_WORKSPACE_KEY = "nova_builtin_agent_workspace_v1";
+export function getBuiltInAgentWorkspaceKey(chatId: string): string {
+  return `${BUILT_IN_AGENT_WORKSPACE_KEY}_${chatId}`;
+}
+
 export type ClientCacheClearResult = {
   removedFiles: number;
+  removedAgentFiles: number;
+  removedPythonPackages: number;
   removedStatusCache: boolean;
   error?: string;
 };
@@ -530,12 +558,96 @@ export function clearAllChatFiles(): { removedFiles: number; error?: string } {
   }
 }
 
+export function clearBuiltInAgentWorkspaceForChat(chatId: string): void {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.removeItem(getBuiltInAgentWorkspaceKey(chatId));
+    window.localStorage.removeItem(BUILT_IN_AGENT_WORKSPACE_KEY);
+  } catch {
+  }
+}
+
+export function clearBuiltInAgentWorkspace(): { removedAgentFiles: number; error?: string } {
+  if (!isBrowser()) return { removedAgentFiles: 0, error: "Browser storage is unavailable." };
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const key = window.localStorage.key(i);
+      if (key && (key === BUILT_IN_AGENT_WORKSPACE_KEY || key.startsWith(`${BUILT_IN_AGENT_WORKSPACE_KEY}_`))) {
+        keysToRemove.push(key);
+      }
+    }
+    keysToRemove.forEach((key) => window.localStorage.removeItem(key));
+    const remaining = keysToRemove.filter((key) => window.localStorage.getItem(key) !== null);
+    return remaining.length > 0
+      ? { removedAgentFiles: keysToRemove.length - remaining.length, error: "Some built-in agent workspaces could not be removed." }
+      : { removedAgentFiles: keysToRemove.length };
+  } catch {
+    return { removedAgentFiles: 0, error: "The built-in agent workspace could not be removed." };
+  }
+}
+
+export const PYTHON_PACKAGES_KEY = "nova_global_python_packages_v1";
+
+export function loadInstalledPythonPackages(): string[] {
+  if (!isBrowser()) return [];
+  try {
+    const raw = window.localStorage.getItem(PYTHON_PACKAGES_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return Array.from(new Set(
+      parsed
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => entry.toLowerCase())
+    ));
+  } catch {
+    return [];
+  }
+}
+
+export function saveInstalledPythonPackages(packages: string[]) {
+  if (!isBrowser()) return;
+  try {
+    const normalized = Array.from(new Set(
+      (packages ?? [])
+        .filter((entry): entry is string => typeof entry === "string")
+        .map((entry) => entry.trim())
+        .filter(Boolean)
+        .map((entry) => entry.toLowerCase())
+    ));
+    window.localStorage.setItem(PYTHON_PACKAGES_KEY, JSON.stringify(normalized));
+  } catch {
+  }
+}
+
+export function clearInstalledPythonPackages(): number {
+  if (!isBrowser()) return 0;
+  try {
+    const current = loadInstalledPythonPackages();
+    window.localStorage.removeItem(PYTHON_PACKAGES_KEY);
+    return current.length;
+  } catch {
+    return 0;
+  }
+}
+
 export function clearClientCaches(): ClientCacheClearResult {
   const files = clearAllChatFiles();
+  const agentFiles = clearBuiltInAgentWorkspace();
+  const removedPythonPackages = clearInstalledPythonPackages();
   const removedStatusCache = clearStatusCache();
-  const errors = [files.error, !removedStatusCache ? "The status cache could not be removed." : undefined].filter(Boolean);
+  const errors = [
+    files.error,
+    agentFiles.error,
+    !removedStatusCache ? "The status cache could not be removed." : undefined,
+  ].filter(Boolean);
   return {
     removedFiles: files.removedFiles,
+    removedAgentFiles: agentFiles.removedAgentFiles,
+    removedPythonPackages,
     removedStatusCache,
     ...(errors.length > 0 ? { error: errors.join(" ") } : {}),
   };

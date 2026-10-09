@@ -18,6 +18,7 @@ import {
 } from "@/lib/paid-code-rate-limit";
 import { hasRedeemedCodeForDevice } from "@/lib/paid-codes";
 import { isValidClientId } from "@/lib/history-utils";
+import { isDeveloperMode } from "@/lib/developer-mode";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -41,6 +42,12 @@ export async function POST(req: Request) {
   };
 
   try {
+    /* Developer mode has no paywall to redeem against. Answer before the body
+       is read so no redemption, rate-limit counter, or code blob is touched. */
+    if (isDeveloperMode()) {
+      return respond({ valid: false, error: "Paid Tier is disabled." }, 404);
+    }
+
     const contentLength = Number(req.headers.get("content-length"));
     if (Number.isFinite(contentLength) && contentLength > 1_024) {
       return respond({ error: "Invalid verification request." }, 413);

@@ -8,7 +8,7 @@
 
 const CACHE_KEY = "nova_status_cache_v1";
 
-type CachedStatus = {
+export type CachedStatus = {
   welcome: {
     welcomeSubtitle: string;
     showWelcomeSubtitle: boolean;
@@ -22,7 +22,7 @@ type CachedStatus = {
   };
 };
 
-type CacheEntry = {
+export type CacheEntry = {
   data: CachedStatus;
   version: string;
 };

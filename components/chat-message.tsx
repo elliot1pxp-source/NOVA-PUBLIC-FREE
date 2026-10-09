@@ -1,40 +1,40 @@
 "use client";
 
-import {
-  createContext,
-  memo,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type TouchEvent,
-  type WheelEvent,
-} from "react";
-import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
-import { cn } from "@/lib/utils";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
-import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
 import { ChatFlowDiagram } from "@/components/chat-flow-diagram";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
+import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
+import { runPythonInBrowser } from "@/lib/browser-agent-tools";
+import { cn } from "@/lib/utils";
+import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
 import {
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  RotateCcw,
-  Pencil,
-  FileText,
-  Search,
-  ExternalLink,
-  Check,
-  Brain,
-  X,
-  Terminal,
-  Download,
+    Brain,
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Copy,
+    Download,
+    ExternalLink,
+    FileText,
+    Pencil,
+    RotateCcw,
+    Search,
+    Terminal
 } from "lucide-react";
+import {
+    createContext,
+    memo,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type CSSProperties,
+    type TouchEvent,
+    type WheelEvent,
+} from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export type AgentActivityLog = {
   id: string;
@@ -265,6 +265,9 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
   const match = /language-(\w+)/.exec(className || "");
   const language = match ? match[1] : "";
   const codeString = String(children).replace(/\n$/, "");
+  const isPython = language.toLowerCase() === "python" || language.toLowerCase() === "py";
+  const [runningPython, setRunningPython] = useState(false);
+  const [pythonOutput, setPythonOutput] = useState<{ ok: boolean; stdout: string; stderr: string; error?: string } | null>(null);
 
   useEffect(() => {
     if (isStreaming && !wasStreamingRef.current) {
@@ -341,6 +344,30 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
     }
   };
 
+  const handleRunPython = async () => {
+    if (!isPython || !codeString.trim()) return;
+    setRunningPython(true);
+    setPythonOutput(null);
+    try {
+      const result = await runPythonInBrowser(codeString, 60_000);
+      setPythonOutput({
+        ok: result.ok,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr ?? "",
+        error: result.error,
+      });
+    } catch (error) {
+      setPythonOutput({
+        ok: false,
+        stdout: "",
+        stderr: "",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setRunningPython(false);
+    }
+  };
+
   return (
     <div className="relative my-2 sm:my-3 rounded-lg sm:rounded-xl t-code-rule t-code overflow-hidden max-w-full shadow-md">
       {/* Top Header Bar */}
@@ -375,6 +402,18 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
           <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-ink-dim" />
           <span className="text-[10px] sm:text-[11px]">Save file</span>
         </button>
+        {isPython && (
+          <button
+            type="button"
+            onClick={handleRunPython}
+            disabled={runningPython}
+            className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-accent-soft t-accent-ink disabled:opacity-60 hover:bg-[color-mix(in_srgb,var(--theme-accent)_20%,transparent)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+            aria-label="Run Python code"
+          >
+            <Terminal className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
+            <span className="text-[10px] sm:text-[11px]">{runningPython ? "Running…" : "Run code"}</span>
+          </button>
+        )}
         </div>
 
         {/* Language Badge on TOP RIGHT */}
@@ -391,12 +430,33 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
         onTouchStart={handleCodeTouchStart}
         onTouchMove={handleCodeTouchMove}
         data-code-scroll
-        className="overflow-x-auto max-h-[360px] sm:max-h-[480px] overflow-y-auto p-2.5 sm:p-4"
+        className="max-w-full overflow-x-hidden max-h-[360px] sm:max-h-[480px] overflow-y-auto p-2.5 sm:p-4"
       >
-        <pre className="m-0 font-mono text-[11px] sm:text-xs leading-relaxed t-code-ink whitespace-pre">
-          <code className={className}>{codeString}</code>
+        <pre className="m-0 max-w-full font-mono text-[11px] sm:text-xs leading-relaxed t-code-ink whitespace-pre-wrap break-all overflow-wrap-anywhere">
+          <code className={`${className ?? ""} break-all`}>{codeString}</code>
         </pre>
       </div>
+      {isPython && pythonOutput && (
+        <div className="border-t t-code-rule bg-[color-mix(in_srgb,var(--theme-code-chip)_42%,transparent)] p-2.5 sm:p-3">
+          <div className="mb-1 flex items-center justify-between gap-2 text-[10px] sm:text-[11px] t-code-ink-muted">
+            <span>Python output</span>
+            <span className={pythonOutput.ok ? "t-success" : "t-danger"}>{pythonOutput.ok ? "completed" : "failed"}</span>
+          </div>
+          {pythonOutput.stdout && (
+            <pre className="mb-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] sm:text-[11px] t-code-ink-muted">
+              {pythonOutput.stdout}
+            </pre>
+          )}
+          {pythonOutput.stderr && (
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] sm:text-[11px] t-danger">
+              {pythonOutput.stderr}
+            </pre>
+          )}
+          {!pythonOutput.ok && pythonOutput.error && (
+            <p className="mt-1 text-[10px] sm:text-[11px] t-danger">{pythonOutput.error}</p>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -900,11 +960,13 @@ function isAgentToolPart(part: any): boolean {
   if (!part || typeof part.type !== "string") return false;
   return (
     part.type === "data-agent" ||
+    part.type === "tool-listWorkspace" ||
+    part.type === "tool-searchFiles" ||
     part.type === "tool-runCommand" ||
     part.type === "tool-readFile" ||
     part.type === "tool-writeFile" ||
     (part.type === "dynamic-tool" &&
-      ["runCommand", "readFile", "writeFile"].includes(part.toolName))
+      ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"].includes(part.toolName))
   );
 }
 
@@ -937,6 +999,40 @@ function agentFileDirectory(path: string): string {
  * row: the user cares about *which file* changed and wants the content they
  * can copy back out, which is what a generic stdout preview is bad at.
  */
+function parseLikelyFileCardText(text: string): { path: string; content: string } | null {
+  const trimmed = text.trim();
+  if (!trimmed) return null;
+
+  const lines = trimmed.split(/\r?\n/);
+  const firstLine = lines[0].trim();
+  const fileName = firstLine.replace(/:$/, "").trim();
+
+  if (!fileName || /\s/.test(fileName)) return null;
+  if (!/\.[A-Za-z0-9]+$/.test(fileName)) return null;
+  if (fileName.length > 200) return null;
+
+  const content = lines.slice(1).join("\n").trim();
+  if (!content || content.length < 8) return null;
+
+  return { path: fileName, content };
+}
+
+function isLikelyFileCardText(text: string): boolean {
+  if (!text || !text.trim()) return false;
+  const trimmed = text.trim();
+  if (trimmed.includes("```")) return false;
+
+  const lines = trimmed.split(/\r?\n/);
+  if (lines.length < 2) return false;
+
+  const firstLine = lines[0].trim().replace(/:$/, "");
+  if (!firstLine || /\s/.test(firstLine)) return false;
+  if (!/\.[A-Za-z0-9]+$/.test(firstLine)) return false;
+
+  const nextLines = lines.slice(1).join("\n").trim();
+  return nextLines.length >= 8 && !/^\s*(\d+\.|[-*] )/.test(nextLines);
+}
+
 function AgentFilePanel({
   path,
   mode,
@@ -980,6 +1076,33 @@ function AgentFilePanel({
       anchor.remove();
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
     } catch {
+    }
+  };
+
+  const isPythonFile = /\.py(\.i)?$/i.test(path);
+  const [pythonRunning, setPythonRunning] = useState(false);
+  const [pythonResult, setPythonResult] = useState<{ ok: boolean; stdout: string; stderr: string; error?: string } | null>(null);
+  const handleRunPythonFile = async () => {
+    if (!isPythonFile || !content.trim()) return;
+    setPythonRunning(true);
+    setPythonResult(null);
+    try {
+      const result = await runPythonInBrowser(content, 60_000);
+      setPythonResult({
+        ok: result.ok,
+        stdout: result.stdout ?? "",
+        stderr: result.stderr ?? "",
+        error: result.error,
+      });
+    } catch (error) {
+      setPythonResult({
+        ok: false,
+        stdout: "",
+        stderr: "",
+        error: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      setPythonRunning(false);
     }
   };
 
@@ -1033,6 +1156,18 @@ function AgentFilePanel({
               <Download className="h-3 w-3 t-ink-dim" />
               <span className="text-[10px]">Save file</span>
             </button>
+            {isPythonFile && (
+              <button
+                type="button"
+                onClick={handleRunPythonFile}
+                disabled={pythonRunning}
+                className="flex items-center gap-1 rounded-md t-accent-soft t-accent-ink px-2 py-1 text-[11px] disabled:opacity-60 hover:bg-[color-mix(in_srgb,var(--theme-accent)_20%,transparent)] transition-all active:scale-95"
+                aria-label="Run Python file"
+              >
+                <Terminal className="h-3 w-3" />
+                <span className="text-[10px]">{pythonRunning ? "Running…" : "Run code"}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowContent((open) => !open)}
@@ -1059,6 +1194,27 @@ function AgentFilePanel({
         </p>
       )}
 
+      {pythonResult && (
+        <div className="border-t t-line-10 px-2.5 py-2 text-[10px] sm:px-3">
+          <div className="mb-1 flex items-center justify-between gap-2 t-code-ink-muted">
+            <span>Python output</span>
+            <span className={pythonResult.ok ? "t-success" : "t-danger"}>{pythonResult.ok ? "completed" : "failed"}</span>
+          </div>
+          {pythonResult.stdout && (
+            <pre className="mb-1 max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed t-code-ink-muted">
+              {pythonResult.stdout}
+            </pre>
+          )}
+          {pythonResult.stderr && (
+            <pre className="max-h-40 overflow-auto whitespace-pre-wrap break-words font-mono text-[10px] leading-relaxed t-danger">
+              {pythonResult.stderr}
+            </pre>
+          )}
+          {!pythonResult.ok && pythonResult.error && (
+            <p className="mt-1 break-words t-danger">{pythonResult.error}</p>
+          )}
+        </div>
+      )}
       {error && (
         <p className="border-t t-line-10 px-2.5 py-1.5 text-[10px] break-words t-danger sm:px-3">{error}</p>
       )}
@@ -1093,13 +1249,17 @@ function AgentActionPanel({ part, activity }: { part: any; activity?: AgentActiv
           ? "loading"
           : "running");
   const label =
-    toolName === "runCommand"
-      ? "command"
-      : toolName === "readFile"
-        ? "file read"
-        : toolName === "writeFile"
-          ? "file write"
-          : "action";
+    toolName === "listWorkspace"
+      ? "workspace list"
+      : toolName === "searchFiles"
+        ? "workspace search"
+        : toolName === "runCommand"
+          ? "command"
+          : toolName === "readFile"
+            ? "file read"
+            : toolName === "writeFile"
+              ? "file write"
+              : "action";
 
   const commandText = activity?.command || (
     typeof data.command === "string"
@@ -1562,6 +1722,23 @@ function ChatMessageInner({
                     </span>
                   );
                 }
+
+                if (isLikelyFileCardText(part.text)) {
+                  const fileCard = parseLikelyFileCardText(part.text);
+                  if (fileCard) {
+                    return (
+                      <div key={index} className="w-full">
+                        <AgentFilePanel
+                          path={fileCard.path}
+                          mode="read"
+                          status="done"
+                          content={fileCard.content}
+                        />
+                      </div>
+                    );
+                  }
+                }
+
                 return (
                   <CitationsContext.Provider key={index} value={citationResults}>
                     <StreamingMarkdown

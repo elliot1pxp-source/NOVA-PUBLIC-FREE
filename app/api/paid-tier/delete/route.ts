@@ -3,6 +3,7 @@ import { hasRedeemedCodeForDevice, normalizePaidCode, PaidCode, PAID_CODES_LOCK_
 import { readData, STORAGE_KEYS, withLock, writeData } from "@/lib/server-storage";
 import { getFreeTierIdentity } from "@/lib/free-tier-identity";
 import { isValidClientId } from "@/lib/history-utils";
+import { isDeveloperMode } from "@/lib/developer-mode";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -15,6 +16,12 @@ export async function POST(req: Request) {
     return response;
   };
   try {
+    /* Nothing to revoke when there is no paywall. Answer before the body is
+       read so the code blob is never locked or rewritten. */
+    if (isDeveloperMode()) {
+      return respond({ error: "Paid Tier is disabled." }, 404);
+    }
+
     const body = await req.json();
     const normalizedCode = normalizePaidCode(body?.code);
     const clientId = body?.clientId;

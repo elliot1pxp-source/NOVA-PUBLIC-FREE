@@ -31,6 +31,7 @@ import {
 } from "@/lib/paid-tier";
 import { normalizePaidCode, PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
 import { useFocusTrap } from "@/lib/use-focus-trap";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 
 type DialogState = "enter-code" | "paid-user" | "expired";
 type AccountAction = "delete" | "disredeem" | null;
@@ -64,6 +65,11 @@ const COMPARISON_ROWS = [
 ];
 
 export function PaidTierDialog({ isOpen, onClose }: Props) {
+  /* The whole surface is dead weight in developer mode. Bail before any of the
+     hooks below run so nothing renders, no timers start, and no paid-status
+     request is made when this dialog is (needlessly) mounted. */
+  if (DEVELOPER_MODE) return null;
+
   const [dialogState, setDialogState] = useState<DialogState>("enter-code");
   const [code, setCode] = useState("");
   const [checking, setChecking] = useState(false);
@@ -75,9 +81,6 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
   const [accountAction, setAccountAction] = useState<"idle" | "deleting" | "disredeeming">("idle");
   const [accountActionError, setAccountActionError] = useState("");
   const [confirmAction, setConfirmAction] = useState<AccountAction>(null);
-
-  const [dialogMounted, setDialogMounted] = useState(false);
-  useEffect(() => setDialogMounted(true), []);
 
   // Unconditional so the hooks run before the `if (!isOpen)` early return.
   // The confirmation overlay is nested, so it gets its own trap.

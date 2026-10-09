@@ -30,7 +30,7 @@ async function readGlobalSettings(): Promise<GlobalSettings> {
 }
 
 const VALID_MODELS = Object.keys(MODELS);
-const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"];
+const VALID_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
 
 
 export async function POST(req: Request) {

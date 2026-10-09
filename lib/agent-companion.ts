@@ -22,6 +22,7 @@ export type AgentRuntimeProfile = {
     workingDirectory: string;
     architecture: string;
     node: string;
+    python?: string;
     dockerReady: boolean;
     dockerError?: string;
   };

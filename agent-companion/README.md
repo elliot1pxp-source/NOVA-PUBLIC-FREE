@@ -35,8 +35,22 @@ When working on NOVA itself, `npm run agent:companion` starts the same code from
 
 The companion listens only on `127.0.0.1`. It requires a bearer token for status, folder changes, and tool execution. Shell commands run in a container with the chosen folder mounted at `/workspace`, resource limits, dropped Linux capabilities, and no-new-privileges. Commands can read and modify anything inside the selected folder, and the container has network access for package installation. Do not connect NOVA to a folder you do not trust the agent to modify.
 
+The default Docker environment keeps the Node tooling used by NOVA itself and also bootstraps Python 3 and pip automatically when a command needs them. That means the agent can write small Python scripts in the workspace, run `python3 script.py`, and install packages with `python3 -m pip install ...` while keeping the sandbox limited to the mounted folder.
+
 The container does not mount the host filesystem beyond the selected folder or the Docker socket. Installing or running Docker is a separate user action and is not done by the NOVA website.
+
+## Configuration
+
+The companion reads three environment variables, all with sensible defaults:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NOVA_AGENT_PORT` | `43127` | Port the companion listens on (127.0.0.1 only) |
+| `NOVA_AGENT_DOCKER_IMAGE` | `node:22-bookworm-slim` | Container image used to run agent shell commands |
+| `SHELL` | detected from the host | Shell the companion was launched from |
+
+Set them in your shell or a `.env` file before starting the companion.
 
 ## Detected command environment
 
-The companion reports the host OS, release, architecture, and the shell from which the companion was launched. It separately reports Docker's OS/architecture and the command environment used by Agent tools: the configured container image, `/bin/sh` (POSIX), `/workspace`, and Node 22. Commands run in the container, not in the detected host shell; the model receives both profiles so it can choose compatible syntax and avoid assuming host-only utilities are available.
+The companion reports the host OS, release, architecture, and the shell from which the companion was launched. It separately reports Docker's OS/architecture and the command environment used by Agent tools: the configured container image, `/bin/sh` (POSIX), `/workspace`, Node 22, and Python 3 with pip. Commands run in the container, not in the detected host shell; the model receives both profiles so it can choose compatible syntax and avoid assuming host-only utilities are available.

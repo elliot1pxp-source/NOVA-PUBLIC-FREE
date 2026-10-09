@@ -37,10 +37,6 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
   
   const [state, setState] = useState<MaintenanceState>({ mode: false, message: "" });
   const [checked, setChecked] = useState(false);
-  
-  
-  
-  const [triggered, setTriggered] = useState(false);
   const onAdminRef = useRef(false);
 
   useEffect(() => {
@@ -111,19 +107,8 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
       channel = null;
     }
 
-    
-    
-    
-    const onInteraction = () => setTriggered(true);
-    window.addEventListener("click", onInteraction, { capture: true });
-    window.addEventListener("touchstart", onInteraction, { capture: true, passive: true });
-    window.addEventListener("keydown", onInteraction, { capture: true });
-
     return () => {
       active = false;
-      window.removeEventListener("click", onInteraction, { capture: true });
-      window.removeEventListener("touchstart", onInteraction, { capture: true });
-      window.removeEventListener("keydown", onInteraction, { capture: true });
       channel?.close();
     };
   }, []);

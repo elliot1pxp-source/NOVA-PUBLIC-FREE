@@ -1,32 +1,35 @@
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useMemo } from "react";
-import { NovaSidebar, Chat, sidebarHistoryOpenPersist } from "@/components/nova-sidebar";
 import { ChatView } from "@/components/chat-view";
+import { Chat, NovaSidebar, sidebarHistoryOpenPersist } from "@/components/nova-sidebar";
 import { PaidTierDialog } from "@/components/paid-tier-dialog";
-import { cn } from "@/lib/utils";
-import {
-  loadChats,
-  saveChats,
-  clearAllChats,
-  deleteChat,
-  loadLastChatId,
-  saveLastChatId,
-  StoredChat,
-  ModelSettings,
-  ModelParams,
-  DEFAULT_MODEL_SETTINGS,
-  MODEL_KEYS,
-  loadModelSettings,
-  saveModelSettings,
-  reclaimOrphanedBranchSnapshots,
-  syncThinkEffortsWithAdminDefaults,
-  getTemporaryChatId,
-  setTemporaryChatId,
-  clearTemporaryChatId,
-} from "@/lib/storage";
-import { refreshPaidTierStatus, PAID_TIER_DIALOG_EVENT } from "@/lib/paid-tier";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
+import { PAID_TIER_DIALOG_EVENT, refreshPaidTierStatus } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
+import {
+    clearAllChats,
+    clearTemporaryChatId,
+    DEFAULT_MODEL_SETTINGS,
+    deleteChat,
+    getTemporaryChatId,
+    loadAgentModePreference,
+    loadChats,
+    loadLastChatId,
+    loadModelSettings,
+    MODEL_KEYS,
+    ModelParams,
+    ModelSettings,
+    reclaimOrphanedBranchSnapshots,
+    saveAgentModePreference,
+    saveChats,
+    saveLastChatId,
+    saveModelSettings,
+    setTemporaryChatId,
+    StoredChat,
+    type AgentModePreference,
+} from "@/lib/storage";
+import { cn } from "@/lib/utils";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 
 type Model = "instant" | "expert" | "coding";
@@ -82,6 +85,7 @@ export default function Home() {
   const [activeChatId, setActiveChatId] = useState<string | null>(null);
   const [model, setModel] = useState<Model>("instant");
   const [modelSettings, setModelSettings] = useState<ModelSettings>(loadModelSettings);
+  const [agentModePreference, setAgentModePreference] = useState<AgentModePreference>(loadAgentModePreference);
   const [pendingChatId, setPendingChatId] = useState<string>(() => generateId());
   const [temporaryMode, setTemporaryMode] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(sidebarHistoryOpenPersist);
@@ -138,7 +142,7 @@ export default function Home() {
       
       
       try {
-        await refreshPaidTierStatus();
+        if (!DEVELOPER_MODE) await refreshPaidTierStatus();
         await fetchStatus("", "", undefined);
       } catch (e) {
         
@@ -171,7 +175,7 @@ export default function Home() {
   }, [chats]);
 
   useEffect(() => {
-    void refreshPaidTierStatus();
+    if (!DEVELOPER_MODE) void refreshPaidTierStatus();
     
     
     
@@ -199,29 +203,13 @@ export default function Home() {
     saveChats(dedupeChats(chats).map(toStored));
   }, [chats]);
 
-  
-  
-  
   useEffect(() => {
-    if (!hydratedRef.current) return;
-    
-  }, [chats]);
+    saveAgentModePreference(agentModePreference);
+  }, [agentModePreference]);
 
-  useEffect(() => {
-    if (typeof window === "undefined") return;
-    const handleHide = () => {
-      
-    };
-    document.addEventListener("visibilitychange", handleHide);
-    window.addEventListener("pagehide", handleHide);
-    window.addEventListener("beforeunload", handleHide);
-    return () => {
-      document.removeEventListener("visibilitychange", handleHide);
-      window.removeEventListener("pagehide", handleHide);
-      window.removeEventListener("beforeunload", handleHide);
-    };
-  }, []);
-
+  
+  
+  
   const handleUpdateModelSettings = useCallback((newSettings: ModelSettings) => {
     setModelSettings(newSettings);
     saveModelSettings(newSettings);
@@ -232,6 +220,9 @@ export default function Home() {
 
   
   useEffect(() => {
+    /* In developer mode nothing can open the dialog, so there is no point
+       listening for the event at all. */
+    if (DEVELOPER_MODE) return;
     const openDialog = () => setPaidTierOpen(true);
     window.addEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
     return () => window.removeEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
@@ -431,6 +422,8 @@ export default function Home() {
               onDeleteAllChats={handleDeleteAllChats}
               modelSettings={modelSettings}
               onUpdateModelSettings={handleUpdateModelSettings}
+              agentModePreference={agentModePreference}
+              onAgentModeChange={setAgentModePreference}
               historyOpen={historyOpen}
               onHistoryOpenChange={setHistoryOpen}
             />
@@ -449,15 +442,18 @@ export default function Home() {
                     onFirstMessage={(title) => handleFirstMessage(chatId, title, temporaryMode && chatId === currentChatId)}
                     temporaryMode={temporaryMode && chatId === currentChatId}
                     sidebarOpen={historyOpen}
+                    agentModePreference={agentModePreference}
                   />
                 </div>
               ))}
             </main>
           </div>
-          <PaidTierDialog
-            isOpen={paidTierOpen}
-            onClose={() => setPaidTierOpen(false)}
-          />
+          {DEVELOPER_MODE ? null : (
+            <PaidTierDialog
+              isOpen={paidTierOpen}
+              onClose={() => setPaidTierOpen(false)}
+            />
+          )}
         </>
       ) : null}
     </>

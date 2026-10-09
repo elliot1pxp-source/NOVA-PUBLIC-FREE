@@ -3,68 +3,16 @@ import { getClientId } from "@/lib/storage";
 
 
 const PAID_TIER_KEY = "nova_paid_tier_v1";
-const ADMIN_AUTH_KEY = "nova_admin_auth_v1";
 const SERVER_MODE_KEY = "nova_server_mode_v1";
-
-
-const ADMIN_KEY_SESSION_KEY = "nova_admin_key_session";
 
 export type ServerMode = "global" | "paid";
 
 
 export type PaidTierData = {
   code: string;
-  expiresAt: string; 
+  expiresAt: string;
   verified: boolean;
 };
-
-
-export function isAdminAuthenticated(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(ADMIN_AUTH_KEY) === "true";
-}
-
-export function setAdminAuthenticated(value: boolean) {
-  if (typeof window === "undefined") return;
-  if (value) {
-    window.localStorage.setItem(ADMIN_AUTH_KEY, "true");
-  } else {
-    window.localStorage.removeItem(ADMIN_AUTH_KEY);
-  }
-}
-
-
-export function getAdminKey(): string {
-  if (typeof window === "undefined") return "";
-  try {
-    return window.sessionStorage.getItem(ADMIN_KEY_SESSION_KEY) ?? "";
-  } catch {
-    return "";
-  }
-}
-
-export function setAdminKey(key: string) {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.setItem(ADMIN_KEY_SESSION_KEY, key);
-  } catch {
-    
-  }
-}
-
-export function clearAdminKey() {
-  if (typeof window === "undefined") return;
-  try {
-    window.sessionStorage.removeItem(ADMIN_KEY_SESSION_KEY);
-  } catch {
-    
-  }
-}
-
-export function logoutAdmin() {
-  setAdminAuthenticated(false);
-  clearAdminKey();
-}
 
 
 export function getPaidTierData(): PaidTierData | null {

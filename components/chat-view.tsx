@@ -1,24 +1,41 @@
 "use client";
 
-import { useRef, useEffect, useState, useCallback, useMemo, type CSSProperties, type TouchEvent, type WheelEvent } from "react";
-import { useIsMobile } from "@/lib/use-is-mobile";
-import Image from "next/image";
-import { useChat } from "@ai-sdk/react";
-import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
-import { Zap, Shield, Code2, AlertTriangle, Send, Ghost, Check } from "lucide-react";
-import { ChatInput, type MessageAttachmentPreview, PendingAttachment } from "./chat-input";
-import { ChatMessage, TypingIndicator, type AgentActivityLog } from "./chat-message";
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
-import { cn } from "@/lib/utils";
-import { loadMessages, saveMessages, ModelParams, ChatFile, loadChatFiles } from "@/lib/storage";
+import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
+import {
+    executeBuiltInAgentCommand,
+    importAttachmentIntoBuiltInAgentWorkspace,
+    listBuiltInAgentWorkspace,
+    readBuiltInAgentFile,
+    searchBuiltInAgentFiles,
+    writeBuiltInAgentFile,
+} from "@/lib/browser-agent-tools";
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
-import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
+import {
+    ChatFile,
+    clearBuiltInAgentWorkspaceForChat,
+    loadChatFiles,
+    loadMessages,
+    ModelParams,
+    saveMessages,
+    type AgentModePreference,
+} from "@/lib/storage";
+import { useIsMobile } from "@/lib/use-is-mobile";
+import { cn } from "@/lib/utils";
+import { useChat } from "@ai-sdk/react";
+import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
+import { AlertTriangle, Check, Code2, Ghost, Send, Shield, Zap } from "lucide-react";
+import Image from "next/image";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent, type WheelEvent } from "react";
+import { ChatInput, PendingAttachment, type MessageAttachmentPreview } from "./chat-input";
+import { ChatMessage, TypingIndicator, type AgentActivityLog } from "./chat-message";
 
-import { decodeTextAttachment, getSupportedAttachmentMimeType, isImageMimeType, isNonTextMedia, normalizeDataUrl, validateFileSize, validateAttachmentBatch, SUPPORTED_ATTACHMENT_DESCRIPTION } from "@/lib/attachments";
-import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
+import { decodeTextAttachment, getSupportedAttachmentMimeType, isImageMimeType, isNonTextMedia, normalizeDataUrl, SUPPORTED_ATTACHMENT_DESCRIPTION, validateAttachmentBatch, validateFileSize } from "@/lib/attachments";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { grantLocalTelegramBonus, hasLocalTelegramBonus, TELEGRAM_BONUS_MESSAGES } from "@/lib/local-free-tier";
+import { getPaidTierClientId, getPaidTierData, getServerMode } from "@/lib/paid-tier";
 
 type Model = "instant" | "expert" | "coding";
 
@@ -27,6 +44,32 @@ type AgentActivity = AgentActivityLog;
 const MESSAGE_LIMIT = 200;
 const RECENT_MESSAGES_TO_KEEP = 180;
 const SCROLL_BOTTOM_THRESHOLD = 24;
+
+/*
+ * Built-in agent tool calls surface errors from several layers: BrowserAgentTools
+ * throws proper Error instances for known usage problems (missing file, unsupported
+ * command), while Pyodide's Emscripten filesystem and runtime reject with plain
+ * objects that are NOT Error instances. Checking only `instanceof Error` collapsed
+ * those into the useless string "Local Agent tool failed.", hiding the real cause
+ * of a failed python run. This keeps whatever message is available.
+ */
+function describeAgentToolError(error: unknown): string {
+  if (error instanceof Error) return error.message || "Local Agent tool failed.";
+  if (typeof error === "string" && error.trim()) return error;
+  if (error && typeof error === "object") {
+    const candidate = error as { message?: unknown; error?: unknown; stderr?: unknown; reason?: unknown };
+    for (const value of [candidate.message, candidate.error, candidate.reason, candidate.stderr]) {
+      if (typeof value === "string" && value.trim()) return value;
+    }
+    try {
+      const serialized = JSON.stringify(error);
+      if (serialized && serialized !== "{}") return serialized;
+    } catch {
+      // Fall through to the default message below.
+    }
+  }
+  return "Local Agent tool failed.";
+}
 
 const MAX_RETRY_ATTEMPTS = 10;
 const RETRY_COOLDOWN_AFTER_ATTEMPT = 3;
@@ -45,6 +88,7 @@ type Props = {
   temporaryMode?: boolean;
   isActive?: boolean;
   sidebarOpen?: boolean;
+  agentModePreference: AgentModePreference;
 };
 
 const MODEL_TABS: { id: Model; label: string; icon: React.ReactNode }[] = [
@@ -113,6 +157,7 @@ function ModelSwitcher({
 function generateAttachmentId() {
   return Math.random().toString(36).slice(2, 10);
 }
+
 
 function hideModelIds(message: string): string {
   return message.replace(
@@ -268,7 +313,7 @@ function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
   }
 }
 
-export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, temporaryMode = false, isActive = true, sidebarOpen = false }: Props) {
+export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstMessage, temporaryMode = false, isActive = true, sidebarOpen = false, agentModePreference }: Props) {
   const isMobile = useIsMobile();
 
   const chatViewRef = useRef<HTMLDivElement>(null);
@@ -291,7 +336,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [input, setInput] = useState("");
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
-  const [agentMode, setAgentMode] = useState(false);
+  const [agentMode, setAgentMode] = useState(agentModePreference === "nova-built-in");
   const [agentCheckPending, setAgentCheckPending] = useState(false);
   const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false, agentMode: false });
   const [agentActivities, setAgentActivities] = useState<AgentActivity[]>([]);
@@ -457,14 +502,20 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return response;
   }, []);
 
+  useEffect(() => {
+    if (agentModePreference === "nova-built-in") {
+      setAgentMode(true);
+    }
+  }, [agentModePreference]);
+
   const bodyTransport = useCallback(() => {
-    const paidData = getPaidTierData();
-    const serverMode = getServerMode();
+    const paidData = DEVELOPER_MODE ? null : getPaidTierData();
+    const serverMode = DEVELOPER_MODE ? null : getServerMode();
     const hasActivePaidTier =
+      Boolean(paidData) &&
       serverMode === "paid" &&
-      paidData &&
-      new Date(paidData.expiresAt) > new Date();
-    const paidTierCode = hasActivePaidTier ? paidData.code : null;
+      new Date(paidData!.expiresAt) > new Date();
+    const paidTierCode = hasActivePaidTier && paidData ? paidData.code : null;
     const paidTierClientId = hasActivePaidTier ? getPaidTierClientId() : null;
     const clientId = getPaidTierClientId();
     const currentDate = new Date();
@@ -486,7 +537,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       deepThink,
       webSearch,
       agentMode,
-      agentSystemInfo: agentMode ? loadAgentRuntimeProfile() : null,
+      agentSystemInfo: agentMode ? (agentModePreference === "docker" ? loadAgentRuntimeProfile() : null) : null,
       browserDate,
       browserTime,
       modelSettings: requestModelSettings,
@@ -494,11 +545,19 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       paidTierClientId,
       clientId,
     };
-  }, [model, deepThink, webSearch, agentMode, modelSettings, chatId]);
+  }, [model, deepThink, webSearch, agentMode, modelSettings, chatId, agentModePreference]);
 
   const [chatMounted, setChatMounted] = useState(false);
   useEffect(() => setChatMounted(true), []);
-  const hasPaidAccess = chatMounted && (() => {
+  /*
+   * `isPaidOnlyModel` already consults developer mode, which is what keeps the
+   * server from 403-ing — but the client locks would still fire if this stayed
+   * false, and the free-tier counter would keep asking about a quota that does
+   * not exist. Developer mode deliberately skips the `chatMounted` guard: it is
+   * a build-time constant, so the first render and the hydrated render agree,
+   * and there is no localStorage or `Set` of paid state to wait for.
+   */
+  const hasPaidAccess = DEVELOPER_MODE || (chatMounted && (() => {
     const paidData = getPaidTierData();
     const serverMode = getServerMode();
     return (
@@ -506,7 +565,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       Boolean(paidData) &&
       new Date(paidData!.expiresAt) > new Date()
     );
-  })();
+  })());
   const hasPaidAccessRef = useRef(hasPaidAccess);
   hasPaidAccessRef.current = hasPaidAccess;
 
@@ -552,6 +611,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setAgentMode(false);
       return;
     }
+    if (agentModePreference === "nova-built-in") {
+      setAgentMode(true);
+      return;
+    }
     if (agentCheckPending) return;
     setAgentCheckPending(true);
     try {
@@ -570,7 +633,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     } finally {
       setAgentCheckPending(false);
     }
-  }, [agentMode, agentCheckPending]);
+  }, [agentMode, agentCheckPending, agentModePreference]);
 
   const { messages, sendMessage, status, error, regenerate, setMessages, stop, clearError, addToolOutput } = useChat({
     id: chatId,
@@ -580,20 +643,44 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     onToolCall: ({ toolCall }) => {
       const toolName = toolCall.toolName;
       const toolCallId = toolCall.toolCallId;
-      if (!( ["runCommand", "readFile", "writeFile"] as string[]).includes(toolName)) return;
+      if (!( ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"] as string[]).includes(toolName)) return;
       if (handledAgentToolCallsRef.current.has(toolCallId)) return;
       handledAgentToolCallsRef.current.add(toolCallId);
       const input = "input" in toolCall ? toolCall.input : {};
       const inputRecord = input && typeof input === "object" ? input as Record<string, unknown> : {};
       const command = typeof inputRecord.command === "string"
         ? inputRecord.command
-        : typeof inputRecord.path === "string" ? inputRecord.path : toolName;
+        : typeof inputRecord.query === "string"
+          ? inputRecord.query
+          : typeof inputRecord.path === "string"
+            ? inputRecord.path
+            : toolName;
       setPendingAgentToolCount((count) => count + 1);
       updateAgentActivity(toolCallId, { tool: toolName, command, status: "running" });
       void (async () => {
         let output: unknown;
         try {
-          if (toolName === "runCommand") {
+          if (agentModePreference === "nova-built-in") {
+            if (toolName === "runCommand") {
+              output = await executeBuiltInAgentCommand(chatId, String((input as { command?: string })?.command ?? ""), typeof (input as { cwd?: string })?.cwd === "string" ? (input as { cwd?: string }).cwd : undefined);
+              updateAgentActivity(toolCallId, { status: (output as { ok?: boolean } | undefined)?.ok === false ? "error" : "done", stdout: typeof (output as { stdout?: string })?.stdout === "string" ? (output as { stdout?: string }).stdout : "", logs: typeof (output as { stdout?: string })?.stdout === "string" ? (output as { stdout?: string }).stdout : "", error: typeof (output as { error?: string })?.error === "string" ? (output as { error?: string }).error : undefined });
+            } else if (toolName === "listWorkspace") {
+              output = await listBuiltInAgentWorkspace(chatId, input as { path?: string; recursive?: boolean; maxDepth?: number });
+              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
+            } else if (toolName === "searchFiles") {
+              output = searchBuiltInAgentFiles(chatId, input as { query: string; path?: string; filePattern?: string; maxResults?: number });
+              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
+            } else if (toolName === "readFile") {
+              output = readBuiltInAgentFile(chatId, String((input as { path?: string })?.path ?? ""), Number((input as { offset?: number })?.offset ?? 0), Number((input as { limit?: number })?.limit ?? 20000));
+              updateAgentActivity(toolCallId, { status: "done", stdout: typeof (output as { content?: string })?.content === "string" ? (output as { content?: string }).content : "", logs: typeof (output as { content?: string })?.content === "string" ? (output as { content?: string }).content : "" });
+            } else if (toolName === "writeFile") {
+              output = writeBuiltInAgentFile(chatId, String((input as { path?: string })?.path ?? ""), String((input as { content?: string })?.content ?? ""));
+              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
+            } else {
+              output = { ok: false, error: `Unsupported built-in tool: ${toolName}` };
+              updateAgentActivity(toolCallId, { status: "error", error: `Unsupported built-in tool: ${toolName}` });
+            }
+          } else if (toolName === "runCommand") {
             output = await streamAgentCommand(input as { command: string; cwd?: string; timeoutMs?: number }, (event: AgentCommandEvent) => {
               if (event.type === "output") {
                 setAgentActivities((current) => current.map((activity) => activity.id === toolCallId
@@ -624,7 +711,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             });
           }
         } catch (toolError) {
-          const message = toolError instanceof Error ? toolError.message : "Local Agent tool failed.";
+          const message = describeAgentToolError(toolError);
           output = { ...inputRecord, ok: false, error: message };
           updateAgentActivity(toolCallId, { status: "error", error: message });
         }
@@ -660,9 +747,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     if (!lastAssistant) return false;
     const isAgentToolPart = (part: any) =>
       part?.type === "tool-runCommand" ||
+      part?.type === "tool-listWorkspace" ||
+      part?.type === "tool-searchFiles" ||
       part?.type === "tool-readFile" ||
       part?.type === "tool-writeFile" ||
-      (part?.type === "dynamic-tool" && ["runCommand", "readFile", "writeFile"].includes(part.toolName));
+      (part?.type === "dynamic-tool" && ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"].includes(part.toolName));
     return (lastAssistant.parts as any[]).some((part: any) => {
       if (part?.type === "data-agent") {
         const dataStatus = part.data?.status;
@@ -1273,12 +1362,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     const summarizedIds = new Set(messagesToSummarize.map((message) => message.id));
     summarizingHistoryRef.current = true;
 
-    const paidData = getPaidTierData();
-    const serverMode = getServerMode();
+    const paidData = DEVELOPER_MODE ? null : getPaidTierData();
+    const serverMode = DEVELOPER_MODE ? null : getServerMode();
     const hasActivePaidTier =
+      Boolean(paidData) &&
       serverMode === "paid" &&
-      paidData &&
-      new Date(paidData.expiresAt) > new Date();
+      new Date(paidData!.expiresAt) > new Date();
 
     void fetch("/api/summarize", {
       method: "POST",
@@ -1286,7 +1375,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       body: JSON.stringify({
         messages: historyToSummarize,
         model,
-        paidTierCode: hasActivePaidTier ? paidData.code : null,
+        paidTierCode: hasActivePaidTier && paidData ? paidData.code : null,
         paidTierClientId: hasActivePaidTier ? getPaidTierClientId() : null,
       }),
     })
@@ -1480,36 +1569,41 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     setAttachments([]);
     setAttachmentError("");
 
-    if (pending.length === 0) {
-      startSendWithRetry({ text });
-      return;
+    if (agentMode && agentModePreference === "nova-built-in") {
+      clearBuiltInAgentWorkspaceForChat(chatId);
     }
 
     const files = await Promise.all(
       pending.map(async (att) => {
-        if (att.source === "existing") {
-          const mimeType = getSupportedAttachmentMimeType({
-            mimeType: att.existingFile.mimeType,
-            filename: att.existingFile.name,
-          }) || "application/octet-stream";
-          return {
-            type: "file" as const,
-            url: normalizeDataUrl(att.existingFile.dataUrl, mimeType),
-            mediaType: mimeType,
-            filename: att.existingFile.name,
-          };
+        const mimeType = att.source === "existing"
+          ? getSupportedAttachmentMimeType({
+              mimeType: att.existingFile.mimeType,
+              filename: att.existingFile.name,
+            }) || "application/octet-stream"
+          : getSupportedAttachmentMimeType({ mimeType: att.file.type, filename: att.file.name }) ?? "application/octet-stream";
+
+        const dataUrl = att.source === "existing"
+          ? normalizeDataUrl(att.existingFile.dataUrl, mimeType)
+          : await fileToDataUrl(att.file, mimeType);
+
+        if (agentMode && agentModePreference === "nova-built-in") {
+          const fileName = att.source === "existing" ? att.existingFile.name : att.file.name;
+          importAttachmentIntoBuiltInAgentWorkspace(chatId, fileName, dataUrl, mimeType);
         }
-        const mimeType =
-          getSupportedAttachmentMimeType({ mimeType: att.file.type, filename: att.file.name }) ??
-          "application/octet-stream";
+
         return {
           type: "file" as const,
-          url: await fileToDataUrl(att.file, mimeType),
+          url: dataUrl,
           mediaType: mimeType,
-          filename: att.file.name,
+          filename: att.source === "existing" ? att.existingFile.name : att.file.name,
         };
       })
     );
+
+    if (pending.length === 0) {
+      startSendWithRetry({ text });
+      return;
+    }
 
     startSendWithRetry({ text, files });
 
@@ -1860,7 +1954,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </p>
             ) : (
               <p className="max-w-md text-xs sm:text-[13px] t-ink-faint leading-relaxed select-none">
-                Ask anything. Attach files, search the web, or enable DeepThink for harder questions.
+                We answer what you ask — not what you’re supposed to ask.
               </p>
             )}
           </div>

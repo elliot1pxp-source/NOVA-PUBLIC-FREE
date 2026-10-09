@@ -1,41 +1,43 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
-  Sliders,
-  Zap,
-  Shield,
-  Code2,
-  RotateCcw,
-  Trash2,
-  Check,
-  FolderX,
-  AlertTriangle,
-  Info,
-  LoaderCircle,
-  Terminal,
-  FolderOpen,
-  Link2,
-  Download,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { ModelSettings, ModelParams, DEFAULT_MODEL_SETTINGS, MODEL_KEYS, type ClientCacheClearResult } from "@/lib/storage";
-import { useFocusTrap } from "@/lib/use-focus-trap";
-import {
-  agentCompanionRequest,
-  DEFAULT_AGENT_COMPANION_URL,
-  getAgentCompanionStatus,
-  loadAgentCompanionConnection,
-  saveAgentCompanionConnection,
-  type AgentCompanionStatus,
+    agentCompanionRequest,
+    DEFAULT_AGENT_COMPANION_URL,
+    getAgentCompanionStatus,
+    loadAgentCompanionConnection,
+    saveAgentCompanionConnection,
+    type AgentCompanionStatus,
 } from "@/lib/agent-companion";
+import { resetBrowserPythonRuntime } from "@/lib/browser-agent-tools";
+import { DEFAULT_MODEL_SETTINGS, loadInstalledPythonPackages, MODEL_KEYS, ModelParams, ModelSettings, saveInstalledPythonPackages, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
+import { useFocusTrap } from "@/lib/use-focus-trap";
+import { cn } from "@/lib/utils";
+import {
+    AlertTriangle,
+    ArrowLeft,
+    Check,
+    Code2,
+    Download,
+    FolderOpen,
+    FolderX,
+    Info,
+    Link2,
+    LoaderCircle,
+    RotateCcw,
+    Shield,
+    Terminal,
+    Trash2,
+    Zap
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 
 type Props = {
   isOpen: boolean;
   onClose: () => void;
   settings: ModelSettings;
   onUpdateSettings: (newSettings: ModelSettings) => void;
+  agentModePreference: AgentModePreference;
+  onAgentModeChange: (mode: AgentModePreference) => void;
   onDeleteAllChats: () => void;
   onDeleteAllFiles?: () => ClientCacheClearResult;
 };
@@ -47,6 +49,8 @@ export function SettingsDialog({
   onClose,
   settings,
   onUpdateSettings,
+  agentModePreference,
+  onAgentModeChange,
   onDeleteAllChats,
   onDeleteAllFiles,
 }: Props) {
@@ -61,6 +65,7 @@ export function SettingsDialog({
   const [agentStatus, setAgentStatus] = useState<AgentCompanionStatus | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentMessage, setAgentMessage] = useState("");
+  const [pythonPackages, setPythonPackages] = useState<string[]>([]);
 
   // Hooks must run before the early return below, so this stays unconditional.
   const dialogRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +82,7 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (!isOpen) return;
+    setPythonPackages(loadInstalledPythonPackages());
     const connection = loadAgentCompanionConnection();
     setAgentToken(connection.token);
     if (!connection.token) {
@@ -146,9 +152,13 @@ export function SettingsDialog({
         setCacheClearMessage(result.error);
         return;
       }
+      const agentText = result.removedAgentFiles > 0
+        ? `${result.removedAgentFiles} built-in agent workspace${result.removedAgentFiles === 1 ? "" : "s"}`
+        : "no built-in agent workspace";
       const statusText = result.removedStatusCache ? "status cache" : "no status cache";
+      const pythonText = result.removedPythonPackages > 0 ? `${result.removedPythonPackages} Python package${result.removedPythonPackages === 1 ? "" : "s"}` : "no Python packages";
       setCacheClearState("success");
-      setCacheClearMessage(`${result.removedFiles} file cache${result.removedFiles === 1 ? "" : "s"} and ${statusText} cleared.`);
+      setCacheClearMessage(`${result.removedFiles} file cache${result.removedFiles === 1 ? "" : "s"}, ${agentText}, ${pythonText}, and ${statusText} cleared.`);
     } catch (error) {
       setCacheClearState("error");
       setCacheClearMessage(error instanceof Error ? error.message : "Cache clearing failed.");
@@ -315,7 +325,7 @@ export function SettingsDialog({
                 <label className="text-sm font-semibold t-ink-strong">Custom Parameters</label>
                 <p className="text-xs t-ink-muted mt-0.5">
                   {customParamsEnabled
-                    ? "Your temperature, top-k and token limits are sent with every request."
+                    ? "Your temperature and token limits are sent with every request."
                     : "NOVA sends no sampling overrides, so the model's own defaults are used."}
                 </p>
               </div>
@@ -380,38 +390,6 @@ export function SettingsDialog({
 
             <div className="h-px bg-[var(--theme-rule)]" />
 
-            {/* TOP_K Slider */}
-            <div className="space-y-3">
-              <div className="flex items-baseline justify-between">
-                <div>
-                  <label className="text-sm font-semibold t-ink-strong">Top K Sampling</label>
-                  <p className="text-xs t-ink-muted mt-0.5">
-                    Truncates token candidate probabilities to the top K tokens prior to sampling.
-                  </p>
-                </div>
-                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md t-surface border t-rule t-ink">
-                  {currentParams.topK}
-                </span>
-              </div>
-              <input
-                type="range"
-                min={1}
-                max={100}
-                step={1}
-                value={currentParams.topK}
-                disabled={!customParamsEnabled}
-                onChange={(e) => handleParamChange("topK", parseInt(e.target.value, 10))}
-                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)] disabled:cursor-not-allowed"
-              />
-              <div className="flex justify-between text-[11px] t-ink-faint font-mono">
-                <span>1 (Strict)</span>
-                <span>50</span>
-                <span>100 (Diverse)</span>
-              </div>
-            </div>
-
-            <div className="h-px bg-[var(--theme-rule)]" />
-
             {/* Max Output Tokens */}
             <div className="space-y-3">
               <div className="flex items-baseline justify-between">
@@ -445,6 +423,112 @@ export function SettingsDialog({
         </section>
 
         <section className="space-y-6">
+          <div className="flex items-center justify-between border-b t-rule pb-3">
+            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Agent Mode</h2>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+            <div className="flex items-center gap-2 t-ink-strong">
+              <Zap className="h-4 w-4" />
+              <h3 className="text-sm font-semibold">Choose how agent mode works</h3>
+            </div>
+            <div className="grid gap-3 md:grid-cols-2">
+              {[
+                {
+                  mode: "nova-built-in" as const,
+                  title: "NOVA Built-in Agent",
+                  description: "Default. Opens immediately and runs browser-side tool commands without any activation step.",
+                  detail: "No pairing or Docker required. Best for quick in-browser actions, file reads, and workspace searches in the saved browser workspace.",
+                },
+                {
+                  mode: "docker" as const,
+                  title: "Docker Agent",
+                  description: "Legacy mode that still uses the local companion and Docker workspace execution.",
+                  detail: "Requires the companion process, Docker, and a paired workspace. Keep this option if you want the old machine-level behavior.",
+                },
+              ].map((option) => {
+                const selected = agentModePreference === option.mode;
+                return (
+                  <button
+                    key={option.mode}
+                    type="button"
+                    onClick={() => onAgentModeChange(option.mode)}
+                    className={cn(
+                      "flex h-full flex-col items-start gap-2 rounded-xl border p-4 text-left transition-colors",
+                      selected
+                        ? "t-fill-15 t-rule t-ink-strong"
+                        : "t-panel-4-glass-40 t-rule hover:bg-[color-mix(in_srgb,var(--theme-ink)_8%,transparent)] t-ink-muted"
+                    )}
+                  >
+                    <div className="flex w-full items-center justify-between gap-3">
+                      <span className="text-sm font-semibold">{option.title}</span>
+                      <span className={cn(
+                        "inline-flex h-4 w-4 items-center justify-center rounded-full border text-[10px]",
+                        selected ? "border-[var(--theme-ink-strong)] bg-[var(--theme-ink-strong)] text-[var(--theme-canvas)]" : "border-[var(--theme-ink-muted)] t-ink-faint"
+                      )}>
+                        {selected ? "✓" : ""}
+                      </span>
+                    </div>
+                    <p className="text-xs leading-relaxed">{option.description}</p>
+                    <p className="text-[11px] leading-relaxed t-ink-faint">{option.detail}</p>
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] leading-relaxed t-ink-faint">
+              {agentModePreference === "nova-built-in"
+                ? "NOVA Built-in Agent is active now and opens instantly. No restart is needed for the setting to apply, and clearing caches will also remove any saved browser workspace for this mode."
+                : "Docker Agent stays available for the existing companion flow. You must keep Docker and the local companion running for this mode to work."}
+            </p>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+            <div className="flex items-center gap-2 t-ink-strong">
+              <Terminal className="h-4 w-4" />
+              <h3 className="text-sm font-semibold">Python packages</h3>
+            </div>
+            <p className="text-xs leading-relaxed t-ink-muted">
+              Python packages are installed once for all chats in this browser session and shared across the built-in agent runtime.
+            </p>
+            {pythonPackages.length > 0 ? (
+              <div className="flex flex-wrap gap-2">
+                {pythonPackages.map((pkg) => (
+                  <button
+                    key={pkg}
+                    type="button"
+                    onClick={() => {
+                      const updated = pythonPackages.filter((item) => item !== pkg);
+                      setPythonPackages(updated);
+                      saveInstalledPythonPackages(updated);
+                      resetBrowserPythonRuntime();
+                    }}
+                    className="inline-flex items-center gap-1 rounded-full border t-rule bg-[var(--theme-panel)] px-2.5 py-1 text-[11px] t-ink-strong hover:t-danger transition-colors"
+                    aria-label={`Remove Python package ${pkg}`}
+                  >
+                    <Trash2 className="h-3 w-3" />
+                    {pkg}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="text-xs t-ink-faint">No Python packages have been installed yet.</p>
+            )}
+            {pythonPackages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setPythonPackages([]);
+                  saveInstalledPythonPackages([]);
+                  resetBrowserPythonRuntime();
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                Delete Python Packages
+              </button>
+            )}
+          </div>
+
           <div className="flex items-center justify-between border-b t-rule pb-3">
             <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Local Agent Workspace</h2>
             <span className={cn("text-xs", agentStatus?.dockerReady ? "t-success" : "t-ink-faint")}>
@@ -583,7 +667,7 @@ export function SettingsDialog({
                   <h3 className="text-sm font-semibold">Reset Parameters</h3>
                 </div>
                 <p className="text-xs t-ink-muted leading-relaxed">
-                  Restore default temperature, top_k, and token caps across Instant, Expert, and Coding modes.
+                  Restore default temperature and token caps across Instant, Expert, and Coding modes.
                 </p>
               </div>
 
@@ -611,7 +695,7 @@ export function SettingsDialog({
                   <h3 className="text-sm font-semibold">Clear Caches</h3>
                 </div>
                 <p className="text-xs t-ink-muted leading-relaxed">
-                  Remove uploaded file data and temporary status caches. Chat histories and settings are kept.
+                  Remove uploaded file data, temporary status caches, and the saved browser workspace used by the Built-in Agent. Chat histories and settings are kept.
                 </p>
               </div>
 
@@ -630,7 +714,7 @@ export function SettingsDialog({
                 </button>
               ) : (
                 <div className="space-y-2">
-                  <p className="text-[11px] t-danger font-medium">Clear disposable cached data?</p>
+                  <p className="text-[11px] t-danger font-medium">Clear disposable cached data, including the Built-in Agent browser workspace?</p>
                   <div className="flex gap-2">
                     <button
                       type="button"

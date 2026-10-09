@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 import { execFile, spawn } from "node:child_process";
-import { createServer } from "node:http";
-import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
+import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
@@ -15,6 +15,19 @@ const CONFIG_DIR = path.join(os.homedir(), ".nova-agent");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
 const MAX_BODY_BYTES = 1_100_000;
 const HOST_SHELL = process.env.SHELL || process.env.ComSpec || "unknown";
+
+function shellQuote(value) {
+  return `'${String(value).replace(/'/g, "'\\''")}'`;
+}
+
+function wrapDockerCommand(command) {
+  const commandString = command.map((part) => shellQuote(String(part))).join(" ");
+  return [
+    "sh",
+    "-lc",
+    `if ! command -v python3 >/dev/null 2>&1; then apt-get update >/dev/null 2>&1 && apt-get install -y python3 python3-pip >/dev/null 2>&1 || { echo "Python 3 / pip installation failed." >&2; exit 1; }; fi; exec ${commandString}`,
+  ];
+}
 
 function getRuntimeProfile(dockerReady, dockerError, dockerPlatform) {
   return {
@@ -31,6 +44,7 @@ function getRuntimeProfile(dockerReady, dockerError, dockerPlatform) {
       workingDirectory: "/workspace",
       architecture: dockerPlatform || "unavailable",
       node: "22",
+      python: "python3 + pip3",
       dockerReady,
       ...(dockerError ? { dockerError } : {}),
     },
@@ -128,10 +142,9 @@ function dockerArgs(workspace, cwd, command) {
     "--mount", `type=bind,src=${workspace},dst=/workspace`,
     "--workdir", cwd,
   ];
-  if (process.platform === "linux" && typeof process.getuid === "function") {
-    args.push("--user", `${process.getuid()}:${process.getgid()}`);
-  }
-  return [...args, IMAGE, ...command];
+  // Keep the container root so Python and pip can be bootstrapped when a command
+  // needs them. The workspace is still isolated to the selected folder mount.
+  return [...args, IMAGE, ...wrapDockerCommand(command)];
 }
 
 async function runInWorkspace(command, cwd = ".", timeout = 30_000) {
@@ -157,8 +170,41 @@ const writeScript = `const fs=require('node:fs'),p=require('node:path');const r=
   `process.stdout.write(JSON.stringify({ok:true,bytesWritten:buf.length,bytesOnDisk:back.length,` +
   `lines:text.length?text.split('\\n').length:0,verified:back.equals(buf)}));`;
 
+const listScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const start=process.argv[1]||'.';const target=p.resolve(r,start);const rel=p.relative(r,target);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');const base=fs.realpathSync(target);const recursive=process.argv[2]==='true';const maxDepth=Number(process.argv[3]||2);const visit=(dir,depth=0)=>{const entries=fs.readdirSync(dir,{withFileTypes:true}).filter((entry)=>!entry.name.startsWith('.')).sort((a,b)=>a.name.localeCompare(b.name));return entries.map((entry)=>{const full=p.join(dir,entry.name);const relative=p.relative(r,full);const info={name:entry.name,path:relative.replaceAll('\\','/'),type:entry.isDirectory()?'dir':entry.isFile()?'file':'other'};if(entry.isDirectory() && recursive && depth < maxDepth){info.children=visit(full,depth+1);} return info;});};const cwd=fs.existsSync(base)&&fs.statSync(base).isDirectory()?base:r;process.stdout.write(JSON.stringify({path:start.replaceAll('\\','/'),entries:visit(cwd,0)}));`;
+const searchScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const base=process.argv[1]||'.';const query=(process.argv[2]||'').trim().toLowerCase();const filePattern=(process.argv[3]||'').trim();const maxResults=Number(process.argv[4]||50);const root=p.resolve(r,base);const rel=p.relative(r,root);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');const matches=[];const seen=new Set();const walk=(dir)=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){if(entry.name.startsWith('.')) continue;const full=p.join(dir,entry.name);if(entry.isDirectory()){walk(full);continue;}if(entry.isFile()){const relPath=p.relative(r,full).replaceAll('\\','/');if(filePattern){const normalizedPattern=filePattern.replaceAll('*','').toLowerCase();if(!relPath.toLowerCase().includes(normalizedPattern)) continue;}try{const text=fs.readFileSync(full,'utf8');const lines=text.split(/\r?\n/);for(let i=0;i<lines.length;i++){const line=lines[i];if(!query || line.toLowerCase().includes(query)){const key=relPath + ':' + (i+1); if(!seen.has(key)){seen.add(key); matches.push({path:relPath,line:i+1,snippet:line.trim()});if(matches.length>=maxResults) return;}}}}catch{}}};walk(root);process.stdout.write(JSON.stringify({path:base.replaceAll('\\','/'),query,results:matches}));`;
+
 async function executeTool(body) {
   const { tool, input = {} } = body;
+  if (tool === "listWorkspace") {
+    const inputPath = typeof input.path === "string" ? input.path : ".";
+    const recursive = Boolean(input.recursive);
+    const maxDepth = Math.max(1, Math.min(Number(input.maxDepth) || 2, 6));
+    const result = await runInWorkspace([
+      "node",
+      "-e",
+      listScript,
+      inputPath,
+      recursive ? "true" : "false",
+      String(maxDepth),
+    ]);
+    return JSON.parse(result.stdout);
+  }
+  if (tool === "searchFiles") {
+    if (typeof input.query !== "string" || !input.query.trim()) throw new Error("A search query is required.");
+    const inputPath = typeof input.path === "string" ? input.path : ".";
+    const filePattern = typeof input.filePattern === "string" ? input.filePattern : "";
+    const maxResults = Math.max(1, Math.min(Number(input.maxResults) || 50, 200));
+    const result = await runInWorkspace([
+      "node",
+      "-e",
+      searchScript,
+      inputPath,
+      input.query.trim(),
+      filePattern,
+      String(maxResults),
+    ]);
+    return JSON.parse(result.stdout);
+  }
   if (tool === "runCommand") {
     if (typeof input.command !== "string" || input.command.length > 20_000) throw new Error("Invalid command.");
     const timeout = Math.max(1000, Math.min(Number(input.timeoutMs) || 30_000, 120_000));

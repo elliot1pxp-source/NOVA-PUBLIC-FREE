@@ -54,9 +54,18 @@ export function clearLocalMaintenance(): void {
 }
 
 export function broadcastMaintenanceChange(): void {
+  /*
+   * The channel has to be closed: an abandoned instance is never collected
+   * while the page lives, so broadcasting on every settings write used to leak
+   * one channel per save.
+   */
+  let channel: BroadcastChannel | null = null;
   try {
-    new BroadcastChannel(MAINTENANCE_CHANNEL).postMessage("changed");
+    channel = new BroadcastChannel(MAINTENANCE_CHANNEL);
+    channel.postMessage("changed");
   } catch {
     
+  } finally {
+    channel?.close();
   }
 }

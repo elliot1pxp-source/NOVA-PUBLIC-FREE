@@ -3,6 +3,7 @@ import { hasRedeemedCodeForDevice, isCodeExpired, PaidCode } from "@/lib/paid-co
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getFreeTierIdentity, type FreeTierIdentity } from "@/lib/free-tier-identity";
 import { isValidClientId } from "@/lib/history-utils";
+import { isDeveloperMode } from "@/lib/developer-mode";
 
 async function readCodes(): Promise<PaidCode[]> {
   try {
@@ -16,6 +17,12 @@ async function readCodes(): Promise<PaidCode[]> {
 export async function POST(req: Request) {
   let setCookie: string | undefined;
   try {
+    /* Nothing to report when there is no paywall; answer before the identity
+       cookie is minted and before the code blob is read. */
+    if (isDeveloperMode()) {
+      return NextResponse.json({ valid: false, error: "Paid Tier is disabled." }, { status: 404 });
+    }
+
     const body = await req.json();
     const { code, clientId } = body;
 

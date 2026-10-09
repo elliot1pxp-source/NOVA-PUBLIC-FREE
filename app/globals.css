@@ -2826,23 +2826,6 @@ body {
   }
 }
 
-.typing-indicator--thought .typing-indicator-label {
-  color: var(--theme-thought-ink);
-  font-size: 11px;
-  font-weight: 500;
-  letter-spacing: 0;
-}
-
-.typing-indicator--thought .typing-indicator-dot {
-  width: 4px;
-  height: 4px;
-  background: var(--theme-dot-soft);
-}
-
-.typing-indicator--thought .typing-indicator-brain {
-  animation: typing-indicator-pulse 1.6s ease-in-out infinite;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .nova-welcome-enter,
   .nova-welcome-stagger-1,
@@ -2857,6 +2840,15 @@ body {
     animation: none;
     filter: none;
     transform: none;
+  }
+
+  /* The streaming per-character blur-in and the caret blink are motion too.
+     Leaving them running defeats the whole point of the media query: a reduced
+     -motion user still gets a 40 ms blur on every character while a reply
+     streams in, plus a permanently blinking caret. */
+  .streaming-char-new,
+  .streaming-cursor {
+    animation: none;
   }
 
   .typing-indicator-pulse,
@@ -2888,6 +2880,3 @@ body {
     animation: none;
   }
 }
-
-/* Dialog animations removed — no-op placeholder kept for compatibility */
-.nova-slide-in-left { /* intentionally empty */ }

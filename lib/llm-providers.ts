@@ -1,10 +1,11 @@
 
-import {
-  streamText,
-  type TextStreamPart,
-  type ToolSet,
-} from "ai";
 import { createOpenAI } from "@ai-sdk/openai";
+import {
+    streamText,
+    type TextStreamPart,
+    type ToolSet,
+} from "ai";
+import { isDeveloperMode } from "./developer-mode";
 
 
 
@@ -53,7 +54,14 @@ export const DEFAULT_THINKING_EFFORT: Record<string, ThinkingEffort> = {
 
 export const PAID_ONLY_MODELS: ReadonlyArray<string> = ["expert", "coding"];
 
+/*
+ * The model gate. Every 403 for a paid-only model resolves through here, on the
+ * server and on the client (this module is imported by both), so developer mode
+ * only has to be answered once. Returning `false` unlocks Expert and Coding
+ * without touching either call site's control flow.
+ */
 export function isPaidOnlyModel(model: string): boolean {
+  if (isDeveloperMode()) return false;
   return PAID_ONLY_MODELS.includes(model);
 }
 
@@ -69,12 +77,48 @@ export function getFileAnalysisProviderPreference(): ProviderPreference {
 
 
 
-export const MAX_FALLBACK_ATTEMPTS = 4;
+export const MAX_FALLBACK_ATTEMPTS = 5;
 
-
-
+export const RETRY_DELAY_MS = 5_000;
 
 export const MODEL_MAX_RETRIES = 3;
+
+export type RetryAttempt = {
+  provider: "primary" | "fallback";
+  modelId: string;
+};
+
+export function getRetryPlan(options: {
+  modelId: string;
+  hasFallback?: boolean;
+  primaryModels?: Record<string, string>;
+  fallbackModels?: Record<string, string>;
+  startProvider?: ProviderPreference;
+}): RetryAttempt[] {
+  const primaryModelMap = options.primaryModels ?? PRIMARY_MODELS;
+  const fallbackModelMap = options.fallbackModels ?? FALLBACK_MODELS;
+  const hasFallback = options.hasFallback ?? true;
+  const currentProvider = hasFallback && options.startProvider === "fallback" ? "fallback" : "primary";
+  const alternateProvider = currentProvider === "primary" ? "fallback" : "primary";
+
+  const toModelId = (modelMap: Record<string, string>) => modelMap[options.modelId] ?? modelMap.instant;
+  const plan: RetryAttempt[] = [
+    { provider: currentProvider, modelId: toModelId(primaryModelMap) },
+    { provider: currentProvider, modelId: toModelId(primaryModelMap) },
+    { provider: currentProvider, modelId: toModelId(fallbackModelMap) },
+  ];
+
+  if (hasFallback) {
+    plan.push({ provider: alternateProvider, modelId: toModelId(primaryModelMap) });
+    plan.push({ provider: alternateProvider, modelId: toModelId(fallbackModelMap) });
+  }
+
+  return plan;
+}
+
+function waitBeforeRetry(): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
+}
 
 export function getServerEnvValue(...names: string[]): string | undefined {
   for (const name of names) {
@@ -435,7 +479,6 @@ export function createProviderClients(
 
 export type StreamingModelOptions = {
   temperature?: number;
-  topK?: number;
   maxOutputTokens?: number;
 };
 
@@ -476,33 +519,14 @@ function clampMaxOutputTokens(
   return requested;
 }
 
-/*
- * topK was previously accepted in the settings type and then silently dropped,
- * so the settings-dialog slider did nothing at all. It now reaches the provider.
- * Clamped to the same 1–100 window the slider exposes, because a restored or
- * hand-edited localStorage value can be negative, fractional, or far too large.
- */
-const MIN_TOP_K = 1;
-const MAX_TOP_K = 100;
-
-function clampTopK(requested: number | undefined): number | undefined {
-  if (requested === undefined || !Number.isFinite(requested)) return undefined;
-  return Math.min(Math.max(Math.round(requested), MIN_TOP_K), MAX_TOP_K);
-}
-
 export function getStreamingModelOptions(
-  modelSettings?: { temperature?: number; topK?: number; maxTokens?: number },
+  modelSettings?: { temperature?: number; maxTokens?: number },
   resolvedModelId?: string
 ): StreamingModelOptions {
   const options: StreamingModelOptions = {};
 
   if (modelSettings?.temperature !== undefined) {
     options.temperature = modelSettings.temperature;
-  }
-
-  const clampedTopK = clampTopK(modelSettings?.topK);
-  if (clampedTopK !== undefined) {
-    options.topK = clampedTopK;
   }
 
   const clampedMaxTokens = clampMaxOutputTokens(resolvedModelId, modelSettings?.maxTokens);
@@ -517,7 +541,7 @@ type StreamWithFallbackOptions = {
   modelId: string;
   system?: string;
   messages: NonNullable<Parameters<typeof streamText>[0]["messages"]>;
-  modelSettings?: { temperature?: number; topK?: number; maxTokens?: number };
+  modelSettings?: { temperature?: number; maxTokens?: number };
   
   maxRetries?: number;
   
@@ -569,36 +593,36 @@ export function streamTextWithFallback(
     abortSignal,
   } = options;
 
-  const attempts = MAX_FALLBACK_ATTEMPTS;
   const primaryModelMap = options.primaryModels ?? PRIMARY_MODELS;
   const fallbackModelMap = options.fallbackModels ?? FALLBACK_MODELS;
-  
-  
-  
-  const fallbackParity = startProvider === "fallback" ? 0 : 1;
+  const retryPlan = getRetryPlan({
+    modelId,
+    hasFallback: clients.hasFallback,
+    primaryModels: primaryModelMap,
+    fallbackModels: fallbackModelMap,
+    startProvider,
+  });
 
-  
-  
   const outputStream = new ReadableStream<TextStreamPart<any>>({
     async start(controller) {
-      let attempt = 0;
-
-      while (attempt < attempts) {
-        const useFallback = clients.hasFallback && attempt % 2 === fallbackParity;
-        const client = useFallback ? clients.fallback : clients.primary;
-        const modelMap = useFallback ? fallbackModelMap : primaryModelMap;
-        const resolvedModelId = modelMap[modelId] ?? modelMap.instant;
+      for (let attemptIndex = 0; attemptIndex < retryPlan.length; attemptIndex++) {
+        const attempt = retryPlan[attemptIndex];
+        const client = attempt.provider === "fallback" ? clients.fallback : clients.primary;
+        const resolvedModelId = attempt.modelId;
         console.info(
-          `[llm] ${useFallback ? "fallback" : "primary"} endpoint -> model: ${resolvedModelId} (attempt ${attempt + 1})`
+          `[llm] ${attempt.provider} endpoint -> model: ${resolvedModelId} (attempt ${attemptIndex + 1})`
         );
+
+        if (attemptIndex > 0) {
+          console.warn(`[llm] retrying after provider error in ${RETRY_DELAY_MS}ms`);
+          await waitBeforeRetry();
+        }
+
         let receivedText = false;
         let firstTextFired = false;
-        if (onAttemptStart) onAttemptStart(attempt);
+        if (onAttemptStart) onAttemptStart(attemptIndex);
 
         try {
-          
-          
-          
           clients.reasoningState.level = reasoning;
           const result = streamText({
             model: client.chat(resolvedModelId),
@@ -621,13 +645,9 @@ export function streamTextWithFallback(
           });
 
           const reader = result.stream.getReader();
-
           while (true) {
             const { done, value } = await reader.read();
             if (done) break;
-            if (value.type === "error") {
-              throw value.error;
-            }
             if (value.type === "text-delta" && value.text.length > 0) {
               receivedText = true;
               if (onFirstText && !firstTextFired) {
@@ -635,59 +655,30 @@ export function streamTextWithFallback(
                 onFirstText();
               }
             }
+            if (value.type !== "text-delta") {
+              receivedText = true;
+            }
             controller.enqueue(value);
           }
 
-          
-          
-          
-          
-          
           if (!receivedText) {
-            if (onAttemptError) onAttemptError(new Error("empty response (no text token)"), attempt);
-            if (attempt < attempts - 1) {
-              if (onProviderSwitch) {
-                
-                onProviderSwitch(useFallback ? "fallback" : "primary", attempt);
-              }
-              attempt++;
-              continue;
-            }
-            
-            
-            
-            
-            controller.enqueue({
-              type: "error",
-              error: new Error("The model returned an empty response. Please try again."),
-            } as TextStreamPart<any>);
-            controller.close();
-            return;
+            throw new Error("The model returned an empty response. Please try again.");
           }
 
-          
           controller.close();
           return;
         } catch (error) {
-          if (onAttemptError) onAttemptError(error, attempt);
-          
-          
-          if (receivedText) throw error;
-          if (!clients.hasFallback) throw error;
-          if (attempt < attempts - 1) {
-            if (onProviderSwitch) {
-              
-              const nextAttempt = attempt + 1;
-              const nextProvider =
-                clients.hasFallback && nextAttempt % 2 === fallbackParity ? "fallback" : "primary";
-              onProviderSwitch(nextProvider, attempt);
-            }
-            attempt++;
-            continue;
+          if (onAttemptError) onAttemptError(error, attemptIndex);
+          if (onProviderSwitch && attemptIndex < retryPlan.length - 1) {
+            onProviderSwitch(retryPlan[attemptIndex + 1].provider, attemptIndex);
           }
-          throw error;
+          if (attemptIndex === retryPlan.length - 1) {
+            throw error;
+          }
         }
       }
+
+      controller.close();
     },
   });
 
@@ -702,18 +693,27 @@ export async function runSubcallWithFallback(
   let lastError: unknown;
   const primaryModelMap = options.primaryModels ?? PRIMARY_MODELS;
   const fallbackModelMap = options.fallbackModels ?? FALLBACK_MODELS;
-  const fallbackParity = options.startProvider === "fallback" ? 0 : 1;
+  const retryPlan = getRetryPlan({
+    modelId: options.modelId,
+    hasFallback: clients.hasFallback,
+    primaryModels: primaryModelMap,
+    fallbackModels: fallbackModelMap,
+    startProvider: options.startProvider,
+  });
 
-  const maxAttempts = options.maxAttempts ?? MAX_FALLBACK_ATTEMPTS;
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const useFallback = clients.hasFallback && attempt % 2 === fallbackParity;
-    const client = useFallback ? clients.fallback : clients.primary;
-    const modelMap = useFallback ? fallbackModelMap : primaryModelMap;
-    const resolvedModelId = modelMap[options.modelId] ?? modelMap.instant;
+  for (let attemptIndex = 0; attemptIndex < retryPlan.length; attemptIndex++) {
+    const attempt = retryPlan[attemptIndex];
+    const client = attempt.provider === "fallback" ? clients.fallback : clients.primary;
+    const resolvedModelId = attempt.modelId;
     console.info(
-      `[llm] ${useFallback ? "fallback" : "primary"} endpoint -> model: ${resolvedModelId} (attempt ${attempt + 1})`
+      `[llm] ${attempt.provider} endpoint -> model: ${resolvedModelId} (attempt ${attemptIndex + 1})`
     );
-    if (options.onAttemptStart) options.onAttemptStart(attempt);
+
+    if (attemptIndex > 0) {
+      await waitBeforeRetry();
+    }
+
+    if (options.onAttemptStart) options.onAttemptStart(attemptIndex);
     try {
       const result = streamText({
         model: client.chat(resolvedModelId),
@@ -743,18 +743,18 @@ export async function runSubcallWithFallback(
 
       if (!failed) return text;
       if (options.onAttemptError && lastError !== undefined) {
-        options.onAttemptError(lastError, attempt);
+        options.onAttemptError(lastError, attemptIndex);
       }
     } catch (error) {
       lastError = error;
-      if (options.onAttemptError) options.onAttemptError(error, attempt);
+      if (options.onAttemptError) options.onAttemptError(error, attemptIndex);
     }
 
-    if (!clients.hasFallback) break;
+    if (attemptIndex === retryPlan.length - 1) break;
   }
 
   if (lastError !== undefined && options.onAttemptError) {
-    options.onAttemptError(lastError, MAX_FALLBACK_ATTEMPTS);
+    options.onAttemptError(lastError, retryPlan.length);
   }
   return "";
 }

@@ -1,0 +1,37 @@
+URL fetching and webpage inspection
+
+COMMAND	TASK
+checkUrl	Check whether a URL is reachable
+getUrlHeaders	Retrieve HTTP response headers
+getUrlStatus	Return the HTTP status code
+getRedirectUrl	Resolve a URL's redirect destination
+getPageTitle	Extract a webpage's title
+getPageText	Extract readable text from a webpage
+getPageHtml	Retrieve the page's HTML source
+getPageMetadata	Extract metadata such as description, author, and canonical URL
+extractLinks	Extract links from a webpage
+extractImages	Extract image URLs from a webpage
+extractResources	Find linked scripts, stylesheets, and other resources
+fetchJson	Fetch and parse a JSON response
+fetchXml	Fetch and parse an XML response
+getRobotsTxt	Retrieve a site's robots.txt file
+getSitemap	Find or retrieve a site's XML sitemap
+
+2. URL parsing and manipulation
+
+COMMAND	TASK
+parseUrl	Split a URL into protocol, hostname, port, path, query, and fragment
+validateUrl	Validate URL syntax and permitted schemes
+normalizeUrl	Normalize a URL into a consistent representation
+resolveUrl	Resolve a relative URL against a base URL
+buildUrl	Construct a URL from components
+encodeUrl	Encode text or URL components
+decodeUrl	Decode percent-encoded URL components
+parseQuery	Parse query parameters into key-value pairs
+getQueryParam	Read a particular query parameter
+setQueryParam	Add or update a query parameter
+removeQueryParam	Remove a query parameter
+stripTrackingParams	Remove common tracking parameters from a URL
+isSameOrigin	Check whether two URLs share the same origin
+getDomain	Extract the hostname or domain from a URL
+joinUrl	Combine a base URL and relative path

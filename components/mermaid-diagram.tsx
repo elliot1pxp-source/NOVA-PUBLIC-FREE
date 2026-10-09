@@ -1,6 +1,6 @@
 "use client";
 
-import { useContext, useEffect, useRef, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
 import { getThemeDefinition, useTheme } from "@/lib/theme";
 
@@ -291,7 +291,6 @@ function buildFallbackFlowchart(raw: string): string {
 
 
 export function MermaidDiagram({ code }: Props) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const [svg, setSvg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);

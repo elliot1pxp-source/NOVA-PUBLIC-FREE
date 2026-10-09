@@ -12,6 +12,7 @@ import {
   AlertTriangle,
   CheckCircle,
   Clock,
+  Cpu,
   Key,
   Maximize2,
   Plus,
@@ -29,7 +30,7 @@ import {
   PRIMARY_MODELS,
 } from "@/lib/llm-providers";
 import { PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
-import { logoutAdmin } from "@/lib/paid-tier";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import {
   broadcastMaintenanceChange,
   clearLocalMaintenance,
@@ -119,7 +120,7 @@ type TestResult = {
 const MODEL_KEYS: readonly ModelKey[] = ["instant", "expert", "websearch", "fileAnalysis", "coding"];
 const TEST_MODELS = ["instant", "expert", "coding", "websearch", "fileAnalysis"] as const;
 const THINKING_EFFORTS: readonly EffortValue[] = ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
-const TEST_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh"] as const;
+const TEST_EFFORTS = ["none", "minimal", "low", "medium", "high", "xhigh", "max"] as const;
 const EMPTY_ENVIRONMENT: EnvironmentValues = {
   MAIN_BASED_URL_KEY: "",
   FALLBACK_API_KEY: "",
@@ -362,6 +363,7 @@ export default function AdminConsole() {
   }, [adminHeaders]);
 
   const loadCodes = useCallback(async () => {
+    if (DEVELOPER_MODE) return;
     setRefreshingCodes(true);
     try {
       const response = await fetch("/api/admin/codes", {
@@ -383,8 +385,13 @@ export default function AdminConsole() {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
+      /* The codes endpoint is paywall state that only exists to back the
+         paid tier. Skip it when there is no paywall, so a developer-mode
+         deployment without a Redis backend cannot fail the whole load on it. */
       const [codesResponse, settingsResponse] = await Promise.all([
-        fetch("/api/admin/codes", { cache: "no-store", headers: adminHeaders() }),
+        DEVELOPER_MODE
+          ? Promise.resolve(new Response(JSON.stringify({ codes: [] }), { status: 200 }))
+          : fetch("/api/admin/codes", { cache: "no-store", headers: adminHeaders() }),
         fetch("/api/admin/global-settings", { cache: "no-store", headers: adminHeaders() }),
       ]);
       const [codesData, settingsData] = await Promise.all([codesResponse.json(), settingsResponse.json()]);
@@ -556,7 +563,6 @@ export default function AdminConsole() {
   };
 
   const handleLogout = async () => {
-    logoutAdmin();
     try {
       await fetch("/api/admin/logout", { method: "POST" });
     } finally {
@@ -1043,18 +1049,18 @@ export default function AdminConsole() {
             <a href="#runtime"><span>01</span> Instructions</a>
             <a href="#routing"><span>02</span> Routing</a>
             <a href="#operations"><span>03</span> Operations</a>
-            <a href="#paid-codes"><span>04</span> Access codes</a>
+            {DEVELOPER_MODE ? null : <a href="#paid-codes"><span>04</span> Access codes</a>}
           </nav>
           <dl className="admin-rail__telemetry">
             <div><dt>Storage</dt><dd className={storageStateClass}>{storageLabel}</dd></div>
-            <div><dt>Access codes</dt><dd>{activeCodeCount}</dd></div>
+            {DEVELOPER_MODE ? <div><dt>Developer mode</dt><dd className="is-caution">ON</dd></div> : <div><dt>Access codes</dt><dd>{activeCodeCount}</dd></div>}
             <div><dt>Maintenance</dt><dd className={settings.maintenanceMode ? "is-caution" : "is-healthy"}>{settings.maintenanceMode ? "GATED" : "OPEN"}</dd></div>
           </dl>
         </aside>
 
         <div className="admin-canvas">
           <header className="admin-command-bar">
-            <div>
+            <div className="flex items-center gap-3">
               <AdminButton
                 tone="plain"
                 disabled={loading || refreshingCodes}
@@ -1066,6 +1072,11 @@ export default function AdminConsole() {
                 <RefreshCw size={14} className={cn((loading || refreshingCodes) && "animate-spin")} /> Refresh
               </AdminButton>
               <AdminButton tone="quiet" onClick={handleLogout}>Log out</AdminButton>
+              {DEVELOPER_MODE && (
+                <span className={cn("admin-badge", "is-caution")} aria-label="Developer mode active">
+                  <Cpu size={12} /> DEV MODE
+                </span>
+              )}
             </div>
           </header>
 
@@ -1073,8 +1084,9 @@ export default function AdminConsole() {
             <h1 id="admin-title" className="sr-only">NOVA admin controls</h1>
 
             <dl className="admin-status-strip" aria-label="Current system status">
-              <div><dt>Active codes</dt><dd>{activeCodeCount}</dd></div>
-              <div><dt>Redemptions</dt><dd>{redeemedCodeCount}</dd></div>
+              {DEVELOPER_MODE ? <div><dt>Developer mode</dt><dd className="is-caution">ON</dd></div> : null}
+              {DEVELOPER_MODE ? null : <div><dt>Active codes</dt><dd>{activeCodeCount}</dd></div>}
+              {DEVELOPER_MODE ? null : <div><dt>Redemptions</dt><dd>{redeemedCodeCount}</dd></div>}
               <div><dt>Persistence</dt><dd className={storageStateClass}>{storageLabel}</dd>{storageStatus?.probeError ? <small>{storageStatus.probeError}</small> : null}</div>
               <div><dt>Public site</dt><dd className={settings.maintenanceMode ? "is-caution" : "is-healthy"}>{settings.maintenanceMode ? "GATED" : "OPEN"}</dd></div>
             </dl>
@@ -1143,9 +1155,9 @@ export default function AdminConsole() {
             <section id="operations" className="admin-section">
               <AdminSectionHeading number="03" title="Operations" />
               <div className="admin-pane">
-                <div className="admin-pane__header"><div><h3>Free-tier message limit</h3><p>Per 24 hours. 0 = unlimited.</p></div><AdminButton tone="plain" onClick={() => { setFreeLimitText("20"); setSettings((current) => ({ ...current, freeTierMessageLimit: 20 })); }}>Reset to 20</AdminButton></div>
-                <div className="admin-row admin-row--input"><div><strong>Quota</strong><p>{(() => { const limit = Number(freeLimitText); if (!freeLimitText.trim() || !Number.isFinite(limit) || limit < 0) return "Invalid → 20"; return Math.floor(limit) === 0 ? "Unlimited" : `${Math.floor(limit)} messages / 24h`; })()}</p></div><input className="admin-number-input" inputMode="numeric" value={freeLimitText} onChange={(event) => setFreeLimitText(event.target.value)} /></div>
-                <div className="admin-pane__footer"><span /><AdminButton tone="primary" disabled={loading} onClick={() => { const number = Number(freeLimitText); const limit = freeLimitText.trim() && Number.isFinite(number) && number >= 0 ? Math.floor(number) : 20; setSettings((current) => ({ ...current, freeTierMessageLimit: limit })); void saveGlobalSettings({ freeTierMessageLimit: limit }, "Free-tier quota applied."); }}><Save size={14} /> Apply quota</AdminButton></div>
+                <div className="admin-pane__header"><div><h3>Free-tier message limit</h3><p>Per 24 hours. 0 = unlimited.</p></div>{DEVELOPER_MODE ? null : <AdminButton tone="plain" onClick={() => { setFreeLimitText("20"); setSettings((current) => ({ ...current, freeTierMessageLimit: 20 })); }}>Reset to 20</AdminButton>}</div>
+                {DEVELOPER_MODE ? <div className="admin-row admin-row--input"><div><strong>Quota</strong><p>Developer mode: no free-tier quota is enforced.</p></div></div> : <div className="admin-row admin-row--input"><div><strong>Quota</strong><p>{(() => { const limit = Number(freeLimitText); if (!freeLimitText.trim() || !Number.isFinite(limit) || limit < 0) return "Invalid → 20"; return Math.floor(limit) === 0 ? "Unlimited" : `${Math.floor(limit)} messages / 24h`; })()}</p></div><input className="admin-number-input" inputMode="numeric" value={freeLimitText} onChange={(event) => setFreeLimitText(event.target.value)} /></div>}
+                {DEVELOPER_MODE ? null : <div className="admin-pane__footer"><span /><AdminButton tone="primary" disabled={loading} onClick={() => { const number = Number(freeLimitText); const limit = freeLimitText.trim() && Number.isFinite(number) && number >= 0 ? Math.floor(number) : 20; setSettings((current) => ({ ...current, freeTierMessageLimit: limit })); void saveGlobalSettings({ freeTierMessageLimit: limit }, "Free-tier quota applied."); }}><Save size={14} /> Apply quota</AdminButton></div>}
               </div>
 
               <div className="admin-pane">
@@ -1176,7 +1188,7 @@ export default function AdminConsole() {
               <div className="admin-danger-zone"><div><span className="admin-kicker">DESTRUCTIVE</span><h3>Factory reset</h3><p>Resets runtime settings after a cancellable 10s countdown.</p></div><AdminButton tone="danger" disabled={loading} onClick={startResetCountdown}><RotateCcw size={14} /> Arm reset</AdminButton></div>
             </section>
 
-            <section id="paid-codes" className="admin-section">
+            {DEVELOPER_MODE ? null : (<section id="paid-codes" className="admin-section">
               <AdminSectionHeading number="04" title="Access codes">
                 <AdminButton tone="plain" disabled={refreshingCodes} onClick={() => void loadCodes()}><RefreshCw size={14} className={cn(refreshingCodes && "animate-spin")} /> Refresh codes</AdminButton>
               </AdminSectionHeading>
@@ -1206,6 +1218,7 @@ export default function AdminConsole() {
                 })}
               </div>
             </section>
+            )}
           </main>
         </div>
       </div>

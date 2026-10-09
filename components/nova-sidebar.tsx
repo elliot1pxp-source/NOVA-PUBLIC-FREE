@@ -1,31 +1,32 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback, useId } from "react";
-import Image from "next/image";
-import {
-  Plus,
-  Search,
-  MoreHorizontal,
-  Pin,
-  PinOff,
-  Settings,
-  Trash2,
-  Pencil,
-  PanelLeftClose,
-  PanelLeftOpen,
-  X,
-  Crown,
-  List,
-  Ghost,
-  Palette,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import { useFocusTrap } from "@/lib/use-focus-trap";
 import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeSwitcher } from "@/components/theme-switcher";
-import { ModelSettings, clearClientCaches } from "@/lib/storage";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
+import { ModelSettings, clearClientCaches, type AgentModePreference } from "@/lib/storage";
+import { useFocusTrap } from "@/lib/use-focus-trap";
 import { useIsMobile } from "@/lib/use-is-mobile";
+import { cn } from "@/lib/utils";
+import {
+    Crown,
+    Ghost,
+    List,
+    MoreHorizontal,
+    Palette,
+    PanelLeftClose,
+    PanelLeftOpen,
+    Pencil,
+    Pin,
+    PinOff,
+    Plus,
+    Search,
+    Settings,
+    Trash2,
+    X,
+} from "lucide-react";
+import Image from "next/image";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 export type Chat = {
   id: string;
@@ -52,6 +53,8 @@ type Props = {
   onDeleteAllChats: () => void;
   modelSettings: ModelSettings;
   onUpdateModelSettings: (settings: ModelSettings) => void;
+  agentModePreference: AgentModePreference;
+  onAgentModeChange: (mode: AgentModePreference) => void;
   
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
@@ -364,6 +367,8 @@ export function NovaSidebar({
   onDeleteAllChats,
   modelSettings,
   onUpdateModelSettings,
+  agentModePreference,
+  onAgentModeChange,
   historyOpen,
   onHistoryOpenChange,
 }: Props) {
@@ -784,16 +789,20 @@ export function NovaSidebar({
                 </div>
                 <div className="flex shrink-0 items-center gap-1.5">
                   <span className="whitespace-nowrap t-ink-strong font-semibold text-sm tracking-wide">NOVA</span>
-                  <span
-                    className={cn(
-                      "shrink-0 whitespace-nowrap text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
-                      isPaidTierActive
-                        ? "t-amber t-amber-soft-15"
-                        : "t-ink-strong-90 t-fill-15"
-                    )}
-                  >
-                    {tierLabel}
-                  </span>
+                  {/* Free/Paid is paywall status; with no paywall there is no
+                      status worth showing. */}
+                  {DEVELOPER_MODE ? null : (
+                    <span
+                      className={cn(
+                        "shrink-0 whitespace-nowrap text-[9px] font-bold px-1.5 py-0.5 rounded-md tracking-wider",
+                        isPaidTierActive
+                          ? "t-amber t-amber-soft-15"
+                          : "t-ink-strong-90 t-fill-15"
+                      )}
+                    >
+                      {tierLabel}
+                    </span>
+                  )}
                 </div>
               </div>
 
@@ -986,15 +995,17 @@ export function NovaSidebar({
               aria-hidden={selectionMode}
             >
               <div className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={openPaidTierDialog}
-                  className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl t-ink-muted hover:text-[var(--theme-amber)] hover:bg-[color-mix(in_srgb,var(--theme-amber)_10%,transparent)] transition-colors text-xs font-medium"
-                  aria-label="Paid Tier"
-                >
-                  <Crown className="w-4 h-4" />
-                  <span>Paid Tier</span>
-                </button>
+                {DEVELOPER_MODE ? null : (
+                  <button
+                    type="button"
+                    onClick={openPaidTierDialog}
+                    className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl t-ink-muted hover:text-[var(--theme-amber)] hover:bg-[color-mix(in_srgb,var(--theme-amber)_10%,transparent)] transition-colors text-xs font-medium"
+                    aria-label="Paid Tier"
+                  >
+                    <Crown className="w-4 h-4" />
+                    <span>Paid Tier</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSettingsOpen(true)}
@@ -1077,6 +1088,8 @@ export function NovaSidebar({
         onClose={() => setSettingsOpen(false)}
         settings={modelSettings}
         onUpdateSettings={onUpdateModelSettings}
+        agentModePreference={agentModePreference}
+        onAgentModeChange={onAgentModeChange}
         onDeleteAllChats={onDeleteAllChats}
         onDeleteAllFiles={() => clearClientCaches()}
       />

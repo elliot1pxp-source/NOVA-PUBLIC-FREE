@@ -9,6 +9,7 @@ import {
   MODELS,
   runSubcallWithFallback,
 } from "@/lib/llm-providers";
+import { isDeveloperMode } from "@/lib/developer-mode";
 
 export const maxDuration = 60;
 
@@ -90,7 +91,8 @@ export async function POST(req: Request) {
       ? await readPaidCodeByRedeemedCode(paidTierCode, identity, paidTierClientId)
       : null;
 
-  const hasPaidAccess = Boolean(paidCode);
+  /* Developer mode is full access by definition; see `lib/developer-mode.ts`. */
+  const hasPaidAccess = isDeveloperMode() || Boolean(paidCode);
 
   
   

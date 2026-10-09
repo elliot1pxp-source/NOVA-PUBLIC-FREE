@@ -1,7 +1,7 @@
-import { NextResponse } from "next/server";
-import { readData, writeData, STORAGE_KEYS } from "@/lib/server-storage";
 import { isAdminAuthorized } from "@/lib/admin-auth";
-import { getEffectiveSystemPrompt, getEffectiveInitialPrompt, getModePrompt, readInitialPromptFile, readExpertPromptFile, readCodingPromptFile } from "@/lib/system-prompt";
+import { readData, STORAGE_KEYS, writeData } from "@/lib/server-storage";
+import { getEffectiveInitialPrompt, getEffectiveSystemPrompt, getModePrompt, readCodingPromptFile, readExpertPromptFile, readInitialPromptFile } from "@/lib/system-prompt";
+import { NextResponse } from "next/server";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -271,7 +271,6 @@ export async function PUT(req: Request) {
     await writeSettings(settings);
     const newVersion = crypto.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     await writeData(STORAGE_KEYS.SETTINGS_VERSION, newVersion);
-    await writeData(STORAGE_KEYS.GLOBAL_SETTINGS_HISTORY, []);
 
     return NextResponse.json({ success: true });
   } catch (err) {
