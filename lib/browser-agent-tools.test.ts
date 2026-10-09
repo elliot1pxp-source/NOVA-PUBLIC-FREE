@@ -84,7 +84,7 @@ test("built-in agent supports explicit fetch bypass with custom headers", async 
     assert.equal(headers["Authorization"], "Bearer test-token");
     return new Response(JSON.stringify({
       ok: true,
-      url: "https://api.kilo.ai/api/gateway/models",
+      url: "https://example.com/api/gateway/models",
       status: 200,
       contentType: "application/json; charset=utf-8",
       text: '{"models":[{"id":"test"}]}',
@@ -98,7 +98,7 @@ test("built-in agent supports explicit fetch bypass with custom headers", async 
   try {
     const result = (await executeBuiltInAgentCommand(
       "fetch-bypass-chat",
-      'fetch --bypass --header "Authorization: Bearer test-token" https://api.kilo.ai/api/gateway/models',
+      'fetch --bypass --header "Authorization: Bearer test-token" https://example.com/api/gateway/models',
     )) as any;
     assert.equal(result.ok, true);
     assert.match(String(result.stdout), /\{"models\":\[\{"id":"test"\}\]\}/);
