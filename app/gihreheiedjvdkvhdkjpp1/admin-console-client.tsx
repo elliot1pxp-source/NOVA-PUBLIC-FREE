@@ -1,41 +1,41 @@
 "use client";
 
-import {
-  useCallback,
-  useEffect,
-  useRef,
-  useState,
-  type ButtonHTMLAttributes,
-  type ReactNode,
-} from "react";
-import {
-  AlertTriangle,
-  CheckCircle,
-  Clock,
-  Cpu,
-  Key,
-  Maximize2,
-  Plus,
-  RefreshCw,
-  RotateCcw,
-  Save,
-  Trash2,
-  X,
-  Zap,
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import {
-  DEFAULT_THINKING_EFFORT,
-  FALLBACK_MODELS,
-  PRIMARY_MODELS,
-} from "@/lib/llm-providers";
-import { PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import {
-  broadcastMaintenanceChange,
-  clearLocalMaintenance,
-  writeLocalMaintenance,
+    DEFAULT_THINKING_EFFORT,
+    FALLBACK_MODELS,
+    PRIMARY_MODELS,
+} from "@/lib/llm-providers";
+import {
+    broadcastMaintenanceChange,
+    clearLocalMaintenance,
+    writeLocalMaintenance,
 } from "@/lib/maintenance-client";
+import { PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
+import { cn } from "@/lib/utils";
+import {
+    AlertTriangle,
+    CheckCircle,
+    Clock,
+    Cpu,
+    Key,
+    Maximize2,
+    Plus,
+    RefreshCw,
+    RotateCcw,
+    Save,
+    Trash2,
+    X,
+    Zap,
+} from "lucide-react";
+import {
+    useCallback,
+    useEffect,
+    useRef,
+    useState,
+    type ButtonHTMLAttributes,
+    type ReactNode,
+} from "react";
 
 type EffortValue = "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 type ModelKey = "instant" | "expert" | "websearch" | "fileAnalysis" | "coding";
@@ -82,6 +82,8 @@ type GlobalSettings = {
   maintenanceMode?: boolean;
   maintenanceMessage?: string;
   showThinkingContext?: boolean;
+  requireThinkingExpert?: boolean;
+  allowApiToSeeEarlierMessageReasoningContent?: boolean;
 };
 
 type EnvironmentValues = {
@@ -146,6 +148,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   maintenanceMode: false,
   maintenanceMessage: "",
   showThinkingContext: false,
+  requireThinkingExpert: true,
+  allowApiToSeeEarlierMessageReasoningContent: true,
 };
 
 function settingLabel(key: string): string {
@@ -419,6 +423,8 @@ export default function AdminConsole() {
         welcomeSubtitle: stored.welcomeSubtitle ?? "",
         showWelcomeSubtitle: Boolean(stored.showWelcomeSubtitle),
         showThinkingContext: Boolean(stored.showThinkingContext),
+        requireThinkingExpert: stored.requireThinkingExpert ?? true,
+        allowApiToSeeEarlierMessageReasoningContent: stored.allowApiToSeeEarlierMessageReasoningContent ?? true,
         maintenanceMode: Boolean(stored.maintenanceMode),
         maintenanceMessage: stored.maintenanceMessage ?? "",
       };
@@ -846,6 +852,7 @@ export default function AdminConsole() {
           maintenanceMode: false,
           maintenanceMessage: "",
           showThinkingContext: false,
+          requireThinkingExpert: true,
         }),
       });
       const data = await response.json();
@@ -1132,6 +1139,7 @@ export default function AdminConsole() {
                   setEnvironmentInputs(buildCurrentEnvironmentInputs(next, envValues));
                 }} /></div>
                 <div className="admin-row"><div><strong>String-based chat history</strong><p>Use string history for web-cookie providers.</p></div><AdminSwitch checked={Boolean(settings.stringBasedChatHistory)} label="Use string-based chat history" onClick={() => setSettings((current) => ({ ...current, stringBasedChatHistory: !current.stringBasedChatHistory }))} /></div>
+                <div className="admin-row"><div><strong>Allow API to see earlier message reasoning content</strong><p>Replays assistant reasoning into prior Kilo/OpenRouter turns.</p></div><AdminSwitch checked={Boolean(settings.allowApiToSeeEarlierMessageReasoningContent)} label="Allow API to see earlier message reasoning content" onClick={() => setSettings((current) => ({ ...current, allowApiToSeeEarlierMessageReasoningContent: !current.allowApiToSeeEarlierMessageReasoningContent }))} /></div>
                 <div className="admin-row"><div><strong>Auto-detect web-cookie models</strong><p>Enable string history for IDs containing “web”.</p></div><AdminSwitch checked={Boolean(settings.autoDetectWebCookieModels)} label="Auto-detect web-cookie models" onClick={() => setSettings((current) => ({ ...current, autoDetectWebCookieModels: !current.autoDetectWebCookieModels }))} /></div>
                 <div className="admin-field-grid">
                   <AdminField label="PRIMARY_KEY"><input type="password" value={environmentInputs.PRIMARY_KEY} onChange={(event) => { const value = event.target.value; setSettings((current) => current.useFallbackAsPrimary ? { ...current, FALLBACK_API_KEY: value } : { ...current, MAIN_BASED_URL_KEY: value }); setEnvironmentInputs((current) => ({ ...current, PRIMARY_KEY: value })); }} placeholder={secretsConfigured[settings.useFallbackAsPrimary ? "FALLBACK_API_KEY" : "MAIN_BASED_URL_KEY"] ? "Configured; enter a replacement" : "Primary API key"} /></AdminField>
@@ -1139,7 +1147,7 @@ export default function AdminConsole() {
                   <AdminField label="PRIMARY_ENDPOINT"><input value={environmentInputs.PRIMARY_ENDPOINT} onChange={(event) => { const value = event.target.value; setSettings((current) => current.useFallbackAsPrimary ? { ...current, FALLBACK_BASED_URL: value } : { ...current, MAIN_BASED_URL: value }); setEnvironmentInputs((current) => ({ ...current, PRIMARY_ENDPOINT: value })); }} placeholder="https://provider.example/v1" /></AdminField>
                   <AdminField label="FALLBACK_ENDPOINT"><input value={environmentInputs.FALLBACK_ENDPOINT} onChange={(event) => { const value = event.target.value; setSettings((current) => current.useFallbackAsPrimary ? { ...current, MAIN_BASED_URL: value } : { ...current, FALLBACK_BASED_URL: value }); setEnvironmentInputs((current) => ({ ...current, FALLBACK_ENDPOINT: value })); }} placeholder="https://fallback.example/v1" /></AdminField>
                 </div>
-                <div className="admin-pane__footer"><span className="admin-note">Secrets are write-only.</span><AdminButton tone="primary" disabled={loading} onClick={() => void saveGlobalSettings({ MAIN_BASED_URL_KEY: settings.MAIN_BASED_URL_KEY ?? "", FALLBACK_API_KEY: settings.FALLBACK_API_KEY ?? "", MAIN_BASED_URL: settings.MAIN_BASED_URL ?? "", FALLBACK_BASED_URL: settings.FALLBACK_BASED_URL ?? "", useFallbackAsPrimary: Boolean(settings.useFallbackAsPrimary), stringBasedChatHistory: Boolean(settings.stringBasedChatHistory), autoDetectWebCookieModels: Boolean(settings.autoDetectWebCookieModels) }, "Provider settings applied.")}><Save size={14} /> Apply providers</AdminButton></div>
+                <div className="admin-pane__footer"><span className="admin-note">Secrets are write-only.</span><AdminButton tone="primary" disabled={loading} onClick={() => void saveGlobalSettings({ MAIN_BASED_URL_KEY: settings.MAIN_BASED_URL_KEY ?? "", FALLBACK_API_KEY: settings.FALLBACK_API_KEY ?? "", MAIN_BASED_URL: settings.MAIN_BASED_URL ?? "", FALLBACK_BASED_URL: settings.FALLBACK_BASED_URL ?? "", useFallbackAsPrimary: Boolean(settings.useFallbackAsPrimary), stringBasedChatHistory: Boolean(settings.stringBasedChatHistory), allowApiToSeeEarlierMessageReasoningContent: Boolean(settings.allowApiToSeeEarlierMessageReasoningContent), autoDetectWebCookieModels: Boolean(settings.autoDetectWebCookieModels) }, "Provider settings applied.")}><Save size={14} /> Apply providers</AdminButton></div>
               </div>
 
               <div className="admin-pane">
@@ -1170,7 +1178,8 @@ export default function AdminConsole() {
               <div className="admin-pane">
                 <div className="admin-pane__header"><div><h3>Thinking effort</h3><p>Override by mode; blank inherits.</p></div>{allDefaultSnapshot ? <AdminButton tone="plain" onClick={() => { setSettings((current) => ({ ...current, thinkEffortDefaults: allDefaultSnapshot })); setAllDefaultSnapshot(null); }}><RotateCcw size={14} /> Undo defaults</AdminButton> : <AdminButton tone="plain" onClick={() => setSettings((current) => { setAllDefaultSnapshot({ ...(current.thinkEffortDefaults ?? {}) }); const defaults: Record<string, EffortValue> = {}; for (const key of MODEL_KEYS) defaults[key] = current.thinkEffort?.[key] ?? current.thinkEffortDefaults?.[key] ?? DEFAULT_THINKING_EFFORT[key]; return { ...current, thinkEffortDefaults: defaults }; })}>Set current as defaults</AdminButton>}</div>
                 <div className="admin-effort-list">{MODEL_KEYS.map((key) => { const override = settings.thinkEffort?.[key] ?? ""; const fallback = settings.thinkEffortDefaults?.[key] ?? DEFAULT_THINKING_EFFORT[key]; return <label key={key} className="admin-effort-row"><span><strong>{key}</strong><small>Default: {fallback}{override ? " · override active" : ""}</small></span><select value={override} onChange={(event) => setSettings((current) => { const efforts = { ...(current.thinkEffort ?? {}) }; const value = event.target.value as EffortValue | ""; if (value) efforts[key] = value; else delete efforts[key]; return { ...current, thinkEffort: efforts }; })}><option value="">Inherit default</option>{THINKING_EFFORTS.map((effort) => <option key={effort} value={effort}>{effort}</option>)}</select></label>; })}</div>
-                <div className="admin-pane__footer"><span className="admin-note">DeepThink only.</span><AdminButton tone="primary" disabled={loading} onClick={() => void saveGlobalSettings({ thinkEffort: settings.thinkEffort ?? {}, thinkEffortDefaults: settings.thinkEffortDefaults ?? {} }, "Thinking defaults applied.")}><Save size={14} /> Apply thinking</AdminButton></div>
+                <div className="admin-row"><div><strong>Require thinking for Expert mode</strong><p>Expert mode forces DeepThink on.</p></div><AdminSwitch checked={Boolean(settings.requireThinkingExpert)} label="Require thinking for Expert mode" onClick={() => setSettings((current) => ({ ...current, requireThinkingExpert: !current.requireThinkingExpert }))} /></div>
+                <div className="admin-pane__footer"><span className="admin-note">DeepThink only.</span><AdminButton tone="primary" disabled={loading} onClick={() => void saveGlobalSettings({ thinkEffort: settings.thinkEffort ?? {}, thinkEffortDefaults: settings.thinkEffortDefaults ?? {}, requireThinkingExpert: Boolean(settings.requireThinkingExpert) }, "Thinking defaults applied.")}><Save size={14} /> Apply thinking</AdminButton></div>
               </div>
 
               <div className={cn("admin-pane admin-pane--maintenance", settings.maintenanceMode && "is-active")}>

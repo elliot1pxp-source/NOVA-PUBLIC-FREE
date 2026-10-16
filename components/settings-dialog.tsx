@@ -109,7 +109,7 @@ export function SettingsDialog({
 
   const currentParams = settings[activeTab];
   /*
-   * Scoped to the active profile: Instant, Expert and Coding each keep their own
+   * Scoped to the active profile: Genereal, Expert and Coding each keep their own
    * switch. When off, the sliders below still show the stored values but are
    * inert, and that model's chat requests omit them so the provider's own
    * defaults apply. Absent means on, so stored settings from before this flag
@@ -272,14 +272,14 @@ export function SettingsDialog({
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {MODEL_KEYS.map((key) => {
               const meta = {
-                instant: { Icon: Zap, title: "Instant", blurb: "Low-latency, lightweight reasoning for rapid day-to-day conversation." },
+                instant: { Icon: Zap, title: "Genereal", blurb: "Low-latency, lightweight reasoning for rapid day-to-day conversation." },
                 expert: { Icon: Shield, title: "Expert", blurb: "Deep analytical reasoning and rigorous multi-step problem solving." },
                 coding: { Icon: Code2, title: "Coding", blurb: "Optimized for code generation, architectural analysis, and debugging." },
               }[key];
               const Icon = meta.Icon;
               // Surfaced on every card because the toggle below only reflects
               // the selected profile; without this you cannot tell that Expert
-              // and Coding are configured differently from Instant.
+              // and Coding are configured differently from Genereal.
               const profileEnabled = settings[key].customParamsEnabled ?? true;
               return (
                 <button
@@ -667,7 +667,7 @@ export function SettingsDialog({
                   <h3 className="text-sm font-semibold">Reset Parameters</h3>
                 </div>
                 <p className="text-xs t-ink-muted leading-relaxed">
-                  Restore default temperature and token caps across Instant, Expert, and Coding modes.
+                  Restore default temperature and token caps across Genereal, Expert, and Coding modes.
                 </p>
               </div>
 

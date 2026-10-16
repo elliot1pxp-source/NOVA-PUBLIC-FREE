@@ -16,6 +16,24 @@ export type BrowserAgentWorkspace = {
   }>;
 };
 
+export const BUILT_IN_AGENT_TOOL_NAMES = [
+  "listWorkspace",
+  "searchFiles",
+  "runCommand",
+  "readFile",
+  "writeFile",
+  "readFileRange",
+  "getFileInfo",
+  "fileExists",
+  "getWorkspaceInfo",
+  "createDirectory",
+  "summarizeDirectory",
+] as const;
+
+export function isSupportedBuiltInAgentToolName(name: unknown): name is (typeof BUILT_IN_AGENT_TOOL_NAMES)[number] {
+  return typeof name === "string" && BUILT_IN_AGENT_TOOL_NAMES.includes(name as (typeof BUILT_IN_AGENT_TOOL_NAMES)[number]);
+}
+
 /*
  * Resolve a workspace path to its canonical form. A current-directory prefix
  * ("dice_sim.py" vs "./dice_sim.py") used to survive normalization, so a
@@ -875,9 +893,122 @@ print("pip ready")
   return result;
 }
 
+export async function executeBuiltInAgentTool(chatId: string, toolName: string, input: Record<string, unknown> | string = {}) {
+  const name = typeof toolName === "string" ? toolName.trim() : "";
+  if (!name) return { ok: false, error: "A built-in agent tool name is required." };
+
+  let parsedInput: Record<string, unknown> = {};
+  if (typeof input === "string") {
+    try {
+      parsedInput = JSON.parse(input) as Record<string, unknown>;
+    } catch {
+      return {
+        ok: false,
+        error: 'Malformed tool input: expected a JSON object like {"path":"file.py","content":"print(\'hi\')"}.',
+      };
+    }
+  } else if (input && typeof input === "object") {
+    parsedInput = input as Record<string, unknown>;
+  }
+
+  switch (name) {
+    case "listWorkspace": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const recursive = Boolean(parsedInput.recursive);
+      const maxDepth = Math.max(1, Math.min(Number(parsedInput.maxDepth) || 2, 6));
+      const listing = await listBuiltInAgentWorkspace(chatId, { path, recursive, maxDepth });
+      return { ...listing, stdout: JSON.stringify(listing) };
+    }
+    case "searchFiles": {
+      const query = typeof parsedInput.query === "string" ? parsedInput.query : "";
+      if (!query.trim()) return { ok: false, error: "A search query is required." };
+      const result = searchBuiltInAgentFiles(chatId, {
+        query,
+        path: typeof parsedInput.path === "string" ? parsedInput.path : ".",
+        filePattern: typeof parsedInput.filePattern === "string" ? parsedInput.filePattern : undefined,
+        maxResults: Number(parsedInput.maxResults) || 50,
+      });
+      return { ...result, stdout: JSON.stringify(result) };
+    }
+    case "runCommand": {
+      const command = typeof parsedInput.command === "string" ? parsedInput.command : "";
+      const cwd = typeof parsedInput.cwd === "string" ? parsedInput.cwd : undefined;
+      if (!command.trim()) {
+        return { ok: false, error: "A browser-side command is required." };
+      }
+      try {
+        return await executeBuiltInAgentCommand(chatId, command, cwd);
+      } catch (error) {
+        return {
+          ok: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+    case "readFile": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const offset = Number(parsedInput.offset) || 0;
+      const limit = Number(parsedInput.limit) || 20000;
+      return readBuiltInAgentFile(chatId, path, offset, limit);
+    }
+    case "writeFile": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : "";
+      const contentValue = parsedInput.content;
+      const content = typeof contentValue === "string" ? contentValue : contentValue === undefined ? undefined : String(contentValue);
+
+      if (!path || content === undefined) {
+        return {
+          ok: false,
+          error: 'Malformed writeFile input: both "path" and "content" are required in the same object. Example: {"path":"script.py","content":"print(\'hi\')"}.',
+        };
+      }
+      return writeBuiltInAgentFile(chatId, path, content);
+    }
+    case "readFileRange": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const startLine = Number(parsedInput.startLine) || 1;
+      const endLine = Number.isFinite(Number(parsedInput.endLine)) ? Number(parsedInput.endLine) : Number.MAX_SAFE_INTEGER;
+      return readBuiltInAgentFileRange(chatId, path, startLine, endLine);
+    }
+    case "getFileInfo": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const info = getBuiltInAgentFileInfo(chatId, path);
+      return info.ok ? { ...info, stdout: JSON.stringify(info) } : { ok: false, error: info.error };
+    }
+    case "fileExists": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const workspace = loadBuiltInAgentWorkspace(chatId);
+      const normalized = normalizeBrowserAgentPath(path);
+      const exists = Object.prototype.hasOwnProperty.call(workspace.files, normalized) || workspace.dirs.includes(normalized) || workspace.dirs.some((dir) => dir.startsWith(`${normalized}/`));
+      return { ok: true, path: normalized, exists, stdout: JSON.stringify({ path: normalized, exists }) };
+    }
+    case "getWorkspaceInfo": {
+      const info = getBuiltInAgentWorkspaceInfo(chatId);
+      return { ...info, stdout: JSON.stringify(info) };
+    }
+    case "createDirectory": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const workspace = loadBuiltInAgentWorkspace(chatId);
+      const normalized = normalizeBrowserAgentPath(path);
+      if (normalized !== ".") ensureBrowserAgentDirectory(workspace, normalized);
+      saveBuiltInAgentWorkspace(chatId, workspace);
+      return { ok: true, path: normalized, stdout: JSON.stringify({ path: normalized, created: normalized !== "." }) };
+    }
+    case "summarizeDirectory": {
+      const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
+      const summary = summarizeBuiltInAgentDirectory(chatId, path);
+      return { ...summary, stdout: JSON.stringify(summary) };
+    }
+    default:
+      return { ok: false, error: `Unsupported built-in tool: ${name}` };
+  }
+}
+
 export async function executeBuiltInAgentCommand(chatId: string, command: string, cwd?: string) {
   const trimmed = command.trim();
-  if (!trimmed) throw new Error("A browser-side command is required.");
+  if (!trimmed) {
+    return { ok: false, error: "A browser-side command is required." };
+  }
 
   const tokens = trimmed.match(/"[^"]*"|'[^']*'|[^\s]+/g) ?? [];
   const action = (tokens[0] ?? "").toLowerCase();

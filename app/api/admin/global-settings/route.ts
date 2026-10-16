@@ -52,6 +52,9 @@ export type GlobalSettings = {
   maintenanceMessage?: string;
   
   showThinkingContext?: boolean;
+  
+  requireThinkingExpert?: boolean;
+  allowApiToSeeEarlierMessageReasoningContent?: boolean;
 };
 
 const DEFAULT_SETTINGS: GlobalSettings = {
@@ -83,6 +86,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   maintenanceMode: false,
   maintenanceMessage: "",
   showThinkingContext: false,
+  requireThinkingExpert: true,
+  allowApiToSeeEarlierMessageReasoningContent: true,
 };
 
 async function readSettings(): Promise<GlobalSettings> {
@@ -193,6 +198,8 @@ export async function PUT(req: Request) {
       showWelcomeSubtitle,
       maintenanceMode,
       showThinkingContext,
+      requireThinkingExpert,
+      allowApiToSeeEarlierMessageReasoningContent,
       maintenanceMessage,
     } = body;
     
@@ -266,6 +273,12 @@ export async function PUT(req: Request) {
     }
     if (showThinkingContext !== undefined) {
       settings.showThinkingContext = Boolean(showThinkingContext);
+    }
+    if (requireThinkingExpert !== undefined) {
+      settings.requireThinkingExpert = Boolean(requireThinkingExpert);
+    }
+    if (allowApiToSeeEarlierMessageReasoningContent !== undefined) {
+      settings.allowApiToSeeEarlierMessageReasoningContent = Boolean(allowApiToSeeEarlierMessageReasoningContent);
     }
 
     await writeSettings(settings);

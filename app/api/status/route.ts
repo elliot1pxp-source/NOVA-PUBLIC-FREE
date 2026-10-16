@@ -26,6 +26,7 @@ export async function GET(req: Request) {
       welcomeSubtitle?: string;
       showWelcomeSubtitle?: boolean;
       showThinkingContext?: boolean;
+      requireThinkingExpert?: boolean;
       thinkEffortDefaults?: Record<string, string>;
       freeTierMessageLimit?: number;
       maintenanceMode?: boolean;
@@ -71,6 +72,7 @@ export async function GET(req: Request) {
         thinkEffortDefaults,
         freeTierLimit,
         maintenance,
+        requireThinkingExpert: settings?.requireThinkingExpert ?? true,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );
@@ -83,6 +85,7 @@ export async function GET(req: Request) {
         thinkEffortDefaults: DEFAULT_THINKING_EFFORT,
         freeTierLimit: 20,
         maintenance: { mode: false, message: "" },
+        requireThinkingExpert: true,
       },
       { headers: { "Cache-Control": "no-store, max-age=0" } }
     );

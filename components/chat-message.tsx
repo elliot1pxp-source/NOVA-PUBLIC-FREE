@@ -3,7 +3,7 @@
 import { ChatFlowDiagram } from "@/components/chat-flow-diagram";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
-import { runPythonInBrowser } from "@/lib/browser-agent-tools";
+import { isSupportedBuiltInAgentToolName, runPythonInBrowser } from "@/lib/browser-agent-tools";
 import { cn } from "@/lib/utils";
 import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
 import {
@@ -965,8 +965,8 @@ function isAgentToolPart(part: any): boolean {
     part.type === "tool-runCommand" ||
     part.type === "tool-readFile" ||
     part.type === "tool-writeFile" ||
-    (part.type === "dynamic-tool" &&
-      ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"].includes(part.toolName))
+    (part.type === "dynamic-tool" && isSupportedBuiltInAgentToolName(part.toolName)) ||
+    (part.type.startsWith("tool-") && isSupportedBuiltInAgentToolName(part.type.replace(/^tool-/, "")))
   );
 }
 
@@ -1628,30 +1628,11 @@ function ChatMessageInner({
       )}
     >
       
-      <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0", isUser ? "items-end max-w-[70%] ml-auto" : "flex-1")}>
+      <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0 w-full", isUser ? "items-end max-w-[70%] ml-auto" : "items-start flex-1")}>
         {fileParts.length > 0 && (
           <div className={cn("flex flex-wrap gap-1.5 sm:gap-2", isUser && "justify-end")}>
             {fileParts.map((part, i) => (
               <Attachment key={i} part={part} onOpenAttachment={onOpenAttachment} />
-            ))}
-          </div>
-        )}
-
-        {!isUser && agentLogParts.length > 0 && (
-          <div className="flex w-full flex-col gap-2">
-            {agentLogParts.map((part: any, index: number) => (
-              <AgentActionPanel
-                /*
-                 * Key on the tool-call id, not `part.type + index`. An
-                 * index-based key shifts whenever parts are inserted, which
-                 * remounted the card and made it look like a second copy had
-                 * appeared (the enter animation replayed and the collapsed
-                 * state reset).
-                 */
-                key={part?.toolCallId ?? `${part.type}-${part.data?.status ?? index}`}
-                part={part}
-                activity={agentActivities?.find((activity) => activity.id === part.toolCallId)}
-              />
             ))}
           </div>
         )}
@@ -1753,7 +1734,18 @@ function ChatMessageInner({
           </div>
         )}
 
-        
+        {!isUser && agentLogParts.length > 0 && (
+          <div className="mt-1 flex w-full flex-col items-start gap-2">
+            {agentLogParts.map((part: any, index: number) => (
+              <AgentActionPanel
+                key={part?.toolCallId ?? `${part.type}-${part.data?.status ?? index}`}
+                part={part}
+                activity={agentActivities?.find((activity) => activity.id === part.toolCallId)}
+              />
+            ))}
+          </div>
+        )}
+
         {!isEditing && showActions && (
           <div className={cn("flex items-center gap-1 t-ink-trace animate-in fade-in duration-200", isUser ? "justify-end" : "justify-start")}>
             <button
@@ -1869,21 +1861,23 @@ export function TypingIndicator({
   isAnalyzingDocuments = false,
   isSearchingWeb = false,
   isDeepThinking = false,
+  isActivelyStreaming = false,
 }: {
   isResponding?: boolean;
   isAnalyzingDocuments?: boolean;
   isSearchingWeb?: boolean;
   isDeepThinking?: boolean;
+  isActivelyStreaming?: boolean;
 }) {
-  const label = isResponding
-    ? "Responding..."
-    : isSearchingWeb
-      ? "Searching web"
-      : isAnalyzingDocuments
-        ? "Analyzing Documents"
-        : isDeepThinking
-          ? "Deep Thinking"
-          : "Thinking";
+  const label = isDeepThinking
+    ? "DeepThinking..."
+    : isAnalyzingDocuments
+      ? "File Analysing..."
+      : isSearchingWeb
+        ? "Searching web..."
+        : isActivelyStreaming
+          ? "Responding..."
+          : "Thinking...";
 
   return (
     <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">

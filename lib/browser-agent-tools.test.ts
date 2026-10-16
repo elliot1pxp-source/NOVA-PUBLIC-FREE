@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { executeBuiltInAgentCommand, importAttachmentIntoBuiltInAgentWorkspace, loadBuiltInAgentWorkspace, readBuiltInAgentFile, resetBrowserPythonRuntime, writeBuiltInAgentFile } from "./browser-agent-tools";
+import { executeBuiltInAgentCommand, executeBuiltInAgentTool, importAttachmentIntoBuiltInAgentWorkspace, loadBuiltInAgentWorkspace, readBuiltInAgentFile, resetBrowserPythonRuntime, writeBuiltInAgentFile } from "./browser-agent-tools";
 
 const store = new Map<string, string>();
 
@@ -36,6 +36,36 @@ test("built-in agent stores uploaded text attachments in the chat workspace", ()
 
   const content = readBuiltInAgentFile(chatId, result.path).content;
   assert.equal(content, "hello world");
+});
+
+test("built-in agent dispatches supported browser tools and reports unsupported ones explicitly", async () => {
+  const chatId = "tool-dispatch-chat";
+  writeBuiltInAgentFile(chatId, "notes.txt", "hello\nworld\n");
+
+  const ranged = await executeBuiltInAgentTool(chatId, "readFileRange", { path: "notes.txt", startLine: 1, endLine: 2 }) as any;
+  assert.equal(ranged.ok, true);
+  assert.equal(ranged.stdout, "hello\nworld");
+
+  const stat = await executeBuiltInAgentTool(chatId, "getFileInfo", { path: "notes.txt" }) as any;
+  assert.equal(stat.ok, true);
+  assert.equal(stat.path, "notes.txt");
+
+  const unsupported = await executeBuiltInAgentTool(chatId, "previewEdit", { path: "notes.txt", before: "hello", after: "hi" }) as any;
+  assert.equal(unsupported.ok, false);
+  assert.match(String(unsupported.error), /Unsupported built-in tool/i);
+});
+
+test("built-in agent rejects malformed writeFile payloads with a helpful error", async () => {
+  const chatId = "malformed-write-chat";
+  const result = await executeBuiltInAgentTool(chatId, "writeFile", { path: "wifi_scanner.py" } as any) as any;
+  assert.equal(result.ok, false);
+  assert.match(String(result.error), /both "path" and "content" are required/i);
+});
+
+test("built-in agent rejects empty runCommand payloads without throwing", async () => {
+  const result = await executeBuiltInAgentTool("empty-run-command-chat", "runCommand", {} as any) as any;
+  assert.equal(result.ok, false);
+  assert.match(String(result.error), /browser-side command is required/i);
 });
 
 test("built-in agent supports partial file edits", async () => {

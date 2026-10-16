@@ -68,6 +68,7 @@ type ChatInputProps = {
   model: "instant" | "expert" | "coding";
   deepThink: boolean;
   onToggleDeepThink: () => void;
+  requireThinkingExpert?: boolean;
   webSearch: boolean;
   onToggleWebSearch: () => void;
   agentMode: boolean;
@@ -101,6 +102,7 @@ export function ChatInput({
   model,
   deepThink,
   onToggleDeepThink,
+  requireThinkingExpert = true,
   webSearch,
   onToggleWebSearch,
   agentMode,
@@ -515,7 +517,7 @@ export function ChatInput({
             // The placeholder names the active model, but a placeholder is not
             // an accessible name and disappears on first keystroke.
             aria-label="Message NOVA"
-            placeholder={`Message NOVA ${model === "instant" ? "Instant" : model === "coding" ? "Coding" : "Expert"}...`}
+            placeholder={`Message NOVA ${model === "instant" ? "Genereal" : model === "coding" ? "Coding" : "Expert"}...`}
             rows={1}
             className="w-full min-h-[40px] bg-transparent t-input-ink t-placeholder text-sm px-2 sm:px-3 py-2 sm:py-2.5 focus:outline-none resize-none max-h-[150px] sm:max-h-[180px] leading-relaxed"
           />
@@ -527,11 +529,11 @@ export function ChatInput({
               
               <button
                 type="button"
-                disabled={model === "expert"}
+                disabled={model === "expert" && requireThinkingExpert}
                 onClick={onToggleDeepThink}
                 className={cn(
                   "flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-full text-[10px] sm:text-xs font-semibold transition-all duration-300 border select-none",
-                  model === "expert"
+                  model === "expert" && requireThinkingExpert
                     ? "t-fill-20 t-line-40 t-ink-strong opacity-90 cursor-not-allowed"
                     : deepThink
                       ? "t-fill-20 t-line-40 t-ink-strong"
@@ -540,7 +542,7 @@ export function ChatInput({
               >
                 <Brain className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
                 <span>DeepThink</span>
-                {model === "expert" && (
+                {model === "expert" && requireThinkingExpert && (
                   <span className="ml-0.5 text-[9px] uppercase tracking-[0.12em] t-ink-70">Required</span>
                 )}
               </button>

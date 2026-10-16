@@ -3,12 +3,9 @@
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
 import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
 import {
-    executeBuiltInAgentCommand,
+    executeBuiltInAgentTool,
     importAttachmentIntoBuiltInAgentWorkspace,
-    listBuiltInAgentWorkspace,
-    readBuiltInAgentFile,
-    searchBuiltInAgentFiles,
-    writeBuiltInAgentFile,
+    isSupportedBuiltInAgentToolName,
 } from "@/lib/browser-agent-tools";
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
@@ -92,7 +89,7 @@ type Props = {
 };
 
 const MODEL_TABS: { id: Model; label: string; icon: React.ReactNode }[] = [
-  { id: "instant", label: "Instant", icon: <Zap className="w-3.5 h-3.5" /> },
+  { id: "instant", label: "Genereal", icon: <Zap className="w-3.5 h-3.5" /> },
   { id: "expert", label: "Expert", icon: <Shield className="w-3.5 h-3.5" /> },
   { id: "coding", label: "Coding", icon: <Code2 className="w-3.5 h-3.5" /> },
 ];
@@ -369,6 +366,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [welcomeSubtitle, setWelcomeSubtitle] = useState("");
   const [showWelcomeSubtitle, setShowWelcomeSubtitle] = useState(false);
   const [showThinkingContext, setShowThinkingContext] = useState(false);
+  const [requireThinkingExpert, setRequireThinkingExpert] = useState(true);
   /*
    * The landing screen must not paint before the welcome subtitle and the
    * message counter have settled, otherwise they visibly pop in after load.
@@ -467,8 +465,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [attachments]);
 
   useEffect(() => {
-    setDeepThink((current) => (model === "expert" ? true : current));
-  }, [model]);
+    setDeepThink((current) => (model === "expert" && requireThinkingExpert ? true : current));
+  }, [model, requireThinkingExpert]);
 
   useEffect(() => {
     return () => {
@@ -643,7 +641,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     onToolCall: ({ toolCall }) => {
       const toolName = toolCall.toolName;
       const toolCallId = toolCall.toolCallId;
-      if (!( ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"] as string[]).includes(toolName)) return;
+      if (!isSupportedBuiltInAgentToolName(toolName)) return;
       if (handledAgentToolCallsRef.current.has(toolCallId)) return;
       handledAgentToolCallsRef.current.add(toolCallId);
       const input = "input" in toolCall ? toolCall.input : {};
@@ -661,25 +659,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         let output: unknown;
         try {
           if (agentModePreference === "nova-built-in") {
-            if (toolName === "runCommand") {
-              output = await executeBuiltInAgentCommand(chatId, String((input as { command?: string })?.command ?? ""), typeof (input as { cwd?: string })?.cwd === "string" ? (input as { cwd?: string }).cwd : undefined);
-              updateAgentActivity(toolCallId, { status: (output as { ok?: boolean } | undefined)?.ok === false ? "error" : "done", stdout: typeof (output as { stdout?: string })?.stdout === "string" ? (output as { stdout?: string }).stdout : "", logs: typeof (output as { stdout?: string })?.stdout === "string" ? (output as { stdout?: string }).stdout : "", error: typeof (output as { error?: string })?.error === "string" ? (output as { error?: string }).error : undefined });
-            } else if (toolName === "listWorkspace") {
-              output = await listBuiltInAgentWorkspace(chatId, input as { path?: string; recursive?: boolean; maxDepth?: number });
-              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
-            } else if (toolName === "searchFiles") {
-              output = searchBuiltInAgentFiles(chatId, input as { query: string; path?: string; filePattern?: string; maxResults?: number });
-              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
-            } else if (toolName === "readFile") {
-              output = readBuiltInAgentFile(chatId, String((input as { path?: string })?.path ?? ""), Number((input as { offset?: number })?.offset ?? 0), Number((input as { limit?: number })?.limit ?? 20000));
-              updateAgentActivity(toolCallId, { status: "done", stdout: typeof (output as { content?: string })?.content === "string" ? (output as { content?: string }).content : "", logs: typeof (output as { content?: string })?.content === "string" ? (output as { content?: string }).content : "" });
-            } else if (toolName === "writeFile") {
-              output = writeBuiltInAgentFile(chatId, String((input as { path?: string })?.path ?? ""), String((input as { content?: string })?.content ?? ""));
-              updateAgentActivity(toolCallId, { status: "done", stdout: JSON.stringify(output), logs: JSON.stringify(output) });
-            } else {
-              output = { ok: false, error: `Unsupported built-in tool: ${toolName}` };
-              updateAgentActivity(toolCallId, { status: "error", error: `Unsupported built-in tool: ${toolName}` });
-            }
+            output = await executeBuiltInAgentTool(chatId, toolName, input as Record<string, unknown>);
+            const result = output as { ok?: boolean; stdout?: string; content?: string; error?: string };
+            const isError = result.ok === false || Boolean(result.error);
+            updateAgentActivity(toolCallId, {
+              status: isError ? "error" : "done",
+              stdout: typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "",
+              logs: typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "",
+              error: typeof result.error === "string" ? result.error : undefined,
+            });
           } else if (toolName === "runCommand") {
             output = await streamAgentCommand(input as { command: string; cwd?: string; timeoutMs?: number }, (event: AgentCommandEvent) => {
               if (event.type === "output") {
@@ -751,7 +739,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       part?.type === "tool-searchFiles" ||
       part?.type === "tool-readFile" ||
       part?.type === "tool-writeFile" ||
-      (part?.type === "dynamic-tool" && ["listWorkspace", "searchFiles", "runCommand", "readFile", "writeFile"].includes(part.toolName));
+      (part?.type === "dynamic-tool" && isSupportedBuiltInAgentToolName(part.toolName)) ||
+      (typeof part?.type === "string" && part.type.startsWith("tool-") && isSupportedBuiltInAgentToolName(part.type.replace(/^tool-/, "")));
     return (lastAssistant.parts as any[]).some((part: any) => {
       if (part?.type === "data-agent") {
         const dataStatus = part.data?.status;
@@ -1024,6 +1013,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         setWelcomeSubtitle(typeof welcome.welcomeSubtitle === "string" ? welcome.welcomeSubtitle : "");
         setShowWelcomeSubtitle(Boolean(welcome.showWelcomeSubtitle) && typeof welcome.welcomeSubtitle === "string" && welcome.welcomeSubtitle.trim().length > 0);
         setShowThinkingContext(Boolean(welcome.showThinkingContext));
+        setRequireThinkingExpert(status.requireThinkingExpert ?? true);
         setWelcomeSubtitleLoaded(true);
       } catch {
         setWelcomeSubtitleLoaded(true);
@@ -1116,6 +1106,56 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     isAutoRetrying ||
     automaticRetryPending;
   const isTurnBusy = isLoading;
+
+  /* ── Track whether the assistant is actively streaming text content ── */
+  const [isContentStreaming, setIsContentStreaming] = useState(false);
+  const prevContentLenRef = useRef(0);
+  const contentPauseTimerRef = useRef<NodeJS.Timeout | null>(null);
+
+  useEffect(() => {
+    if (!isTurnBusy) {
+      setIsContentStreaming(false);
+      prevContentLenRef.current = 0;
+      if (contentPauseTimerRef.current) {
+        clearTimeout(contentPauseTimerRef.current);
+        contentPauseTimerRef.current = null;
+      }
+      return;
+    }
+
+    /* Compute total text length of the last assistant message */
+    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+    let contentLen = 0;
+    if (lastAssistant) {
+      for (const part of lastAssistant.parts as any[]) {
+        if (part.type === "text" && typeof part.text === "string") {
+          contentLen += part.text.length;
+        }
+      }
+    }
+
+    if (contentLen > prevContentLenRef.current) {
+      /* New content arrived – mark as actively streaming */
+      prevContentLenRef.current = contentLen;
+      setIsContentStreaming(true);
+
+      /* Reset the pause timer */
+      if (contentPauseTimerRef.current) {
+        clearTimeout(contentPauseTimerRef.current);
+      }
+      contentPauseTimerRef.current = setTimeout(() => {
+        setIsContentStreaming(false);
+        contentPauseTimerRef.current = null;
+      }, 1500);
+    }
+
+    return () => {
+      if (contentPauseTimerRef.current) {
+        clearTimeout(contentPauseTimerRef.current);
+        contentPauseTimerRef.current = null;
+      }
+    };
+  }, [messages, isTurnBusy]);
 
   const computeVisibleMessages = useCallback((): UIMessage[] => {
     const result: UIMessage[] = [];
@@ -1979,6 +2019,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               model={model}
               deepThink={deepThink}
               onToggleDeepThink={() => setDeepThink((v) => !v)}
+              requireThinkingExpert={requireThinkingExpert}
               webSearch={webSearch}
               onToggleWebSearch={() => setWebSearch((v) => !v)}
               agentMode={agentMode}
@@ -2162,6 +2203,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                     isAnalyzingDocuments={filesActive}
                     isSearchingWeb={searchActive}
                     isResponding={isTurnBusy}
+                    isActivelyStreaming={isContentStreaming}
                   />
                 )}
               </div>
@@ -2200,6 +2242,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                 model={model}
                 deepThink={deepThink}
                 onToggleDeepThink={() => setDeepThink((v) => !v)}
+                requireThinkingExpert={requireThinkingExpert}
                 webSearch={webSearch}
                 onToggleWebSearch={() => setWebSearch((v) => !v)}
                 agentMode={agentMode}

@@ -1,39 +1,39 @@
 import {
-  scrapeSearchResults,
-  searchWeb,
-  type SearchResult,
+    scrapeSearchResults,
+    searchWeb,
+    type SearchResult,
 } from "@/app/api/search/route";
 import {
-  getSupportedAttachmentMimeType,
-  isImageMimeType,
-  isTextMimeType,
-  normalizeAttachmentForModel,
+    getSupportedAttachmentMimeType,
+    isImageMimeType,
+    isTextMimeType,
+    normalizeAttachmentForModel,
 } from "@/lib/attachments";
 import { isDeveloperMode } from "@/lib/developer-mode";
 import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError, reconcileFreeTierUsage } from "@/lib/free-tier";
 import { FreeTierIdentityError, getFreeTierIdentity, type FreeTierIdentity } from "@/lib/free-tier-identity";
 import {
-  createProviderClients,
-  DEFAULT_THINKING_EFFORT,
-  getFileAnalysisProviderPreference,
-  getServerEnvValue,
-  isPaidOnlyModel,
-  MODEL_MAX_RETRIES,
-  MODELS,
-  runSubcallWithFallback,
-  streamTextWithFallback
+    createProviderClients,
+    DEFAULT_THINKING_EFFORT,
+    getFileAnalysisProviderPreference,
+    getServerEnvValue,
+    isPaidOnlyModel,
+    MODEL_MAX_RETRIES,
+    MODELS,
+    runSubcallWithFallback,
+    streamTextWithFallback
 } from "@/lib/llm-providers";
 import { hasRedeemedCodeForDevice, isCodeExpired, PaidCode } from "@/lib/paid-codes";
 import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import { getEffectiveInitialPrompt, getEffectiveSystemPrompt, getModePrompt } from "@/lib/system-prompt";
 import {
-  convertToModelMessages,
-  createUIMessageStream,
-  createUIMessageStreamResponse,
-  jsonSchema,
-  tool,
-  toUIMessageStream,
-  UIMessage,
+    convertToModelMessages,
+    createUIMessageStream,
+    createUIMessageStreamResponse,
+    jsonSchema,
+    tool,
+    toUIMessageStream,
+    UIMessage,
 } from "ai";
 import { existsSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -169,6 +169,9 @@ type GlobalSettings = {
     string,
     "none" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max"
   >;
+  
+  requireThinkingExpert?: boolean;
+  allowApiToSeeEarlierMessageReasoningContent?: boolean;
 };
 
 async function readGlobalSettings(): Promise<GlobalSettings> {
@@ -202,6 +205,55 @@ async function readPaidCodeByRedeemedCode(
   } catch {
     return null;
   }
+}
+
+
+
+function assistantReasoningTextFromUIMessage(message: any): string {
+  if (!message || message.role !== "assistant" || !Array.isArray(message.parts)) {
+    return "";
+  }
+
+  const reasoningParts = message.parts
+    .filter((part: any) => part?.type === "reasoning" && typeof part?.text === "string")
+    .map((part: any) => part.text);
+  if (reasoningParts.length > 0) {
+    return reasoningParts.join("");
+  }
+
+  const thoughtParts = message.parts.filter((part: any) => part?.type === "data-thought");
+  for (let i = thoughtParts.length - 1; i >= 0; i--) {
+    const text = thoughtParts[i]?.data?.text;
+    if (typeof text === "string" && text.trim().length > 0) {
+      return text;
+    }
+  }
+
+  if (typeof message.reasoning_content === "string") {
+    return message.reasoning_content;
+  }
+
+  return "";
+}
+
+function assistantReasoningTextFromModelMessage(message: any): string {
+  if (!message || message.role !== "assistant") {
+    return "";
+  }
+
+  const content = Array.isArray(message.content) ? message.content : [];
+  const reasoningParts = content
+    .filter((part: any) => part?.type === "reasoning" && typeof part?.text === "string")
+    .map((part: any) => part.text);
+  if (reasoningParts.length > 0) {
+    return reasoningParts.join("");
+  }
+
+  if (typeof message.reasoning_content === "string") {
+    return message.reasoning_content;
+  }
+
+  return "";
 }
 
 export async function POST(req: Request) {
@@ -356,6 +408,16 @@ export async function POST(req: Request) {
     const stringBasedChatHistory = Boolean(globalSettings.stringBasedChatHistory);
     const autoDetectWebCookieModels = Boolean(globalSettings.autoDetectWebCookieModels);
     const applyInitialPromptToEveryMessage = globalSettings.applyInitialPromptToEveryMessage ?? true;
+    const requireThinkingExpert = globalSettings.requireThinkingExpert ?? true;
+    const allowApiToSeeEarlierMessageReasoningContent = globalSettings.allowApiToSeeEarlierMessageReasoningContent ?? true;
+    /*
+     * Expert mode requires thinking unless the admin disables the
+     * requirement. The client also locks the DeepThink toggle, but the
+     * server enforces it so a modified client cannot silently turn
+     * reasoning off while the requirement is on.
+     */
+    const effectiveDeepThink =
+      deepThink || (modelKey === "expert" && requireThinkingExpert);
 
     if (!hasPaidAccess && identity) {
       if (typeof chatId !== "string" || chatId.length < 1 || chatId.length > 256) {
@@ -414,7 +476,7 @@ export async function POST(req: Request) {
       xhigh: "xhigh",
       max: "max",
     };
-    const rawEffort = deepThink
+    const rawEffort = effectiveDeepThink
       ? (modelSettings?.thinkEffort ??
         globalThinkEffort?.[modelKey] ??
         globalThinkEffortDefaults[modelKey] ??
@@ -422,7 +484,7 @@ export async function POST(req: Request) {
       : "none";
     const isRestrictedEffort =
       rawEffort === "high" || rawEffort === "xhigh" || rawEffort === "max";
-    const resolvedReasoning = deepThink
+    const resolvedReasoning = effectiveDeepThink
       ? (isRestrictedEffort && !hasPaidAccess ? "medium" : rawEffort)
       : "none";
     console.info(`[chat] reasoning: ${resolvedReasoning}`);
@@ -459,6 +521,7 @@ export async function POST(req: Request) {
       primaryBaseURL,
       fallbackBaseURL,
       fallbackApiKey,
+      allowEarlierReasoningContent: allowApiToSeeEarlierMessageReasoningContent,
     });
 
     
@@ -620,6 +683,19 @@ export async function POST(req: Request) {
         
         let fileContext = "";
         let responseModelMessages = modelMessages;
+        /*
+         * Extract reasoning content from the *original* UI messages, not the
+         * model messages. The normalisation step (line ~598) strips every
+         * `data-*` part — including `data-thought` — before
+         * `convertToModelMessages` runs, so `assistantReasoningTextFromModelMessage`
+         * would always find an empty string. The UI messages still carry the
+         * `data-thought` parts (and `reasoning` parts when the SDK stores them),
+         * so `assistantReasoningTextFromUIMessage` can recover the text.
+         *
+         * We align the array with modelMessages by mapping over messages (the
+         * original UIMessage[]), which has the same count and ordering.
+         */
+        let messageReasoningContent = messages.map(assistantReasoningTextFromUIMessage);
 
         const lastUserMsg = [...normalizedMessages]
           .reverse()
@@ -771,6 +847,7 @@ export async function POST(req: Request) {
             }),
           }));
           responseModelMessages = await convertToModelMessages(strippedMessages);
+          messageReasoningContent = responseModelMessages.map(assistantReasoningTextFromModelMessage);
         }
 
         
@@ -981,7 +1058,7 @@ export async function POST(req: Request) {
                 }),
                 runCommand: tool({
                   description:
-                    "Fallback workspace shell runner for a narrow operation that cannot be done with the structured workspace tools. In built-in browser mode, the supported subset includes ls/list, pwd, cat, grep, find, which, mkdir, touch, cp, mv/rename, rm, fetch, fetch-url, checkUrl, getUrlHeaders, getUrlStatus, getRedirectUrl, getPageTitle, getPageText, getPageHtml, getPageMetadata, extractLinks, extractImages, extractResources, fetchJson, fetchXml, getRobotsTxt, getSitemap, parseUrl, validateUrl, normalizeUrl, resolveUrl, buildUrl, encodeUrl, decodeUrl, parseQuery, getQueryParam, setQueryParam, removeQueryParam, stripTrackingParams, isSameOrigin, getDomain, joinUrl, append, prepend, insert, delete, remove, edit, replace, replace-line, and browser-run Python commands such as python script.py, python -c \"print('hello')\", python -m pip install requests, and pip install requests. Use which <file-name> like a shell which/locate: it searches every folder in the chat workspace and reports each matching file path (listWorkspace only lists one directory at a time). For external API calls, use the fetch syntax directly: `fetch --bypass --header \"Authorization: Bearer <token>\" https://example.com` or `fetch https://example.com/public.json` as needed. Prefer listWorkspace, searchFiles, readFile, and writeFile before using this, and keep the command small, scoped, and deterministic.",
+                    "Fallback workspace shell runner for a narrow operation that cannot be done with the structured workspace tools. In built-in browser mode, the supported subset includes ls/list, pwd, cat, grep, find, which, mkdir, touch, cp, mv/rename, rm, fetch, fetch-url, checkUrl, getUrlHeaders, getUrlStatus, getRedirectUrl, getPageTitle, getPageText, getPageHtml, getPageMetadata, extractLinks, extractImages, extractResources, fetchJson, fetchXml, getRobotsTxt, getSitemap, parseUrl, validateUrl, normalizeUrl, resolveUrl, buildUrl, encodeUrl, decodeUrl, parseQuery, getQueryParam, setQueryParam, removeQueryParam, stripTrackingParams, isSameOrigin, getDomain, joinUrl, append, prepend, insert, delete, remove, edit, replace, replace-line, and browser-run Python commands such as python script.py, python -c \"print('hello')\", python -m pip install requests, and pip install requests. Use which <file-name> like a shell which/locate: it searches every folder in the chat workspace and reports each matching file path (listWorkspace only lists one directory at a time). For external API calls, use the fetch syntax directly: `fetch --bypass --header \"Authorization: Bearer <token>\" https://example.com` or `fetch https://example.com/public.json` as needed. Prefer listWorkspace, searchFiles, and readFile before using this, and for file creation use a complete shell heredoc or Python command instead of a brittle JSON write tool. Keep the command small, scoped, and deterministic.",
                   inputSchema: jsonSchema<{ command: string; cwd?: string; timeoutMs?: number }>({
                     type: "object",
                     properties: {
@@ -1018,25 +1095,6 @@ export async function POST(req: Request) {
                       limit: { type: "integer", minimum: 1, maximum: 20000, description: "Optional maximum number of characters to return. Omit it for the default; to return a whole file use 20000 and note in your answer if more content remains." },
                     },
                     required: ["path"],
-                    additionalProperties: false,
-                  }),
-                }),
-                writeFile: tool({
-                  description:
-                    "Write or overwrite a UTF-8 text file in the user's connected local workspace. Use a relative path. The result reports bytesWritten, bytesOnDisk, lines and verified from a read-back of the file, so report those exact numbers rather than guessing.",
-                  inputSchema: jsonSchema<{ path: string; content: string }>({
-                    type: "object",
-                    properties: {
-                      path: {
-                        type: "string",
-                        description: "Target file path inside the agent workspace.",
-                      },
-                      content: {
-                        type: "string",
-                        description: "Exact UTF-8 content to write to the file.",
-                      },
-                    },
-                    required: ["path", "content"],
                     additionalProperties: false,
                   }),
                 }),
@@ -1295,11 +1353,13 @@ export async function POST(req: Request) {
         if (agentTools) {
           const safeSystemInfo = sanitizeAgentSystemInfo(agentSystemInfo);
           finalSystemPrompt +=
-            `\n\n\n\nNOVA Built-in Agent mode is only for files uploaded in the current chat. Uploaded files are stored in this chat's browser workspace under an uploads/ folder and can be accessed with listWorkspace, searchFiles, readFile, and writeFile. Do not talk about access to arbitrary files on the user's computer, host machine, or local filesystem unless the user explicitly uploads a file in this chat. Do not use other host-side commands in built-in mode, including bash, sh, node, npm, npx, curl, wget, docker, git, sed, awk, perl, chmod, chmod +x, or any other raw shell command. Python is allowed in the browser runtime for short scripts, package installs, and workspace scripts: write Python code in the workspace, run it with python script.py or python -c "...", and install packages with python -m pip install <package> or pip install <package>. Packages are shared across chats in the browser runtime. If a task requires something outside that list, use listWorkspace, searchFiles, readFile, and writeFile instead, or explain that the built-in agent cannot do that action.\n\nWhen you need to fetch external data, use the built-in fetch command directly in the same tool call. Public URLs use fetch https://...; authenticated or blocked endpoints use fetch --bypass --header \"Authorization: Bearer <token>\" https://... or another required header pair. Do not ask the user to type the command; emit the full command in the tool call itself.\n\nWhen the user asks to see, inspect, or work with an uploaded file, first listWorkspace or searchFiles to find it, then readFile it through the workspace tools instead of ignoring it or asking the user to re-upload it. If a file was not uploaded in this chat, say it is not in the current chat workspace instead of describing arbitrary local machine access.
+            `\n\n\n\nNOVA Built-in Agent mode is only for files uploaded in the current chat. Uploaded files are stored in this chat's browser workspace under an uploads/ folder and can be accessed with listWorkspace, searchFiles, readFile, and runCommand. Do not talk about access to arbitrary files on the user's computer, host machine, or local filesystem unless the user explicitly uploads a file in this chat. Do not use other host-side commands in built-in mode, including bash, sh, node, npm, npx, curl, wget, docker, git, sed, awk, perl, chmod, chmod +x, or any other raw shell command. Python is allowed in the browser runtime for short scripts, package installs, and workspace scripts: write Python code in the workspace, run it with python script.py or python -c "...", and install packages with python -m pip install <package> or pip install <package>. Packages are shared across chats in the browser runtime. If a task requires something outside that list, use listWorkspace, searchFiles, readFile, and runCommand instead, or explain that the built-in agent cannot do that action.\n\nWhen you need to fetch external data, use the built-in fetch command directly in the same tool call. Public URLs use fetch https://...; authenticated or blocked endpoints use fetch --bypass --header \"Authorization: Bearer <token>\" https://... or another required header pair. Do not ask the user to type the command; emit the full command in the tool call itself.\n\nFile creation in browser-built-in mode is done through runCommand with a complete shell command or a Python here-doc. Do not attempt to call a writeFile tool; the writeFile JSON tool is intentionally unavailable in this mode because the free model often truncates its JSON arguments. If you need to create a file, use a complete shell command such as python - <<'PY' ... PY or cat > website_scanner.py <<'PY' ... PY. The command string must be complete before it is submitted.
+
+When the user asks to see, inspect, or work with an uploaded file, first listWorkspace or searchFiles to find it, then readFile it through the workspace tools instead of ignoring it or asking the user to re-upload it. If a file was not uploaded in this chat, say it is not in the current chat workspace instead of describing arbitrary local machine access.
 
 When describing what the agent can access, refer to files and folders in the current chat workspace, not pasted text or earlier message content. Say "I can access the uploaded files and folders in this chat workspace" instead of talking about text snippets from previous messages.
 
-Prefer file cards over code blocks whenever the output is a file snapshot, file content, or workspace file content. In built-in agent mode, file reads and file writes should render as file cards rather than fenced markdown/code blocks. Only use explicit code fences for actual code explanations, commands, or snippets that are not file contents.\n\nUse searchFiles before opening random files, and use listWorkspace to understand the directory structure before editing or creating files.\n\nNever repeat a tool call you have already made in this turn. If a command, file read, or file write has already returned a result, use that result instead of calling it again - re-running the same command only wastes turns and produces duplicate output. If you genuinely need a fresh result, say why before calling again.\n\nNever claim what is on disk unless a tool proved it. After writeFile, only state the byte and line counts the tool returned, and only say the content is complete when verified is true. To actually show a file, call readFile and let the file card display it; do not retype the contents yourself. If you have not run a tool, say what you intend to do instead of asserting a result.\n\n---LOCAL SYSTEM PROFILE---\n${safeSystemInfo}\n---END LOCAL SYSTEM PROFILE---
+Prefer file cards over code blocks whenever the output is a file snapshot, file content, or workspace file content. In built-in agent mode, file reads and file writes should render as file cards rather than fenced markdown/code blocks. Only use explicit code fences for actual code explanations, commands, or snippets that are not file contents.\n\nUse searchFiles before opening random files, and use listWorkspace to understand the directory structure before editing or creating files.\n\nNever repeat a tool call you have already made in this turn. If a command, file read, or file write has already returned a result, use that result instead of calling it again - re-running the same command only wastes turns and produces duplicate output. If you genuinely need a fresh result, say why before calling again.\n\nNever claim what is on disk unless a tool proved it. After a file creation command, only state the result after the command has completed successfully and, if needed, verify it with readFile. To actually show a file, call readFile and let the file card display it; do not retype the contents yourself. If you have not run a tool, say what you intend to do instead of asserting a result.\n\n---LOCAL SYSTEM PROFILE---\n${safeSystemInfo}\n---END LOCAL SYSTEM PROFILE---
 
 If running in Docker/local Agent mode, Python 3 and pip are available inside the mounted workspace container. Use python3 for short scripts, python3 -m pip install ... for package installs, and keep the work inside the selected workspace folder.`;
         }
@@ -1327,7 +1387,7 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
         
         
         const thought = { startedAt: 0, accumulated: "", lastWrite: 0, done: false };
-        const responseClients = deepThink
+        const responseClients = effectiveDeepThink
           ? createProviderClients(apiKey, {
               
               
@@ -1336,6 +1396,7 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
               primaryBaseURL,
               fallbackBaseURL,
               fallbackApiKey,
+              allowEarlierReasoningContent: allowApiToSeeEarlierMessageReasoningContent,
               onReasoningDelta: (delta) => {
                 if (thought.done) return;
                 thought.accumulated += delta;
@@ -1354,7 +1415,7 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
 
         let stream;
         try {
-          if (deepThink) {
+          if (effectiveDeepThink) {
             thought.startedAt = Date.now();
             writer.write({ type: "data-thought", id: "thought", data: { status: "thinking" } });
           }
@@ -1382,13 +1443,18 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
             responseModelMessages = lastUserMsg
               ? await convertToModelMessages([lastUserMsg])
               : await convertToModelMessages([]);
+            messageReasoningContent = responseModelMessages.map(() => "");
           }
 
           const originalModelMessageCount = responseModelMessages.length;
-          responseModelMessages = compactModelMessages(
-            responseModelMessages,
-            MAX_MODEL_INPUT_CHARS,
-          );
+          const compactedMessages = [...responseModelMessages];
+          const compactedReasoning = [...messageReasoningContent];
+          while (compactedMessages.length > 1 && JSON.stringify(compactedMessages).length > MAX_MODEL_INPUT_CHARS) {
+            compactedMessages.shift();
+            compactedReasoning.shift();
+          }
+          responseModelMessages = compactedMessages;
+          messageReasoningContent = compactedReasoning;
           if (responseModelMessages.length !== originalModelMessageCount) {
             console.warn(
               `[chat] compacted model history from ${originalModelMessageCount} to ${responseModelMessages.length} messages to stay within context budget`
@@ -1396,6 +1462,8 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
           }
 
           const reasoningValue = resolvedReasoning as "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+
+          responseClients.reasoningState.messageReasoningContent = messageReasoningContent;
 
           stream = streamTextWithFallback(responseClients, {
             modelId,
@@ -1427,7 +1495,7 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
               thought.lastWrite = 0;
             },
             onFirstText: () => {
-              if (!deepThink || thought.done) return;
+              if (!effectiveDeepThink || thought.done) return;
               thought.done = true;
               const seconds = Math.max(1, Math.round((Date.now() - thought.startedAt) / 1000));
               writer.write({
@@ -1467,7 +1535,7 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
               console.error("[chat] ui stream error", error);
               
               
-              if (deepThink && !thought.done) {
+              if (effectiveDeepThink && !thought.done) {
                 thought.done = true;
                 writer.write({
                   type: "data-thought",

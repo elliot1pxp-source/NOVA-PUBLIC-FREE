@@ -34,7 +34,7 @@ export type ModelParams = {
    * Per-mode master switch for the temperature and token sliders above. When
    * false, NOVA stops sending temperature/maxTokens for THIS model only and
    * the provider's own defaults apply, so the UI can never disagree with what
-   * reached the model. Each of Instant / Expert / Coding carries its own flag.
+   * reached the model. Each of Genereal / Expert / Coding carries its own flag.
    * Defaults to true: existing users keep exactly the behaviour they had.
    */
   customParamsEnabled?: boolean;

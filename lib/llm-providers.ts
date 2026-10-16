@@ -265,6 +265,8 @@ function stripFileAnnotations(
 type ReasoningState = {
   level?: string | undefined;
   delta?: ((text: string) => void) | undefined;
+  allowEarlierReasoningContent?: boolean | undefined;
+  messageReasoningContent?: string[] | undefined;
 };
 
 function createCustomFetch(
@@ -318,8 +320,62 @@ function normalizeEffort(level: string): "low" | "medium" | "high" | null {
   }
 }
 
+export function normalizeKiloReasoningInRequest<T extends Record<string, unknown>>(
+  body: T,
+  options?: { allowEarlierReasoningContent?: boolean; messageReasoningContent?: string[] }
+): T {
+  const allowEarlierReasoningContent = options?.allowEarlierReasoningContent ?? true;
+  const sidecar = options?.messageReasoningContent;
+  const messages = Array.isArray((body as any)?.messages) ? (body as any).messages : null;
+  if (!messages) return body;
 
-function createOpenRouterAwareFetch(
+  let messageIndex = 0;
+  for (const message of messages) {
+    const currentIndex = messageIndex++;
+    if (!message || typeof message !== "object") continue;
+
+    if (message.role !== "assistant") continue;
+
+    const content = Array.isArray(message.content) ? message.content : [];
+    const reasoningText = content
+      .filter((part: any): part is { text: string } => !!part && typeof part === "object" && part.type === "reasoning" && typeof part.text === "string")
+      .map((part: any) => part.text)
+      .join("");
+
+    const sidecarReasoning =
+      Array.isArray(sidecar) && typeof sidecar[currentIndex] === "string"
+        ? sidecar[currentIndex]
+        : "";
+
+    if (!allowEarlierReasoningContent) {
+      if (typeof message.reasoning_content !== "undefined") delete message.reasoning_content;
+      if (Array.isArray(message.content)) {
+        message.content = message.content.filter((part: any) => !(part && typeof part === "object" && part.type === "reasoning"));
+      }
+      continue;
+    }
+
+    if (typeof message.reasoning_content !== "string") {
+      message.reasoning_content = reasoningText || sidecarReasoning || ".";
+    } else if (message.reasoning_content.length === 0 && (reasoningText.length > 0 || sidecarReasoning.length > 0)) {
+      message.reasoning_content = reasoningText || sidecarReasoning;
+    }
+
+    if (typeof message.reasoning_content === "undefined") {
+      message.reasoning_content = reasoningText || sidecarReasoning || ".";
+    }
+
+    /* Ensure reasoning_content is never empty — some providers reject it */
+    if (message.reasoning_content === "") {
+      message.reasoning_content = ".";
+    }
+  }
+
+  return body;
+}
+
+
+export function createOpenRouterAwareFetch(
   baseURL: string,
   innerFetch: typeof fetch,
   reasoningState: ReasoningState
@@ -327,32 +383,41 @@ function createOpenRouterAwareFetch(
   const isOpenRouter = isOpenRouterCompatibleBaseURL(baseURL);
 
   return async (input: string | Request | URL, init?: RequestInit): Promise<Response> => {
-    
-    if (isOpenRouter && init?.body && typeof init.body === "string") {
+    let normalizedInit = init;
+
+    if (isOpenRouter) {
       try {
-        const body = JSON.parse(init.body);
-        
-        if (body.reasoning_effort !== undefined || body.reasoning !== undefined) {
-          delete body.reasoning_effort;
-          const effort = normalizeEffort(reasoningState.level ?? "");
-          if (effort) {
-            body.reasoning = { effort, exclude: false };
-            
-            body.include_reasoning = true;
-          } else {
-            delete body.reasoning;
-            delete body.include_reasoning;
+        const sourceRequest = new Request(input, init);
+        const rawBody = sourceRequest.clone().body ? await sourceRequest.clone().text() : "";
+        if (rawBody) {
+          const body = JSON.parse(rawBody);
+          const normalized = normalizeKiloReasoningInRequest(body, {
+            allowEarlierReasoningContent: reasoningState.allowEarlierReasoningContent ?? true,
+            messageReasoningContent: reasoningState.messageReasoningContent,
+          });
+
+          if (normalized.reasoning_effort !== undefined || normalized.reasoning !== undefined) {
+            delete normalized.reasoning_effort;
+            const effort = normalizeEffort(reasoningState.level ?? "");
+            if (effort) {
+              normalized.reasoning = { effort, exclude: false };
+              normalized.include_reasoning = true;
+            } else {
+              delete normalized.reasoning;
+              delete normalized.include_reasoning;
+            }
           }
-          init = { ...init, body: JSON.stringify(body) };
+
+          normalizedInit = { ...init, body: JSON.stringify(normalized) };
         }
       } catch {
         
       }
     }
 
-    const request = new Request(input, init);
+    const request = new Request(input, normalizedInit);
     const response = await innerFetch(request.url, {
-      ...init,
+      ...normalizedInit,
       body: request.body,
       method: request.method,
       signal: request.signal,
@@ -392,15 +457,20 @@ export function createProviderClients(
   apiKey?: string,
   options?: {
     onReasoningDelta?: (text: string) => void;
+    allowEarlierReasoningContent?: boolean;
     primaryBaseURL?: string;
     fallbackBaseURL?: string;
     fallbackApiKey?: string;
   }
 ): ProviderClients {
   const onReasoningDelta = options?.onReasoningDelta;
+  const allowEarlierReasoningContent = options?.allowEarlierReasoningContent ?? true;
   
   
-  const reasoningState: ReasoningState = { delta: onReasoningDelta };
+  const reasoningState: ReasoningState = {
+    delta: onReasoningDelta,
+    allowEarlierReasoningContent,
+  };
   const primaryBaseURL =
     options?.primaryBaseURL ||
     getServerEnvValue("MAIN_BASED_URL");

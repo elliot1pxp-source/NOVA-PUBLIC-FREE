@@ -16,6 +16,7 @@ export type CachedStatus = {
   };
   thinkEffortDefaults: Record<string, string>;
   freeTierLimit: number;
+  requireThinkingExpert?: boolean;
   maintenance: {
     mode: boolean;
     message: string;
