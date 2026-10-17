@@ -1098,6 +1098,25 @@ export async function POST(req: Request) {
                     additionalProperties: false,
                   }),
                 }),
+                writeFile: tool({
+                  description:
+                    "Create or overwrite a file in the workspace with the given content. Use this for creating scripts, config files, or any text file. Preferred over python -c for multi-line code — write the code to a .py file, then run it with runCommand.",
+                  inputSchema: jsonSchema<{ path: string; content: string }>({
+                    type: "object",
+                    properties: {
+                      path: {
+                        type: "string",
+                        description: "Relative path inside the workspace for the file to create or overwrite.",
+                      },
+                      content: {
+                        type: "string",
+                        description: "The full text content to write to the file.",
+                      },
+                    },
+                    required: ["path", "content"],
+                    additionalProperties: false,
+                  }),
+                }),
                 readFileRange: tool({
                   description: "Read a specific line range from a text file. Useful for large files; returns the selected text and line numbers.",
                   inputSchema: jsonSchema<{ path: string; startLine?: number; endLine?: number; count?: number }>({
@@ -1353,7 +1372,7 @@ export async function POST(req: Request) {
         if (agentTools) {
           const safeSystemInfo = sanitizeAgentSystemInfo(agentSystemInfo);
           finalSystemPrompt +=
-            `\n\n\n\nNOVA Built-in Agent mode is only for files uploaded in the current chat. Uploaded files are stored in this chat's browser workspace under an uploads/ folder and can be accessed with listWorkspace, searchFiles, readFile, and runCommand. Do not talk about access to arbitrary files on the user's computer, host machine, or local filesystem unless the user explicitly uploads a file in this chat. Do not use other host-side commands in built-in mode, including bash, sh, node, npm, npx, curl, wget, docker, git, sed, awk, perl, chmod, chmod +x, or any other raw shell command. Python is allowed in the browser runtime for short scripts, package installs, and workspace scripts: write Python code in the workspace, run it with python script.py or python -c "...", and install packages with python -m pip install <package> or pip install <package>. Packages are shared across chats in the browser runtime. If a task requires something outside that list, use listWorkspace, searchFiles, readFile, and runCommand instead, or explain that the built-in agent cannot do that action.\n\nWhen you need to fetch external data, use the built-in fetch command directly in the same tool call. Public URLs use fetch https://...; authenticated or blocked endpoints use fetch --bypass --header \"Authorization: Bearer <token>\" https://... or another required header pair. Do not ask the user to type the command; emit the full command in the tool call itself.\n\nFile creation in browser-built-in mode is done through runCommand with a complete shell command or a Python here-doc. Do not attempt to call a writeFile tool; the writeFile JSON tool is intentionally unavailable in this mode because the free model often truncates its JSON arguments. If you need to create a file, use a complete shell command such as python - <<'PY' ... PY or cat > website_scanner.py <<'PY' ... PY. The command string must be complete before it is submitted.
+            `\n\n\n\nNOVA Built-in Agent mode is only for files uploaded in the current chat. Uploaded files are stored in this chat's browser workspace under an uploads/ folder and can be accessed with listWorkspace, searchFiles, readFile, and runCommand. Do not talk about access to arbitrary files on the user's computer, host machine, or local filesystem unless the user explicitly uploads a file in this chat. Do not use other host-side commands in built-in mode, including bash, sh, node, npm, npx, curl, wget, docker, git, sed, awk, perl, chmod, chmod +x, or any other raw shell command. Python is allowed in the browser runtime for short scripts, package installs, and workspace scripts: write Python code in the workspace, run it with python script.py or python -c "...", and install packages with python -m pip install <package> or pip install <package>. Packages are shared across chats in the browser runtime. If a task requires something outside that list, use listWorkspace, searchFiles, readFile, and runCommand instead, or explain that the built-in agent cannot do that action.\n\nWhen you need to fetch external data, use the built-in fetch command directly in the same tool call. Public URLs use fetch https://...; authenticated or blocked endpoints use fetch --bypass --header \"Authorization: Bearer <token>\" https://... or another required header pair. Do not ask the user to type the command; emit the full command in the tool call itself.\n\nFile creation: use the writeFile tool with the file path and complete content — it is available and reliable. Do NOT use python -c "..." for multi-line code or any code containing quotes or f-strings, as it always causes SyntaxError. Always writeFile the code first, then run it with python script.py.
 
 When the user asks to see, inspect, or work with an uploaded file, first listWorkspace or searchFiles to find it, then readFile it through the workspace tools instead of ignoring it or asking the user to re-upload it. If a file was not uploaded in this chat, say it is not in the current chat workspace instead of describing arbitrary local machine access.
 
@@ -1361,7 +1380,14 @@ When describing what the agent can access, refer to files and folders in the cur
 
 Prefer file cards over code blocks whenever the output is a file snapshot, file content, or workspace file content. In built-in agent mode, file reads and file writes should render as file cards rather than fenced markdown/code blocks. Only use explicit code fences for actual code explanations, commands, or snippets that are not file contents.\n\nUse searchFiles before opening random files, and use listWorkspace to understand the directory structure before editing or creating files.\n\nNever repeat a tool call you have already made in this turn. If a command, file read, or file write has already returned a result, use that result instead of calling it again - re-running the same command only wastes turns and produces duplicate output. If you genuinely need a fresh result, say why before calling again.\n\nNever claim what is on disk unless a tool proved it. After a file creation command, only state the result after the command has completed successfully and, if needed, verify it with readFile. To actually show a file, call readFile and let the file card display it; do not retype the contents yourself. If you have not run a tool, say what you intend to do instead of asserting a result.\n\n---LOCAL SYSTEM PROFILE---\n${safeSystemInfo}\n---END LOCAL SYSTEM PROFILE---
 
-If running in Docker/local Agent mode, Python 3 and pip are available inside the mounted workspace container. Use python3 for short scripts, python3 -m pip install ... for package installs, and keep the work inside the selected workspace folder.`;
+If running in Docker/local Agent mode, Python 3 and pip are available inside the mounted workspace container. Use python3 for short scripts, python3 -m pip install ... for package installs, and keep the work inside the selected workspace folder.
+
+PYTHON CODING RULES (built-in browser mode):
+- NEVER use python -c "..." for any code longer than one line or any code containing quotes or f-strings. It always causes SyntaxError: unterminated string literal.
+- For any multi-line script or code with strings: use writeFile to save the code as a .py file first, then run it with python script.py.
+- If you get "SyntaxError: unterminated string literal", do NOT retry with python -c. Switch immediately to writeFile + python script.py.
+- When writing Python f-strings: if the f-string uses double quotes f"...", use single quotes inside; if it uses single quotes f'...', use double quotes inside. Never mix the same quote type.
+- writeFile IS available and works correctly — use it freely for any code file creation.`;
         }
         if (fileContext) {
           finalSystemPrompt += `\n\n---FILE CONTEXT---\n\nBelow are focused summaries of the files the user attached. Each file was read and analysed individually to extract only the information relevant to the user's question:\n\n${fileContext}\n\n---END---`;
@@ -1489,10 +1515,12 @@ If running in Docker/local Agent mode, Python 3 and pip are available inside the
             fallbackModels: runtimeFallbackModels,
             onTextDelta: (text) => sanitizeStreamText(text),
             onAttemptStart: () => {
-              
-              
+              // Reset thought state for each provider attempt so DeepThink
+              // works correctly after a provider switch/retry.
               thought.accumulated = "";
               thought.lastWrite = 0;
+              thought.done = false;
+              thought.startedAt = Date.now();
             },
             onFirstText: () => {
               if (!effectiveDeepThink || thought.done) return;

@@ -725,10 +725,18 @@ export function streamTextWithFallback(
                 onFirstText();
               }
             }
+            // In agent mode the model may call tools before emitting any text.
+            // Fire onFirstText on the first tool-call chunk so the DeepThink
+            // thought block closes correctly instead of hanging open forever.
+            if (value.type === "tool-call" && onFirstText && !firstTextFired) {
+              firstTextFired = true;
+              onFirstText();
+            }
             if (value.type !== "text-delta") {
               receivedText = true;
             }
             controller.enqueue(value);
+
           }
 
           if (!receivedText) {

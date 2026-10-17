@@ -655,6 +655,7 @@ function splitMarkdownSegments(text: string): string[] {
   let buffer = "";
   let bufferLen = 0;
   let inFence = false;
+  let inTable = false;
 
   const flush = () => {
     if (buffer.length > 0) {
@@ -664,9 +665,14 @@ function splitMarkdownSegments(text: string): string[] {
     }
   };
 
+  const isTableLine = (line: string) => {
+    const trimmed = line.trimStart();
+    return trimmed.startsWith("|") || /^\s*[-:|]+\s*$/.test(trimmed);
+  };
+
   const addLine = (line: string, withNewline: boolean) => {
     const len = line.length + (withNewline ? 1 : 0);
-    if (!inFence && bufferLen > 0 && bufferLen + len > MARKDOWN_SEGMENT_CHARS) {
+    if (!inFence && !inTable && bufferLen > 0 && bufferLen + len > MARKDOWN_SEGMENT_CHARS) {
       flush();
     }
     buffer += line + (withNewline ? "\n" : "");
@@ -684,7 +690,15 @@ function splitMarkdownSegments(text: string): string[] {
       continue;
     }
 
-    if (inFence || line.length <= MARKDOWN_SEGMENT_CHARS * 2) {
+    // Track GFM tables: lines starting with | or separator rows like |---|---|
+    const lineIsTable = isTableLine(line);
+    if (!inFence && lineIsTable && !inTable) {
+      inTable = true;
+    } else if (inTable && !lineIsTable && !inFence) {
+      inTable = false;
+    }
+
+    if (inFence || inTable || line.length <= MARKDOWN_SEGMENT_CHARS * 2) {
       addLine(line, withNewline);
       continue;
     }
@@ -710,6 +724,83 @@ function splitMarkdownSegments(text: string): string[] {
 
 
 
+/**
+ * Fix inline tables the model outputs without newlines between rows.
+ * Detects patterns like "| A | B | C | | x | y | z |" on a single line
+ * and reformats into proper GFM table with header separator row.
+ * Only processes lines outside code fences.
+ */
+function preprocessMarkdown(text: string): string {
+  const lines = text.split("\n");
+  let inFence = false;
+  const result: string[] = [];
+
+  for (const line of lines) {
+    if (isFenceLine(line)) {
+      inFence = !inFence;
+      result.push(line);
+      continue;
+    }
+    if (inFence) {
+      result.push(line);
+      continue;
+    }
+
+    // Detect an inline table: a line with 6+ pipe characters (at least 2 rows × 3 cols)
+    // that contains multiple "| ... |" row patterns
+    const pipeCount = (line.match(/\|/g) || []).length;
+    if (pipeCount >= 6) {
+      // Try to split into table rows: look for "| ... |" followed by another "| ... |"
+      // Match rows like "| a | b | c |"
+      const rowPattern = /\|(?:[^|]+\|){2,}/g;
+      let match;
+      let lastIndex = 0;
+      const rawMatches: string[] = [];
+      
+      // Extract all potential row matches
+      while ((match = rowPattern.exec(line)) !== null) {
+        // Only consider if the match starts near where the last one ended
+        // (allowing for some whitespace/text between)
+        if (rawMatches.length === 0 || match.index - lastIndex <= 3) {
+          rawMatches.push(match[0]);
+          lastIndex = match.index + match[0].length;
+        }
+      }
+
+      if (rawMatches.length >= 2) {
+        // Count columns from first row
+        const firstRow = rawMatches[0];
+        const colCount = (firstRow.match(/\|/g) || []).length - 1;
+        
+        // Build separator row
+        const separator = "|" + " --- |".repeat(colCount);
+        
+        // Get any text before the first pipe
+        const prefixIdx = line.indexOf("|");
+        const prefix = line.slice(0, prefixIdx).trim();
+        
+        if (prefix) {
+          result.push(prefix);
+          result.push("");
+        }
+        
+        // Push header row
+        result.push(rawMatches[0]);
+        result.push(separator);
+        // Push remaining data rows
+        for (let i = 1; i < rawMatches.length; i++) {
+          result.push(rawMatches[i]);
+        }
+        continue;
+      }
+    }
+
+    result.push(line);
+  }
+
+  return result.join("\n");
+}
+
 const MarkdownSegment = memo(function MarkdownSegment({
   text,
   components,
@@ -718,9 +809,10 @@ const MarkdownSegment = memo(function MarkdownSegment({
   
   components: any;
 }) {
+  const processed = useMemo(() => preprocessMarkdown(text), [text]);
   return (
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
-      {text}
+      {processed}
     </ReactMarkdown>
   );
 });
@@ -846,14 +938,39 @@ function StreamingTail({ text, isStreaming }: { text: string; isStreaming: boole
   );
 }
 
+function ThoughtStream({ text, isStreaming }: { text: string; isStreaming: boolean }) {
+  const bottomRef = useRef<HTMLDivElement>(null);
+
+  /* Auto-scroll to the bottom as new tokens arrive */
+  useEffect(() => {
+    if (isStreaming && bottomRef.current) {
+      bottomRef.current.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }
+  }, [text, isStreaming]);
+
+  if (!text && !isStreaming) return null;
+
+  if (!text && isStreaming) {
+    return (
+      <span className="t-code-ink-muted italic">Analyzing &amp; thinking…</span>
+    );
+  }
+
+  return (
+    <div className="max-h-64 overflow-y-auto">
+      <p className="whitespace-pre-wrap break-words">{text}</p>
+      <div ref={bottomRef} />
+    </div>
+  );
+}
+
 function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: boolean }) {
   const status = data?.status;
   const seconds = data?.seconds;
   const isThinking = status === "thinking";
-  const [open, setOpen] = useState(isThinking);
+  const [open, setOpen] = useState(true);
   const thoughtText = data?.text ?? "";
 
-  
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef<number | null>(null);
 
@@ -875,76 +992,45 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
     }
   }, [isThinking]);
 
-  
-  
   const displaySeconds = isThinking ? elapsed : seconds ?? 1;
 
-  const headerContent = (
-    <>
-      <Brain
-        className={cn(
-          "w-3.5 h-3.5 sm:w-4 sm:h-4 transition-all duration-300",
-          isThinking
-            ? "t-ink-strong animate-pulse scale-110"
-            : "t-thought-ink"
-        )}
-      />
-      <span className="font-medium t-ink-dim group-hover:text-[var(--theme-bubble-ink)]">
-        {isThinking
-          ? `Thinking… ${displaySeconds}s`
-          : status === "error"
-            ? "Thinking (unavailable)"
-            : `Thought for ${displaySeconds} second${displaySeconds === 1 ? "" : "s"}`}
-      </span>
-    </>
-  );
+  const headerLabel = isThinking
+    ? `${displaySeconds > 0 ? "DeepThinking" : "Thinking"}... ${displaySeconds}s`
+    : status === "error"
+      ? "Thinking (unavailable)"
+      : `Thought for ${displaySeconds} second${displaySeconds === 1 ? "" : "s"}`;
 
   return (
-    <div
-      className={cn(
-        "mb-2.5 sm:mb-3 min-w-0 overflow-hidden"
-      )}
-    >
-      {showContext ? (
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          className="flex items-center gap-1.5 text-[11px] sm:text-xs t-ink-quiet hover:text-[var(--theme-ink-soft)] transition-colors select-none group w-full text-left"
-        >
-          {headerContent}
-          <ChevronDown
-            className={cn(
-              "w-3 h-3 sm:w-3.5 sm:h-3.5 ml-auto transition-transform duration-200 t-ink-trace",
-              open && "rotate-180"
-            )}
-          />
-        </button>
-      ) : (
-        <div className="flex items-center gap-1.5 text-[11px] sm:text-xs t-thought-ink select-none">
-          {headerContent}
-        </div>
-      )}
+    <div className="mb-2.5 sm:mb-3 min-w-0 rounded-lg overflow-hidden border t-line-15 t-fill-025">
+      {/* Header row — always a clickable toggle */}
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex items-center gap-2 w-full text-left px-3 py-2 sm:px-3.5 sm:py-2.5 select-none group transition-colors hover:t-fill-035"
+      >
+        <span className={cn(
+          "text-[11px] sm:text-xs font-medium flex-1",
+          isThinking ? "t-ink-dim" : "t-thought-ink"
+        )}>
+          {headerLabel}
+        </span>
+        <ChevronDown
+          className={cn(
+            "w-3 h-3 sm:w-3.5 sm:h-3.5 shrink-0 transition-transform duration-200 t-ink-trace",
+            open && "rotate-180"
+          )}
+        />
+      </button>
 
-      
-      {open && showContext && (
-        <div className="mt-2 sm:mt-2.5 border-l-2 t-line-30 pl-2.5 sm:pl-3 text-[11px] sm:text-xs t-ink-note leading-relaxed animate-in fade-in slide-in-from-top-1 duration-200 min-w-0 overflow-hidden">
-          {thoughtText ? (
-            <div className="relative prose prose-xs max-w-none t-ink-note" style={PROSE_THEME_VARS}>
-              <StreamingMarkdown
-                text={thoughtText}
-                isStreaming={isThinking}
-              />
-            </div>
-          ) : isThinking ? (
-            <div className="flex items-center gap-2 t-code-ink-muted italic py-1">
-              <span>Analyzing & thinking step-by-step…</span>
-            </div>
-          ) : null}
+      {open && (
+        <div className="border-t t-line-15 px-3 py-2.5 sm:px-3.5 sm:py-3 text-[11px] sm:text-xs t-ink-note leading-relaxed animate-in fade-in slide-in-from-top-2 duration-200 min-w-0 overflow-hidden">
+          <ThoughtStream text={thoughtText} isStreaming={isThinking} />
         </div>
       )}
     </div>
   );
 }
+
 
 function isWebSearchToolPart(part: any): boolean {
   if (!part || typeof part.type !== "string") return false;
@@ -1501,26 +1587,40 @@ function ChatMessageInner({
       settledKeys.set(`${toolName}:${part.output?.path ?? part.input?.path ?? ""}`, index);
     });
     /*
-     * Collapse repeated identical COMMANDS too. These are genuinely separate
-     * tool calls (distinct toolCallIds, each with its own step), so the earlier
-     * per-call dedupe could not merge them - a model that re-ran `pwd` four
-     * times produced four identical cards. Only finished calls are collapsed
-     * and only when the command text and exit result match, so a command that
-     * was re-run after an edit still shows both.
+     * Collapse only CONSECUTIVE identical commands. Two separate runs of
+     * `python script.py` that happen to produce the same output must both
+     * show — only a literal back-to-back retry is a true duplicate.
+     *
+     * Walk the finished runCommand parts in order; if an entry is identical
+     * to the one immediately after it (same command text + same result),
+     * suppress the earlier one. The last in any consecutive run survives.
      */
-    const commandKeys = new Map<string, number>();
-    filtered.forEach((part: any, index: number) => {
-      if (part?.type === "data-agent") return;
-      const state = part.state;
-      if (state !== "output-available" && state !== "output-error") return;
-      if (agentToolNameOf(part, part.output ?? part.input ?? {}) !== "runCommand") return;
-      const command = typeof part.input?.command === "string"
-        ? part.input.command
-        : typeof part.output?.command === "string" ? part.output.command : "";
-      if (!command.trim()) return;
-      const result = part.output?.ok === false ? `err:${part.output?.error ?? ""}` : `ok:${part.output?.stdout ?? ""}`;
-      commandKeys.set(`${command}\u0000${result}`, index);
-    });
+    const finishedRunCommands = filtered
+      .map((part: any, filteredIndex: number) => ({ part, filteredIndex }))
+      .filter(({ part }) => {
+        if (part?.type === "data-agent") return false;
+        const s = part.state;
+        if (s !== "output-available" && s !== "output-error") return false;
+        return agentToolNameOf(part, part.output ?? part.input ?? {}) === "runCommand";
+      });
+
+    const suppressedCommandIndices = new Set<number>();
+    for (let i = 0; i < finishedRunCommands.length - 1; i++) {
+      const cur = finishedRunCommands[i];
+      const nxt = finishedRunCommands[i + 1];
+      // Only suppress if they are adjacent in the filtered array
+      if (nxt.filteredIndex !== cur.filteredIndex + 1) continue;
+      const cmdOf = (p: any) =>
+        typeof p.input?.command === "string" ? p.input.command :
+        typeof p.output?.command === "string" ? p.output.command : "";
+      const resOf = (p: any) =>
+        p.output?.ok === false
+          ? `err:${p.output?.error ?? ""}`
+          : `ok:${p.output?.stdout ?? ""}`;
+      if (cmdOf(cur.part) && cmdOf(cur.part) === cmdOf(nxt.part) && resOf(cur.part) === resOf(nxt.part)) {
+        suppressedCommandIndices.add(cur.filteredIndex);
+      }
+    }
     return filtered.filter((part: any, index: number) => {
       if (part?.type === "data-agent") return true;
       const state = part.state;
@@ -1531,12 +1631,7 @@ function ChatMessageInner({
         return settledKeys.get(key) === index;
       }
       if (toolName === "runCommand") {
-        const command = typeof part.input?.command === "string"
-          ? part.input.command
-          : typeof part.output?.command === "string" ? part.output.command : "";
-        if (!command.trim()) return true;
-        const result = part.output?.ok === false ? `err:${part.output?.error ?? ""}` : `ok:${part.output?.stdout ?? ""}`;
-        return commandKeys.get(`${command}\u0000${result}`) === index;
+        return !suppressedCommandIndices.has(index);
       }
       return true;
     });
@@ -1688,10 +1783,8 @@ function ChatMessageInner({
               nothing at all. Rendered above the answer, matching the order the
               model reasons in.
             */}
-            {!isUser &&
-              thoughtPart &&
-              showThinkingContext && (
-                <ThoughtBlock data={thoughtPart.data} showContext={showThinkingContext} />
+            {!isUser && thoughtPart && (
+                <ThoughtBlock data={thoughtPart.data} showContext={true} />
               )}
 
             {renderedMessage.parts.map((part, index) => {
@@ -1862,22 +1955,26 @@ export function TypingIndicator({
   isSearchingWeb = false,
   isDeepThinking = false,
   isActivelyStreaming = false,
+  hasReceivedContent = false,
 }: {
   isResponding?: boolean;
   isAnalyzingDocuments?: boolean;
   isSearchingWeb?: boolean;
   isDeepThinking?: boolean;
   isActivelyStreaming?: boolean;
+  hasReceivedContent?: boolean;
 }) {
-  const label = isDeepThinking
-    ? "DeepThinking..."
-    : isAnalyzingDocuments
-      ? "File Analysing..."
-      : isSearchingWeb
-        ? "Searching web..."
-        : isActivelyStreaming
-          ? "Responding..."
-          : "Thinking...";
+  const label = isActivelyStreaming
+    ? "Responding..."
+    : hasReceivedContent
+      ? "Waiting..."
+      : isDeepThinking
+        ? "DeepThinking..."
+        : isAnalyzingDocuments
+          ? "File Analysing..."
+          : isSearchingWeb
+            ? "Searching web..."
+            : "Thinking...";
 
   return (
     <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">

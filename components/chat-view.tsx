@@ -1109,12 +1109,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   /* ── Track whether the assistant is actively streaming text content ── */
   const [isContentStreaming, setIsContentStreaming] = useState(false);
+  const [hasReceivedContent, setHasReceivedContent] = useState(false);
   const prevContentLenRef = useRef(0);
   const contentPauseTimerRef = useRef<NodeJS.Timeout | null>(null);
 
   useEffect(() => {
     if (!isTurnBusy) {
       setIsContentStreaming(false);
+      setHasReceivedContent(false);
       prevContentLenRef.current = 0;
       if (contentPauseTimerRef.current) {
         clearTimeout(contentPauseTimerRef.current);
@@ -1123,11 +1125,18 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       return;
     }
 
-    /* Compute total text length of the last assistant message */
-    const lastAssistant = [...messages].reverse().find((m) => m.role === "assistant");
+    /* Compute total text length of the *current* response only —
+       look only at assistant messages after the last user message,
+       matching the same window as getCurrentResponseProgressStatus. */
+    let lastUserIndex = -1;
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].role === "user") { lastUserIndex = i; break; }
+    }
     let contentLen = 0;
-    if (lastAssistant) {
-      for (const part of lastAssistant.parts as any[]) {
+    for (let i = lastUserIndex + 1; i < messages.length; i++) {
+      const msg = messages[i];
+      if (msg.role !== "assistant") continue;
+      for (const part of msg.parts as any[]) {
         if (part.type === "text" && typeof part.text === "string") {
           contentLen += part.text.length;
         }
@@ -1138,6 +1147,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       /* New content arrived – mark as actively streaming */
       prevContentLenRef.current = contentLen;
       setIsContentStreaming(true);
+      setHasReceivedContent(true);
 
       /* Reset the pause timer */
       if (contentPauseTimerRef.current) {
@@ -1156,6 +1166,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     };
   }, [messages, isTurnBusy]);
+
 
   const computeVisibleMessages = useCallback((): UIMessage[] => {
     const result: UIMessage[] = [];
@@ -1177,15 +1188,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     (m, i, arr) => arr.findIndex((x) => x.id === m.id) === i
   );
   const searchActive =
-    requestFeatures.webSearch &&
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-search"));
   const deepThinkStatus = getCurrentResponseProgressStatus(messages, "data-thought");
   const deepThinkActive =
-    requestFeatures.deepThink &&
-    (isPreprocessingActive(deepThinkStatus) ||
-      (deepThinkStatus !== "done" && searchActive));
+    isPreprocessingActive(deepThinkStatus) ||
+    (deepThinkStatus !== "done" && searchActive);
   const deepThinkPending =
-    requestFeatures.deepThink && deepThinkStatus === undefined;
+    deepThinkStatus !== undefined && isPreprocessingActive(deepThinkStatus) && !hasReceivedContent;
   const filesActive =
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-file"));
   const lastVisibleMessage = dedupedVisibleMessages[dedupedVisibleMessages.length - 1];
@@ -2204,6 +2213,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                     isSearchingWeb={searchActive}
                     isResponding={isTurnBusy}
                     isActivelyStreaming={isContentStreaming}
+                    hasReceivedContent={hasReceivedContent}
                   />
                 )}
               </div>

@@ -207,7 +207,7 @@ function readWorkspaceFileContent(workspace: BrowserAgentWorkspace, normalizedPa
 export function readBuiltInAgentFile(chatId: string, path: string, offset = 0, limit = 20000) {
   const workspace = loadBuiltInAgentWorkspace(chatId);
   const normalized = normalizeBrowserAgentPath(path);
-  if (!(normalized in workspace.files)) throw new Error(`File not found: ${normalized}`);
+  if (!(normalized in workspace.files)) throw new Error(`File not found: ${normalized}. Use the writeFile tool to create it first, then run it.`);
   const content = readWorkspaceFileContent(workspace, normalized);
   const start = Math.max(0, Number(offset) || 0);
   const length = Math.max(1, Number(limit) || 20000);
@@ -790,11 +790,18 @@ async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_0
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
+    /* When the error is a Python SyntaxError (most often caused by quotes in
+       a python -c "..." inline command), append a clear self-correction hint
+       so the model stops retrying the same broken approach. */
+    const isSyntaxError = /SyntaxError/i.test(message);
+    const hint = isSyntaxError
+      ? "\n[HINT] SyntaxError detected. Do NOT retry with python -c. Use writeFile to save the code as a .py file, then run it with python script.py."
+      : "";
     return {
       ok: false,
       stdout: stdout.join(""),
-      stderr: `${stderr.join("")}${message}`,
-      error: message,
+      stderr: `${stderr.join("")}${message}${hint}`,
+      error: `${message}${hint}`,
     };
   } finally {
     if (previousStdout) runtime.setStdout = previousStdout;
@@ -835,7 +842,28 @@ async function executeBrowserPythonScript(chatId: string, scriptPath: string, ar
   try {
     ensureBrowserPythonDirectory(runtime, directory);
     if (runtime.FS && typeof runtime.FS.writeFile === "function") {
+      /* Write the script itself */
       runtime.FS.writeFile(pyodidePath, file.content);
+
+      /* Also sync all other workspace files into Pyodide's FS so that
+         scripts can open sibling data files with relative paths (e.g.
+         open("data.csv")). Without this, any file access inside the
+         script failed with FileNotFoundError even when the file existed
+         in the NOVA workspace. */
+      const workspace = loadBuiltInAgentWorkspace(chatId);
+      for (const [filePath, _] of Object.entries(workspace.files)) {
+        const normalizedSibling = normalizeBrowserAgentPath(filePath);
+        if (normalizedSibling === normalized) continue; // already written above
+        const siblingContent = readWorkspaceFileContent(workspace, normalizedSibling);
+        const siblingPyodidePath = `/workspace/${normalizedSibling}`;
+        const siblingDir = siblingPyodidePath.split("/").slice(0, -1).join("/") || "/workspace";
+        try {
+          ensureBrowserPythonDirectory(runtime, siblingDir);
+          runtime.FS.writeFile(siblingPyodidePath, siblingContent);
+        } catch {
+          /* Best-effort: skip files that can't be written (e.g. binary blobs) */
+        }
+      }
     } else {
       scriptInWorkspace = false;
     }
@@ -949,7 +977,11 @@ export async function executeBuiltInAgentTool(chatId: string, toolName: string, 
       const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
       const offset = Number(parsedInput.offset) || 0;
       const limit = Number(parsedInput.limit) || 20000;
-      return readBuiltInAgentFile(chatId, path, offset, limit);
+      try {
+        return readBuiltInAgentFile(chatId, path, offset, limit);
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
     }
     case "writeFile": {
       const path = typeof parsedInput.path === "string" ? parsedInput.path : "";
@@ -968,7 +1000,11 @@ export async function executeBuiltInAgentTool(chatId: string, toolName: string, 
       const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
       const startLine = Number(parsedInput.startLine) || 1;
       const endLine = Number.isFinite(Number(parsedInput.endLine)) ? Number(parsedInput.endLine) : Number.MAX_SAFE_INTEGER;
-      return readBuiltInAgentFileRange(chatId, path, startLine, endLine);
+      try {
+        return readBuiltInAgentFileRange(chatId, path, startLine, endLine);
+      } catch (error) {
+        return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      }
     }
     case "getFileInfo": {
       const path = typeof parsedInput.path === "string" ? parsedInput.path : ".";
@@ -1206,6 +1242,17 @@ sys.argv = ${JSON.stringify([moduleName, ...pythonArgs.slice(2)])}
 runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
 `;
         return executeBrowserPythonCode(pythonCode);
+      }
+      // Handle python --version, --help, -V etc.
+      if (pythonArgs[0] === "--version" || pythonArgs[0] === "-V") {
+        return executeBrowserPythonCode("import sys; print(f'Python {sys.version}')");
+      }
+      if (pythonArgs[0] === "--help" || pythonArgs[0] === "-h") {
+        return { ok: true, stdout: "Python (Pyodide browser runtime). Usage: python <script.py> | python -c \"code\" | python -m pip install <package>" };
+      }
+      // If the first arg starts with "-", it's a flag, not a file path — run as inline code
+      if (pythonArgs[0].startsWith("-")) {
+        return { ok: false, error: `Unsupported Python flag: ${pythonArgs[0]}. Use python <script.py>, python -c "code", or python -m <module>.` };
       }
       return executeBrowserPythonScript(chatId, pythonArgs[0], pythonArgs.slice(1));
     }
@@ -1707,7 +1754,43 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
         return current.replace(oldText, newText);
       });
     }
+    case "echo": {
+      // Handle "echo content > file.py" and "echo content >> file.py"
+      const fullArgs = args.join(" ");
+      const appendMatch = fullArgs.match(/^(.*?)\s*>>\s*(.+)$/);
+      const writeMatch = fullArgs.match(/^(.*?)\s*>\s*(.+)$/);
+      if (appendMatch) {
+        const content = appendMatch[1].replace(/^['"]|['"]$/g, "");
+        const target = normalizeBrowserAgentPath(appendMatch[2].trim());
+        const workspace = loadBuiltInAgentWorkspace(chatId);
+        const existing = workspace.files[target] ?? "";
+        return writeBuiltInAgentFile(chatId, target, existing + content + "\n");
+      }
+      if (writeMatch) {
+        const content = writeMatch[1].replace(/^['"]|['"]$/g, "");
+        const target = normalizeBrowserAgentPath(writeMatch[2].trim());
+        return writeBuiltInAgentFile(chatId, target, content + "\n");
+      }
+      // Plain echo — just return the text
+      return { ok: true, stdout: fullArgs.replace(/^['"]|['"]$/g, "") };
+    }
+    case "chmod":
+    case "chown":
+      return { ok: true, stdout: "(no-op in browser mode)" };
+    case "bash":
+    case "sh":
+    case "zsh":
+      return { ok: false, error: `Shell execution ("${action}") is not available in browser built-in mode. Use python to run scripts, or the writeFile tool to create files.` };
+    case "curl":
+    case "wget":
+      return { ok: false, error: `"${action}" is not available in browser mode. Use the fetch command instead: fetch https://example.com` };
+    case "node":
+    case "npm":
+    case "npx":
+    case "docker":
+    case "git":
+      return { ok: false, error: `"${action}" is not available in browser built-in mode. Only Python and workspace tools are supported.` };
     default:
-      throw new Error("Unsupported browser command. Use the structured workspace tools instead of raw shell execution in built-in mode.");
+      throw new Error(`Unsupported command: "${action}". Available commands: python, pip, ls, cat, head, tail, grep, find, tree, wc, cp, mv, rm, mkdir, touch, diff, sed, sort, uniq, cut, tr, fetch, echo, which, du, pwd, stat, file. For file creation, use the writeFile tool instead of runCommand.`);
   }
 }
