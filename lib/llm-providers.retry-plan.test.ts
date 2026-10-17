@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { createOpenRouterAwareFetch, createProviderClients, getRetryPlan, normalizeKiloReasoningInRequest } from "./llm-providers";
+import { hasMeaningfulThoughtText } from "./thought-utils";
 
 describe("getRetryPlan", () => {
   it("retries the same provider/model before switching model/provider", () => {
@@ -132,5 +133,15 @@ describe("normalizeKiloReasoningInRequest", () => {
     });
 
     assert.equal(seen[0].messages[1].reasoning_content, "");
+  });
+});
+
+describe("hasMeaningfulThoughtText", () => {
+  it("treats empty or dot-only reasoning as no visible thought", () => {
+    assert.equal(hasMeaningfulThoughtText(""), false);
+    assert.equal(hasMeaningfulThoughtText("."), false);
+    assert.equal(hasMeaningfulThoughtText(" . "), false);
+    assert.equal(hasMeaningfulThoughtText("..."), false);
+    assert.equal(hasMeaningfulThoughtText("Need to inspect the code"), true);
   });
 });

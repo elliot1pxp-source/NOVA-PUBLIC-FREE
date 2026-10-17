@@ -4,34 +4,34 @@ import { ChatFlowDiagram } from "@/components/chat-flow-diagram";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
 import { isSupportedBuiltInAgentToolName, runPythonInBrowser } from "@/lib/browser-agent-tools";
+import { hasMeaningfulThoughtText } from "@/lib/thought-utils";
 import { cn } from "@/lib/utils";
 import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
 import {
-    Brain,
-    Check,
-    ChevronDown,
-    ChevronLeft,
-    ChevronRight,
-    Copy,
-    Download,
-    ExternalLink,
-    FileText,
-    Pencil,
-    RotateCcw,
-    Search,
-    Terminal
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  Download,
+  ExternalLink,
+  FileText,
+  Pencil,
+  RotateCcw,
+  Search,
+  Terminal
 } from "lucide-react";
 import {
-    createContext,
-    memo,
-    useContext,
-    useEffect,
-    useMemo,
-    useRef,
-    useState,
-    type CSSProperties,
-    type TouchEvent,
-    type WheelEvent,
+  createContext,
+  memo,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type TouchEvent,
+  type WheelEvent,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -948,13 +948,7 @@ function ThoughtStream({ text, isStreaming }: { text: string; isStreaming: boole
     }
   }, [text, isStreaming]);
 
-  if (!text && !isStreaming) return null;
-
-  if (!text && isStreaming) {
-    return (
-      <span className="t-code-ink-muted italic">Analyzing &amp; thinking…</span>
-    );
-  }
+  if (!hasMeaningfulThoughtText(text)) return null;
 
   return (
     <div className="max-h-64 overflow-y-auto">
@@ -970,6 +964,7 @@ function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: 
   const isThinking = status === "thinking";
   const [open, setOpen] = useState(true);
   const thoughtText = data?.text ?? "";
+  if (!hasMeaningfulThoughtText(thoughtText)) return null;
 
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef<number | null>(null);
@@ -1783,9 +1778,11 @@ function ChatMessageInner({
               nothing at all. Rendered above the answer, matching the order the
               model reasons in.
             */}
-            {!isUser && thoughtPart && (
-                <ThoughtBlock data={thoughtPart.data} showContext={true} />
-              )}
+            {!isUser && thoughtPart && (() => {
+                const txt = thoughtPart.data?.text ?? "";
+                if (!hasMeaningfulThoughtText(txt)) return null;
+                return <ThoughtBlock data={thoughtPart.data} showContext={true} />;
+              })()}
 
             {renderedMessage.parts.map((part, index) => {
               if (part.type === "text") {
