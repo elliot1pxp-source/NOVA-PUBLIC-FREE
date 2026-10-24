@@ -9,7 +9,8 @@ import {
     type AgentCompanionStatus,
 } from "@/lib/agent-companion";
 import { resetBrowserPythonRuntime } from "@/lib/browser-agent-tools";
-import { DEFAULT_MODEL_SETTINGS, loadInstalledPythonPackages, MODEL_KEYS, ModelParams, ModelSettings, saveInstalledPythonPackages, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
+import { isLocalMode } from "@/lib/local-mode";
+import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadInstalledPythonPackages, loadMaxToolSteps, MODEL_KEYS, ModelParams, ModelSettings, saveAgentCommandTimeoutSeconds, saveInstalledPythonPackages, saveMaxToolSteps, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { cn } from "@/lib/utils";
 import {
@@ -17,7 +18,6 @@ import {
     ArrowLeft,
     Check,
     Code2,
-    Download,
     FolderOpen,
     FolderX,
     Info,
@@ -65,6 +65,8 @@ export function SettingsDialog({
   const [agentStatus, setAgentStatus] = useState<AgentCompanionStatus | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentMessage, setAgentMessage] = useState("");
+  const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
+  const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
 
   // Hooks must run before the early return below, so this stays unconditional.
@@ -82,15 +84,44 @@ export function SettingsDialog({
 
   useEffect(() => {
     if (!isOpen) return;
+    let cancelled = false;
+
+    const hydrateLocalCompanionConfig = async () => {
+      try {
+        const response = await fetch("/api/local-agent/config", { cache: "no-store" });
+        const payload = (await response.json()) as { token?: string; workspace?: string; enabled?: boolean };
+        if (cancelled) return;
+
+        if (payload.enabled && typeof payload.token === "string" && payload.token.trim()) {
+          const nextConnection = {
+            ...loadAgentCompanionConnection(),
+            token: payload.token.trim(),
+          };
+          saveAgentCompanionConnection(nextConnection);
+          setAgentToken(nextConnection.token);
+        }
+
+        if (typeof payload.workspace === "string" && payload.workspace.trim()) {
+          setAgentWorkspace(payload.workspace.trim());
+        }
+      } catch {
+        // Ignore local-config fetch failures and fall back to the in-browser session state.
+      }
+    };
+
     setPythonPackages(loadInstalledPythonPackages());
+    setMaxToolSteps(loadMaxToolSteps());
+    setCommandTimeoutSeconds(loadAgentCommandTimeoutSeconds());
     const connection = loadAgentCompanionConnection();
     setAgentToken(connection.token);
+    void hydrateLocalCompanionConfig();
+
     if (!connection.token) {
       setAgentStatus(null);
       setAgentWorkspace("");
-      return;
+      return () => { cancelled = true; };
     }
-    let cancelled = false;
+
     void getAgentCompanionStatus(connection).then((status) => {
       if (cancelled) return;
       setAgentStatus(status);
@@ -102,6 +133,7 @@ export function SettingsDialog({
         setAgentMessage(error instanceof Error ? error.message : "Local companion is unavailable.");
       }
     });
+
     return () => { cancelled = true; };
   }, [isOpen]);
 
@@ -116,6 +148,44 @@ export function SettingsDialog({
    * existed keep their previous behaviour.
    */
   const customParamsEnabled = currentParams.customParamsEnabled ?? true;
+  const localAgentEnabled = isLocalMode();
+  const pairCompanionConfig = agentModePreference === "local"
+    ? {
+        title: "Run Local Agent on this machine",
+        description: "Use the NOVA source that is already on this computer. Start the app with npm run dev in the project directory and leave that terminal open. The Local Agent will run shell commands directly on this machine, so there is no separate companion download step for this mode.",
+        actionHint: "Then: cd /path/to/NOVA && npm run dev",
+      }
+    : agentModePreference === "docker"
+      ? {
+          title: "Pair Docker Agent companion",
+          description: "Download the companion, then run node nova-agent-companion.mjs in any folder on this computer. It needs Node.js 22+ and Docker, and does not require the NOVA source code. Keep that terminal open and paste the pairing token it prints below.",
+          actionHint: "Then: node nova-agent-companion.mjs",
+        }
+      : {
+          title: "Pair local companion",
+          description: "Use the NOVA source on this computer and start the app with npm run dev. Keep the terminal open and paste the token it prints below.",
+          actionHint: "Then: npm run dev",
+        };
+  const agentModeOptions = [
+    {
+      mode: "nova-built-in" as const,
+      title: "Browser Mode",
+      description: "Runs entirely in the browser for quick in-page work with the saved browser workspace.",
+      detail: "No pairing or computer-side access is required. Best for browser-only tasks, uploaded files, and saved workspace content.",
+    },
+    ...(localAgentEnabled ? [{
+      mode: "local" as const,
+      title: "Local Agent",
+      description: "Runs on this computer when NOVA is hosted locally and can use the machine-side agent tools.",
+      detail: "Available only when LOCAL=true is set. This is the machine-side agent for a locally hosted NOVA instance.",
+    }] : []),
+    {
+      mode: "docker" as const,
+      title: "Docker Agent",
+      description: "Legacy companion mode that still uses Docker and the local companion workspace execution.",
+      detail: "Requires the companion process, Docker, and a paired workspace. Keep this option if you want the existing machine-level companion flow.",
+    },
+  ];
 
   const handleParamChange = (key: keyof ModelParams, value: number) => {
     onUpdateSettings({
@@ -125,6 +195,18 @@ export function SettingsDialog({
         [key]: value,
       },
     });
+  };
+
+  const handleToolStepLimitChange = (value: number) => {
+    const nextValue = Math.min(Math.max(Math.floor(Number(value) || DEFAULT_AGENT_TOOL_STEPS), 1), 100);
+    setMaxToolSteps(nextValue);
+    saveMaxToolSteps(nextValue);
+  };
+
+  const handleCommandTimeoutChange = (value: number) => {
+    const nextValue = Math.min(Math.max(Math.floor(Number(value) || DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS), 1), 3600);
+    setCommandTimeoutSeconds(nextValue);
+    saveAgentCommandTimeoutSeconds(nextValue);
   };
 
   const handleResetDefaults = () => {
@@ -180,6 +262,38 @@ export function SettingsDialog({
     } catch (error) {
       setAgentStatus(null);
       setAgentMessage(error instanceof Error ? error.message : "Could not connect to the local companion.");
+    } finally {
+      setAgentBusy(false);
+    }
+  };
+
+  const handleAgentRestart = async () => {
+    setAgentBusy(true);
+    setAgentMessage("");
+    try {
+      const response = await fetch("/api/local-agent/restart", {
+        method: "POST",
+        cache: "no-store",
+      });
+      const payload = await response.json().catch(() => ({})) as { token?: string; workspace?: string; error?: string };
+      if (!response.ok || !payload.token || !payload.token.trim()) {
+        throw new Error(payload.error || "Could not restart the local companion.");
+      }
+
+      const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: payload.token.trim() };
+      saveAgentCompanionConnection(connection);
+      setAgentToken(connection.token);
+      setAgentWorkspace(payload.workspace?.trim() || agentWorkspace || "");
+
+      const status = await getAgentCompanionStatus(connection);
+      setAgentStatus(status);
+      setAgentWorkspace(status.workspace || payload.workspace?.trim() || agentWorkspace || "");
+      setAgentMessage(status.dockerReady
+        ? "Companion restarted. The pairing token has been loaded and Docker is ready."
+        : `Companion restarted. The pairing token has been loaded, but Docker is unavailable: ${status.dockerError || "start Docker to run local tools."}`);
+    } catch (error) {
+      setAgentStatus(null);
+      setAgentMessage(error instanceof Error ? error.message : "Could not restart the local companion.");
     } finally {
       setAgentBusy(false);
     }
@@ -433,20 +547,7 @@ export function SettingsDialog({
               <h3 className="text-sm font-semibold">Choose how agent mode works</h3>
             </div>
             <div className="grid gap-3 md:grid-cols-2">
-              {[
-                {
-                  mode: "nova-built-in" as const,
-                  title: "NOVA Built-in Agent",
-                  description: "Default. Opens immediately and runs browser-side tool commands without any activation step.",
-                  detail: "No pairing or Docker required. Best for quick in-browser actions, file reads, and workspace searches in the saved browser workspace.",
-                },
-                {
-                  mode: "docker" as const,
-                  title: "Docker Agent",
-                  description: "Legacy mode that still uses the local companion and Docker workspace execution.",
-                  detail: "Requires the companion process, Docker, and a paired workspace. Keep this option if you want the old machine-level behavior.",
-                },
-              ].map((option) => {
+              {agentModeOptions.map((option) => {
                 const selected = agentModePreference === option.mode;
                 return (
                   <button
@@ -477,9 +578,81 @@ export function SettingsDialog({
             </div>
             <p className="text-[11px] leading-relaxed t-ink-faint">
               {agentModePreference === "nova-built-in"
-                ? "NOVA Built-in Agent is active now and opens instantly. No restart is needed for the setting to apply, and clearing caches will also remove any saved browser workspace for this mode."
-                : "Docker Agent stays available for the existing companion flow. You must keep Docker and the local companion running for this mode to work."}
+                ? "Browser Mode is active now and opens instantly. No restart is needed for the setting to apply, and clearing caches will also remove any saved browser workspace for this mode."
+                : agentModePreference === "local"
+                  ? "Local Agent is active on this machine. It stays on the computer hosting NOVA and is the machine-side agent mode for local hosting."
+                  : "Docker Agent stays available for the existing companion flow. You must keep Docker and the local companion running for this mode to work."}
             </p>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+            <div className="flex items-center gap-2 t-ink-strong">
+              <Terminal className="h-4 w-4" />
+              <h3 className="text-sm font-semibold">Command timeout</h3>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <label className="text-sm font-semibold t-ink-strong">Max time per shell command</label>
+                  <p className="text-xs t-ink-muted mt-0.5">
+                    Default cap for Local Agent shell commands. When a command exceeds this limit, it stops automatically.
+                  </p>
+                </div>
+                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md t-surface border t-rule t-ink">
+                  {commandTimeoutSeconds}s
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={3600}
+                step={5}
+                value={commandTimeoutSeconds}
+                onChange={(e) => handleCommandTimeoutChange(Number(e.target.value))}
+                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+              />
+              <div className="flex justify-between text-[11px] t-ink-faint font-mono">
+                <span>1s</span>
+                <span>60s</span>
+                <span>600s</span>
+                <span>3600s</span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+            <div className="flex items-center gap-2 t-ink-strong">
+              <Terminal className="h-4 w-4" />
+              <h3 className="text-sm font-semibold">Tool step limit</h3>
+            </div>
+            <div className="space-y-3">
+              <div className="flex items-baseline justify-between">
+                <div>
+                  <label className="text-sm font-semibold t-ink-strong">Max tool steps per chat</label>
+                  <p className="text-xs t-ink-muted mt-0.5">
+                    Caps how many tool-driven actions the agent can take before it must stop and respond.
+                  </p>
+                </div>
+                <span className="font-mono font-semibold text-sm px-3 py-1 rounded-md t-surface border t-rule t-ink">
+                  {maxToolSteps}
+                </span>
+              </div>
+              <input
+                type="range"
+                min={1}
+                max={100}
+                step={1}
+                value={maxToolSteps}
+                onChange={(e) => handleToolStepLimitChange(Number(e.target.value))}
+                className="w-full h-1.5 bg-[var(--theme-rule)] rounded-lg appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+              />
+              <div className="flex justify-between text-[11px] t-ink-faint font-mono">
+                <span>1</span>
+                <span>12</span>
+                <span>50</span>
+                <span>100</span>
+              </div>
+            </div>
           </div>
 
           <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
@@ -529,123 +702,130 @@ export function SettingsDialog({
             )}
           </div>
 
-          <div className="flex items-center justify-between border-b t-rule pb-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Local Agent Workspace</h2>
-            <span className={cn("text-xs", agentStatus?.dockerReady ? "t-success" : "t-ink-faint")}>
-              {agentStatus?.dockerReady ? "Connected · Docker ready" : agentStatus ? "Connected · Docker offline" : "Not connected"}
-            </span>
-          </div>
+          {agentModePreference === "docker" && (
+            <>
+              <div className="flex items-center justify-between border-b t-rule pb-3">
+                <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Docker Agent Workspace</h2>
+                <span className={cn("text-xs", agentStatus?.dockerReady ? "t-success" : "t-ink-faint")}>
+                  {agentStatus?.dockerReady ? "Connected · Docker ready" : agentStatus ? "Connected · Docker offline" : "Not connected"}
+                </span>
+              </div>
 
-          <div className="grid gap-5 rounded-xl border t-rule t-panel-4-glass-50 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 t-ink-strong">
-                <Terminal className="h-4 w-4" />
-                <h3 className="text-sm font-semibold">Pair local companion</h3>
-              </div>
-              <p className="text-xs leading-relaxed t-ink-muted">
-                Download the companion, then run <code>node nova-agent-companion.mjs</code> in any folder on this computer. It needs Node.js 22+ and Docker, and does not require the NOVA source code. Keep that terminal open and paste the pairing token it prints below.
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <a
-                  href="/nova-agent-companion.mjs"
-                  download="nova-agent-companion.mjs"
-                  className="inline-flex items-center gap-2 rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong transition-colors hover:bg-[color-mix(in_srgb,var(--theme-ink)_6%,transparent)]"
-                >
-                  <Download className="h-3.5 w-3.5" />
-                  Download companion
-                </a>
-                <span className="text-[11px] t-ink-faint">Then: node nova-agent-companion.mjs</span>
-              </div>
-              <label className="block space-y-1.5 text-xs t-ink-muted">
-                <span>Pairing token</span>
-                <input
-                  type="password"
-                  autoComplete="off"
-                  value={agentToken}
-                  onChange={(event) => setAgentToken(event.target.value)}
-                  placeholder="Paste token from the companion terminal"
-                  className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono t-ink-strong outline-none focus:border-[var(--theme-ink-muted)]"
-                />
-              </label>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={handleAgentConnect}
-                  disabled={agentBusy || !agentToken.trim()}
-                  className="inline-flex items-center gap-2 rounded-lg t-ink-strong-fill px-3 py-2 text-xs font-semibold t-ink-inverse disabled:opacity-50"
-                >
-                  {agentBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
-                  Test connection
-                </button>
-                {agentStatus && (
-                  <button type="button" onClick={handleAgentDisconnect} className="rounded-lg border t-rule px-3 py-2 text-xs t-ink-muted hover:t-ink-strong">
-                    Disconnect
+              <div className="grid gap-5 rounded-xl border t-rule t-panel-4-glass-50 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 t-ink-strong">
+                    <Terminal className="h-4 w-4" />
+                    <h3 className="text-sm font-semibold">{pairCompanionConfig.title}</h3>
+                  </div>
+                  <p className="text-xs leading-relaxed t-ink-muted">
+                    {pairCompanionConfig.description}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] t-ink-faint">
+                      {pairCompanionConfig.actionHint}
+                    </span>
+                  </div>
+                  <label className="block space-y-1.5 text-xs t-ink-muted">
+                    <span>Pairing token</span>
+                    <input
+                      type="password"
+                      autoComplete="off"
+                      value={agentToken}
+                      onChange={(event) => setAgentToken(event.target.value)}
+                      placeholder="Paste token from the companion terminal"
+                      className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono t-ink-strong outline-none focus:border-[var(--theme-ink-muted)]"
+                    />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      onClick={handleAgentConnect}
+                      disabled={agentBusy || !agentToken.trim()}
+                      className="inline-flex items-center gap-2 rounded-lg t-ink-strong-fill px-3 py-2 text-xs font-semibold t-ink-inverse disabled:opacity-50"
+                    >
+                      {agentBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <Link2 className="h-3.5 w-3.5" />}
+                      Test connection
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAgentRestart}
+                      disabled={agentBusy}
+                      className="inline-flex items-center gap-2 rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong disabled:opacity-50"
+                    >
+                      {agentBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                      Restart companion
+                    </button>
+                    {agentStatus && (
+                      <button type="button" onClick={handleAgentDisconnect} className="rounded-lg border t-rule px-3 py-2 text-xs t-ink-muted hover:t-ink-strong">
+                        Disconnect
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-3">
+                  <div className="flex items-center gap-2 t-ink-strong">
+                    <FolderOpen className="h-4 w-4" />
+                    <h3 className="text-sm font-semibold">Workspace folder</h3>
+                  </div>
+                  <p className="text-xs leading-relaxed t-ink-muted">
+                    NOVA can read, edit, and run commands in this folder and nearby sibling folders under the same parent directory. Use a parent folder if you want broader access to related projects on the same machine.
+                  </p>
+                  <label className="block space-y-1.5 text-xs t-ink-muted">
+                    <span>Absolute folder path</span>
+                    <input
+                      type="text"
+                      value={agentWorkspace}
+                      onChange={(event) => setAgentWorkspace(event.target.value)}
+                      placeholder="/home/you/project"
+                      disabled={!agentStatus || agentBusy}
+                      className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono text-xs t-ink-strong outline-none focus:border-[var(--theme-ink-muted)] disabled:opacity-50"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleAgentWorkspaceSave}
+                    disabled={!agentStatus || agentBusy || !agentWorkspace.trim() || agentWorkspace === agentStatus.workspace}
+                    className="rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong disabled:opacity-50"
+                  >
+                    Change workspace folder
                   </button>
+                </div>
+
+                {agentMessage && (
+                  <p role="status" aria-live="polite" className={cn("text-xs leading-relaxed md:col-span-2", agentStatus ? "t-ink-muted" : "t-danger")}>
+                    {agentMessage}
+                  </p>
                 )}
               </div>
-            </div>
 
-            <div className="space-y-3">
-              <div className="flex items-center gap-2 t-ink-strong">
-                <FolderOpen className="h-4 w-4" />
-                <h3 className="text-sm font-semibold">Workspace folder</h3>
-              </div>
-              <p className="text-xs leading-relaxed t-ink-muted">
-                NOVA can read, edit, and run commands in this folder. Commands run in Docker with this folder mounted; files outside it are not mounted.
-              </p>
-              <label className="block space-y-1.5 text-xs t-ink-muted">
-                <span>Absolute folder path</span>
-                <input
-                  type="text"
-                  value={agentWorkspace}
-                  onChange={(event) => setAgentWorkspace(event.target.value)}
-                  placeholder="/home/you/project"
-                  disabled={!agentStatus || agentBusy}
-                  className="w-full rounded-lg border t-rule t-panel px-3 py-2 font-mono text-xs t-ink-strong outline-none focus:border-[var(--theme-ink-muted)] disabled:opacity-50"
-                />
-              </label>
-              <button
-                type="button"
-                onClick={handleAgentWorkspaceSave}
-                disabled={!agentStatus || agentBusy || !agentWorkspace.trim() || agentWorkspace === agentStatus.workspace}
-                className="rounded-lg border t-rule t-panel px-3 py-2 text-xs font-semibold t-ink-strong disabled:opacity-50"
-              >
-                Change workspace folder
-              </button>
-            </div>
-
-            {agentMessage && (
-              <p role="status" aria-live="polite" className={cn("text-xs leading-relaxed md:col-span-2", agentStatus ? "t-ink-muted" : "t-danger")}>
-                {agentMessage}
-              </p>
-            )}
-          </div>
-
-          {/*
-            Guarded on `system` itself, not just on `agentStatus`. A companion
-            started before the runtime-profile feature returns a status without
-            `system`, and reading `agentStatus.system.host` then threw
-            "Cannot read properties of undefined" and took Settings down with it.
-          */}
-          {agentStatus?.system?.host && agentStatus.system.execution && (
-            <dl className="grid gap-x-6 gap-y-2 border-b t-rule pb-5 text-xs sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <dt className="t-ink-faint">Host system</dt>
-                <dd className="mt-0.5 t-ink-muted">{agentStatus.system.host.os} · {agentStatus.system.host.architecture}</dd>
-              </div>
-              <div>
-                <dt className="t-ink-faint">Host default shell</dt>
-                <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.host.defaultShell}</dd>
-              </div>
-              <div>
-                <dt className="t-ink-faint">Agent shell</dt>
-                <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.execution.shell}</dd>
-              </div>
-              <div>
-                <dt className="t-ink-faint">Command environment</dt>
-                <dd className="mt-0.5 t-ink-muted">{agentStatus.system.execution.image} · {agentStatus.system.execution.architecture}</dd>
-              </div>
-            </dl>
+              {/**
+                Guarded on `system` itself, not just on `agentStatus`. A companion
+                started before the runtime-profile feature returns a status without
+                `system`, and reading `agentStatus.system.host` then threw
+                "Cannot read properties of undefined" and took Settings down with it.
+              */}
+              {agentStatus?.system?.host && agentStatus.system.execution && (
+                <dl className="grid gap-x-6 gap-y-2 border-b t-rule pb-5 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                  <div>
+                    <dt className="t-ink-faint">Host system</dt>
+                    <dd className="mt-0.5 t-ink-muted">{agentStatus.system.host.os} · {agentStatus.system.host.architecture}</dd>
+                  </div>
+                  <div>
+                    <dt className="t-ink-faint">Host default shell</dt>
+                    <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.host.defaultShell}</dd>
+                  </div>
+                  <div>
+                    <dt className="t-ink-faint">Agent shell</dt>
+                    <dd className="mt-0.5 font-mono t-ink-muted">{agentStatus.system.execution.shell}</dd>
+                  </div>
+                  <div>
+                    <dt className="t-ink-faint">Command environment</dt>
+                    <dd className="mt-0.5 t-ink-muted">{agentStatus.system.execution.image} · {agentStatus.system.execution.architecture}</dd>
+                  </div>
+                </dl>
+              )}
+            </>
           )}
         </section>
 

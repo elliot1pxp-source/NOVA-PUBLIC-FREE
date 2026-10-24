@@ -10,6 +10,11 @@
  */
 @source not "../types";
 @source not "../.kilo";
+@source not "../.next";
+@source not "../.next.stale";
+@source not "../.next.bak.old";
+@source not "../.next.rootbak";
+@source not "../agent-companion";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -39,6 +44,28 @@
 .app-shell [data-chat-message] {
   -webkit-user-select: text;
   user-select: text;
+}
+
+.app-shell [data-chat-message] ul {
+  list-style-type: disc;
+  list-style-position: outside;
+  margin-block: 0.5rem 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.app-shell [data-chat-message] ol {
+  list-style-type: decimal;
+  list-style-position: outside;
+  margin-block: 0.5rem 0.75rem;
+  padding-left: 1.25rem;
+}
+
+.app-shell [data-chat-message] li {
+  margin: 0.25rem 0;
+}
+
+.app-shell [data-chat-message] li > p {
+  margin: 0;
 }
 
 :is(.app-shell, .admin-control-room) [data-tooltip] {

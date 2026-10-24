@@ -1,9 +1,9 @@
 
 
+import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readData, STORAGE_KEYS } from "@/lib/server-storage";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -27,8 +27,10 @@ function resolveRepoRoot(): string {
     current = parent;
   }
 
-  // Fall back to the nearest ancestor of cwd before giving up entirely.
-  return path.resolve(process.cwd());
+  // Fall back to a static relative path from this module instead of tracing the
+  // entire project root via process.cwd(). This avoids the Turbopack warning and
+  // keeps prompt loading working for local/self-hosted builds.
+  return path.resolve(__dirname, "..");
 }
 
 

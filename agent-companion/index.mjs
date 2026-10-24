@@ -1,4 +1,13 @@
 #!/usr/bin/env node
+/**
+ * NOVA Local Agent Companion - standalone build.
+ *
+ * Single self-contained file. Requires only Node.js 22+ and Docker; it has no
+ * dependencies and does not need the NOVA source code.
+ *
+ *   node nova-agent-companion.mjs
+ *   node nova-agent-companion.mjs --folder /path/to/project
+ */
 import { execFile, spawn } from "node:child_process";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { mkdir, readFile, realpath, rename, stat, writeFile } from "node:fs/promises";
@@ -6,54 +15,42 @@ import { createServer } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { isPathInsideRoot, mountedWorkspaceRoot, resolveRuntimeHomeDirectory } from "./path-access.mjs";
+import { executeLocalWorkspaceTool } from "./workspace-tools.mjs";
 
 const execFileAsync = promisify(execFile);
 const HOST = "127.0.0.1";
 const PORT = Number(process.env.NOVA_AGENT_PORT ?? 43127);
 const IMAGE = process.env.NOVA_AGENT_DOCKER_IMAGE ?? "node:22-bookworm-slim";
-const CONFIG_DIR = path.join(os.homedir(), ".nova-agent");
+const CONFIG_DIR = path.join(resolveRuntimeHomeDirectory(), ".nova-agent");
 const CONFIG_PATH = path.join(CONFIG_DIR, "config.json");
 const MAX_BODY_BYTES = 1_100_000;
 const HOST_SHELL = process.env.SHELL || process.env.ComSpec || "unknown";
 
 function shellQuote(value) {
-  return `'${String(value).replace(/'/g, "'\\''")}'`;
-}
-
-function wrapDockerCommand(command) {
-  const commandString = command.map((part) => shellQuote(String(part))).join(" ");
-  return [
-    "sh",
-    "-lc",
-    `if ! command -v python3 >/dev/null 2>&1; then apt-get update >/dev/null 2>&1 && apt-get install -y python3 python3-pip >/dev/null 2>&1 || { echo "Python 3 / pip installation failed." >&2; exit 1; }; fi; exec ${commandString}`,
-  ];
+  return `'${String(value).replace(/'/g, `'\\''`)}'`;
 }
 
 function getRuntimeProfile(dockerReady, dockerError, dockerPlatform) {
+  const localShell = process.env.SHELL || HOST_SHELL || "/bin/bash";
   return {
     host: {
       os: `${os.type()} ${os.release()}`,
       platform: process.platform,
       architecture: os.arch(),
-      defaultShell: path.basename(HOST_SHELL),
+      defaultShell: path.basename(localShell),
     },
     execution: {
-      kind: "Docker container",
-      image: IMAGE,
-      shell: "/bin/sh (POSIX)",
-      workingDirectory: "/workspace",
-      architecture: dockerPlatform || "unavailable",
-      node: "22",
-      python: "python3 + pip3",
+      kind: "Local shell",
+      image: "local-host-shell",
+      shell: path.basename(localShell),
+      workingDirectory: config?.workspace ?? process.cwd(),
+      architecture: process.arch,
+      node: process.version.replace(/^v/, ""),
       dockerReady,
       ...(dockerError ? { dockerError } : {}),
     },
   };
-}
-
-function isInside(root, candidate) {
-  const relative = path.relative(root, candidate);
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
 }
 
 async function canonicalDirectory(value) {
@@ -76,13 +73,10 @@ config.token ??= randomBytes(32).toString("base64url");
 config.workspace = await canonicalDirectory(
   process.argv.includes("--folder")
     ? process.argv[process.argv.indexOf("--folder") + 1]
-    : config.workspace ?? path.join(os.homedir(), "NOVA-Workspace")
+    : config.workspace ?? path.join(resolveRuntimeHomeDirectory(), "NOVA-Workspace")
 ).catch(async (error) => {
   if (config.workspace || process.argv.includes("--folder")) throw error;
-  const defaultPath = path.join(os.homedir(), "NOVA-Workspace");
-  await mkdir(defaultPath, { recursive: true });
-  return realpath(defaultPath);
-});
+  const defaultPath = path.join(resolveRuntimeHomeDirectory(), "NOVA-Workspace");
 
 async function saveConfig() {
   const tempPath = `${CONFIG_PATH}.${process.pid}.tmp`;
@@ -135,81 +129,85 @@ function authorized(request) {
 }
 
 function dockerArgs(workspace, cwd, command) {
+  const mountedRoot = mountedWorkspaceRoot(workspace);
   const args = [
     "run", "--rm", "--init", "--network", "bridge", "--cpus=2", "--memory=1g",
     "--pids-limit=256", "--cap-drop=ALL", "--security-opt=no-new-privileges",
     "--pull=missing",
-    "--mount", `type=bind,src=${workspace},dst=/workspace`,
+    "--mount", `type=bind,src=${mountedRoot},dst=/workspace`,
     "--workdir", cwd,
   ];
-  // Keep the container root so Python and pip can be bootstrapped when a command
-  // needs them. The workspace is still isolated to the selected folder mount.
-  return [...args, IMAGE, ...wrapDockerCommand(command)];
+  if (process.platform === "linux" && typeof process.getuid === "function") {
+    args.push("--user", `${process.getuid()}:${process.getgid()}`);
+  }
+  return [...args, IMAGE, ...command];
 }
 
 async function runInWorkspace(command, cwd = ".", timeout = 30_000) {
   const workspace = await realpath(config.workspace);
+  const mountedRoot = mountedWorkspaceRoot(workspace);
   const relativeCwd = path.resolve(workspace, cwd);
-  if (!isInside(workspace, relativeCwd)) throw new Error("Command directory escapes the selected workspace.");
+  if (!isPathInsideRoot(mountedRoot, relativeCwd)) throw new Error("Command directory escapes the mounted workspace root.");
   const canonicalCwd = await realpath(relativeCwd);
-  if (!isInside(workspace, canonicalCwd) || !(await stat(canonicalCwd)).isDirectory()) {
-    throw new Error("Command directory must be a folder inside the selected workspace.");
+  if (!isPathInsideRoot(mountedRoot, canonicalCwd) || !(await stat(canonicalCwd)).isDirectory()) {
+    throw new Error("Command directory must be a folder inside the mounted workspace root.");
   }
-  return execFileAsync("docker", dockerArgs(workspace, `/workspace${path.relative(workspace, canonicalCwd)}`, command), {
-    timeout,
-    maxBuffer: 1_048_576,
-    windowsHide: true,
+
+  const shell = process.env.SHELL || "/bin/bash";
+  const shellCommand = Array.isArray(command) ? command.map(shellQuote).join(" ") : command;
+  return new Promise((resolve, reject) => {
+    const child = spawn(shell, ["-lc", shellCommand], {
+      cwd: canonicalCwd,
+      env: { ...process.env, SHELL: shell },
+      windowsHide: true,
+    });
+
+    let stdout = "";
+    let stderr = "";
+    const handleData = (stream) => (chunk) => {
+      const text = chunk.toString();
+      if (stream === "stdout") stdout += text;
+      else stderr += text;
+    };
+
+    child.stdout?.on("data", handleData("stdout"));
+    child.stderr?.on("data", handleData("stderr"));
+
+    const timer = setTimeout(() => {
+      child.kill("SIGTERM");
+    }, timeout);
+
+    child.on("error", (error) => {
+      clearTimeout(timer);
+      reject(error);
+    });
+
+    child.on("exit", (code, signal) => {
+      clearTimeout(timer);
+      const result = {
+        stdout,
+        stderr,
+        code,
+        signal,
+      };
+      if (code === 0) resolve(result);
+      else reject(Object.assign(new Error(`Command exited with code ${code ?? signal ?? "unknown"}.`), result));
+    });
   });
 }
 
 const readScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const t=p.resolve(r,process.argv[1]||'.');const rel=p.relative(r,t);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');const f=fs.realpathSync(t),fr=p.relative(r,f);if(fr==='..'||fr.startsWith('..'+p.sep)||p.isAbsolute(fr))throw Error('Path escapes selected workspace');const text=fs.readFileSync(f,'utf8');const s=Number(process.argv[2]||0),n=Math.min(20000,Number(process.argv[3]||20000));const total=text.length;process.stdout.write(JSON.stringify({content:text.slice(s,s+n),totalChars:total,startOffset:s,returnedChars:Math.min(n,Math.max(0,total-s)),lines:text.length?text.split('\\n').length:0,truncated:s+n<total}));`;
 const writeScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const t=p.resolve(r,process.argv[1]);const rel=p.relative(r,t);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');fs.mkdirSync(p.dirname(t),{recursive:true});const d=fs.realpathSync(p.dirname(t)),dr=p.relative(r,d);if(dr==='..'||dr.startsWith('..'+p.sep)||p.isAbsolute(dr))throw Error('Path escapes selected workspace');if(fs.existsSync(t)){const f=fs.realpathSync(t),fr=p.relative(r,f);if(fr==='..'||fr.startsWith('..'+p.sep)||p.isAbsolute(fr))throw Error('Path escapes selected workspace');}const buf=Buffer.from(process.argv[2],'base64');fs.writeFileSync(t,buf);` +
-  `/* Re-read the file we just wrote and report what is provably on disk, so` +
-  ` the model can state facts instead of assuming the write succeeded whole. */` +
   `const back=fs.readFileSync(t);const text=back.toString('utf8');` +
-  `process.stdout.write(JSON.stringify({ok:true,bytesWritten:buf.length,bytesOnDisk:back.length,` +
-  `lines:text.length?text.split('\\n').length:0,verified:back.equals(buf)}));`;
-
-const listScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const start=process.argv[1]||'.';const target=p.resolve(r,start);const rel=p.relative(r,target);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');const base=fs.realpathSync(target);const recursive=process.argv[2]==='true';const maxDepth=Number(process.argv[3]||2);const visit=(dir,depth=0)=>{const entries=fs.readdirSync(dir,{withFileTypes:true}).filter((entry)=>!entry.name.startsWith('.')).sort((a,b)=>a.name.localeCompare(b.name));return entries.map((entry)=>{const full=p.join(dir,entry.name);const relative=p.relative(r,full);const info={name:entry.name,path:relative.replaceAll('\\','/'),type:entry.isDirectory()?'dir':entry.isFile()?'file':'other'};if(entry.isDirectory() && recursive && depth < maxDepth){info.children=visit(full,depth+1);} return info;});};const cwd=fs.existsSync(base)&&fs.statSync(base).isDirectory()?base:r;process.stdout.write(JSON.stringify({path:start.replaceAll('\\','/'),entries:visit(cwd,0)}));`;
-const searchScript = `const fs=require('node:fs'),p=require('node:path');const r='/workspace';const base=process.argv[1]||'.';const query=(process.argv[2]||'').trim().toLowerCase();const filePattern=(process.argv[3]||'').trim();const maxResults=Number(process.argv[4]||50);const root=p.resolve(r,base);const rel=p.relative(r,root);if(rel==='..'||rel.startsWith('..'+p.sep)||p.isAbsolute(rel))throw Error('Path escapes selected workspace');const matches=[];const seen=new Set();const walk=(dir)=>{for(const entry of fs.readdirSync(dir,{withFileTypes:true})){if(entry.name.startsWith('.')) continue;const full=p.join(dir,entry.name);if(entry.isDirectory()){walk(full);continue;}if(entry.isFile()){const relPath=p.relative(r,full).replaceAll('\\','/');if(filePattern){const normalizedPattern=filePattern.replaceAll('*','').toLowerCase();if(!relPath.toLowerCase().includes(normalizedPattern)) continue;}try{const text=fs.readFileSync(full,'utf8');const lines=text.split(/\r?\n/);for(let i=0;i<lines.length;i++){const line=lines[i];if(!query || line.toLowerCase().includes(query)){const key=relPath + ':' + (i+1); if(!seen.has(key)){seen.add(key); matches.push({path:relPath,line:i+1,snippet:line.trim()});if(matches.length>=maxResults) return;}}}}catch{}}};walk(root);process.stdout.write(JSON.stringify({path:base.replaceAll('\\','/'),query,results:matches}));`;
+  `process.stdout.write(JSON.stringify({ok:true,bytesWritten:buf.length,bytesOnDisk:back.length,lines:text.length?text.split('\\n').length:0,verified:back.equals(buf)}));`;
 
 async function executeTool(body) {
   const { tool, input = {} } = body;
-  if (tool === "listWorkspace") {
-    const inputPath = typeof input.path === "string" ? input.path : ".";
-    const recursive = Boolean(input.recursive);
-    const maxDepth = Math.max(1, Math.min(Number(input.maxDepth) || 2, 6));
-    const result = await runInWorkspace([
-      "node",
-      "-e",
-      listScript,
-      inputPath,
-      recursive ? "true" : "false",
-      String(maxDepth),
-    ]);
-    return JSON.parse(result.stdout);
-  }
-  if (tool === "searchFiles") {
-    if (typeof input.query !== "string" || !input.query.trim()) throw new Error("A search query is required.");
-    const inputPath = typeof input.path === "string" ? input.path : ".";
-    const filePattern = typeof input.filePattern === "string" ? input.filePattern : "";
-    const maxResults = Math.max(1, Math.min(Number(input.maxResults) || 50, 200));
-    const result = await runInWorkspace([
-      "node",
-      "-e",
-      searchScript,
-      inputPath,
-      input.query.trim(),
-      filePattern,
-      String(maxResults),
-    ]);
-    return JSON.parse(result.stdout);
-  }
   if (tool === "runCommand") {
     if (typeof input.command !== "string" || input.command.length > 20_000) throw new Error("Invalid command.");
     const timeout = Math.max(1000, Math.min(Number(input.timeoutMs) || 30_000, 120_000));
     try {
-      const result = await runInWorkspace(["sh", "-lc", input.command], input.cwd ?? ".", timeout);
+      const result = await runInWorkspace(input.command, input.cwd ?? ".", timeout);
       return { command: input.command, cwd: input.cwd ?? ".", stdout: result.stdout, stderr: result.stderr, ok: true };
     } catch (error) {
       return {
@@ -239,6 +237,18 @@ async function executeTool(body) {
       "node", "-e", writeScript, input.path, Buffer.from(input.content, "utf8").toString("base64"),
     ]);
     return { path: input.path, ...JSON.parse(result.stdout) };
+  }
+  if ([
+    "listWorkspace",
+    "searchFiles",
+    "readFileRange",
+    "getFileInfo",
+    "fileExists",
+    "getWorkspaceInfo",
+    "createDirectory",
+    "summarizeDirectory",
+  ].includes(tool)) {
+    return executeLocalWorkspaceTool(config.workspace, tool, input);
   }
   throw new Error("Unsupported local Agent tool.");
 }
@@ -310,7 +320,10 @@ async function streamCommand(response, origin, input) {
     }
   });
 
-  child = spawn("docker", dockerArgs(workspace, `/workspace${path.relative(workspace, canonicalCwd)}`, ["sh", "-lc", input.command]), {
+  const shell = process.env.SHELL || "/bin/bash";
+  child = spawn(shell, ["-lc", input.command], {
+    cwd: canonicalCwd,
+    env: { ...process.env, SHELL: shell },
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -398,5 +411,6 @@ server.listen(PORT, HOST, () => {
   console.log(`NOVA local companion listening at http://${HOST}:${PORT}`);
   console.log(`Pairing token: ${config.token}`);
   console.log(`Workspace: ${config.workspace}`);
-  console.log("Commands run in Docker with only the workspace mounted. Keep the pairing token private.");
+  console.log("Commands run directly in the local host shell with the workspace as the working directory. Keep the pairing token private.");
+  console.log("Keep this window open. Start it again any time with: node nova-agent-companion.mjs");
 });

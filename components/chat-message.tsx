@@ -6,32 +6,32 @@ import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
 import { isSupportedBuiltInAgentToolName, runPythonInBrowser } from "@/lib/browser-agent-tools";
 import { hasMeaningfulThoughtText } from "@/lib/thought-utils";
 import { cn } from "@/lib/utils";
-import { UIMessage, type UIDataTypes, type UIMessagePart, type UITools } from "ai";
+import { UIMessage } from "ai";
 import {
-  Check,
-  ChevronDown,
-  ChevronLeft,
-  ChevronRight,
-  Copy,
-  Download,
-  ExternalLink,
-  FileText,
-  Pencil,
-  RotateCcw,
-  Search,
-  Terminal
+    Check,
+    ChevronDown,
+    ChevronLeft,
+    ChevronRight,
+    Copy,
+    Download,
+    ExternalLink,
+    FileText,
+    Pencil,
+    RotateCcw,
+    Search,
+    Terminal
 } from "lucide-react";
 import {
-  createContext,
-  memo,
-  useContext,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-  type TouchEvent,
-  type WheelEvent,
+    createContext,
+    memo,
+    useContext,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    type CSSProperties,
+    type TouchEvent,
+    type WheelEvent,
 } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -504,10 +504,13 @@ function createMarkdownComponents() {
     return <p className="mb-2 sm:mb-3 t-bubble-ink leading-relaxed">{children}</p>;
   },
   ul({ children }: any) {
-    return <ul className="list-disc pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ul>;
+    return <ul className="list-disc list-outside pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ul>;
   },
   ol({ children }: any) {
-    return <ol className="list-decimal pl-4 sm:pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ol>;
+    return <ol className="list-decimal list-outside pl-5 mb-2 sm:mb-3 space-y-1 t-bubble-ink">{children}</ol>;
+  },
+  li({ children }: any) {
+    return <li className="t-bubble-ink leading-relaxed marker:text-current [&>p]:m-0">{children}</li>;
   },
   h1({ children }: any) {
     return <h1 className="text-lg sm:text-xl font-bold t-ink-strong mb-2 sm:mb-3 mt-3 sm:mt-4">{children}</h1>;
@@ -730,6 +733,20 @@ function splitMarkdownSegments(text: string): string[] {
  * and reformats into proper GFM table with header separator row.
  * Only processes lines outside code fences.
  */
+function getTableColumnCount(line: string): number {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return 0;
+  const cells = trimmed.split("|").slice(1, -1);
+  return cells.filter((cell) => cell.trim().length > 0).length;
+}
+
+function isMalformedTableSeparator(line: string): boolean {
+  const trimmed = line.trim();
+  if (!trimmed.includes("|")) return false;
+  if (trimmed.includes("-")) return false;
+  return /^\|[\s|]*\|*$/.test(trimmed);
+}
+
 function preprocessMarkdown(text: string): string {
   const lines = text.split("\n");
   let inFence = false;
@@ -744,6 +761,15 @@ function preprocessMarkdown(text: string): string {
     if (inFence) {
       result.push(line);
       continue;
+    }
+
+    const previousLine = result[result.length - 1];
+    if (previousLine && isMalformedTableSeparator(line)) {
+      const columnCount = getTableColumnCount(previousLine);
+      if (columnCount > 0) {
+        result.push("|" + " --- |".repeat(columnCount));
+        continue;
+      }
     }
 
     // Detect an inline table: a line with 6+ pipe characters (at least 2 rows × 3 cols)
@@ -1632,21 +1658,6 @@ function ChatMessageInner({
     });
   }, [renderedMessage.parts]);
 
-  // The server writes data-thought under a stable id, so a message carries at
-  // most one; taking the first keeps this correct if that ever changes.
-  // Narrowed to the custom data part so `.data` is typed rather than `any`.
-  const thoughtPart = useMemo(
-    () =>
-      renderedMessage.parts.find(
-        (p): p is UIMessagePart<UIDataTypes, UITools> & { type: "data-thought"; data: any } =>
-          p.type === "data-thought"
-      ),
-    [renderedMessage.parts]
-  );
-
-  
-  
-  
   const scrapeToolParts = toolParts.filter(isWebScrapeToolPart);
 
   const scrapedResults = useMemo<WebSearchResult[]>(() => {
@@ -1770,21 +1781,17 @@ function ChatMessageInner({
             )}
             style={PROSE_THEME_VARS}
           >
-            {/*
-              Reasoning ("thinking") traces. The server streams these as
-              data-thought parts; they were fully implemented but never mounted,
-              which also meant the admin-controlled `showThinkingContext` flag
-              (surfaced by /api/status and the welcome subtitle block) did
-              nothing at all. Rendered above the answer, matching the order the
-              model reasons in.
-            */}
-            {!isUser && thoughtPart && (() => {
-                const txt = thoughtPart.data?.text ?? "";
-                if (!hasMeaningfulThoughtText(txt)) return null;
-                return <ThoughtBlock data={thoughtPart.data} showContext={true} />;
-              })()}
-
             {renderedMessage.parts.map((part, index) => {
+              if (!isUser && part.type === "data-thought") {
+                const txt = (part as any)?.data?.text ?? "";
+                if (!hasMeaningfulThoughtText(txt)) return null;
+                return (
+                  <div key={`thought-${index}`} className="w-full">
+                    <ThoughtBlock data={(part as any).data} showContext={true} />
+                  </div>
+                );
+              }
+
               if (part.type === "text") {
                 if (isUser) {
                   return (
@@ -1819,20 +1826,22 @@ function ChatMessageInner({
                   </CitationsContext.Provider>
                 );
               }
+
+              if (!isUser && (part.type === "data-agent" || isAgentToolPart(part))) {
+                if (!agentLogParts.includes(part as any)) return null;
+                const toolCallId = "toolCallId" in part ? (part as any).toolCallId : undefined;
+                return (
+                  <div key={toolCallId ?? `${part.type}-${index}`} className="mt-1 w-full">
+                    <AgentActionPanel
+                      part={part}
+                      activity={toolCallId ? agentActivities?.find((activity) => activity.id === toolCallId) : undefined}
+                    />
+                  </div>
+                );
+              }
+
               return null;
             })}
-          </div>
-        )}
-
-        {!isUser && agentLogParts.length > 0 && (
-          <div className="mt-1 flex w-full flex-col items-start gap-2">
-            {agentLogParts.map((part: any, index: number) => (
-              <AgentActionPanel
-                key={part?.toolCallId ?? `${part.type}-${part.data?.status ?? index}`}
-                part={part}
-                activity={agentActivities?.find((activity) => activity.id === part.toolCallId)}
-              />
-            ))}
           </div>
         )}
 

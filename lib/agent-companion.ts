@@ -1,5 +1,8 @@
 "use client";
 
+import { isLocalMode } from "@/lib/local-mode";
+import { loadAgentCommandTimeoutMs } from "@/lib/storage";
+
 const CONNECTION_KEY = "nova_agent_companion_session_v1";
 export const DEFAULT_AGENT_COMPANION_URL = "http://127.0.0.1:43127";
 
@@ -133,6 +136,10 @@ export async function getAgentCompanionStatus(
  * to do instead of failing silently when Agent is clicked.
  */
 export async function probeAgentCompanion(): Promise<{ ready: boolean; reason: string }> {
+  if (isLocalMode()) {
+    return { ready: true, reason: "" };
+  }
+
   const connection = loadAgentCompanionConnection();
   if (!connection.token) {
     return {
@@ -164,6 +171,47 @@ export async function streamAgentCommand(
   input: { command: string; cwd?: string; timeoutMs?: number },
   onEvent: (event: AgentCommandEvent) => void,
 ): Promise<{ command: string; cwd: string; stdout: string; stderr: string; ok: boolean; error?: string }> {
+  if (isLocalMode()) {
+    const response = await fetch("/api/local-agent/execute", {
+      method: "POST",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        command: input.command,
+        cwd: input.cwd ?? ".",
+        timeoutMs: input.timeoutMs ?? loadAgentCommandTimeoutMs(),
+      }),
+    });
+
+    const payload = await response.json().catch(() => ({})) as {
+      command?: string;
+      cwd?: string;
+      stdout?: string;
+      stderr?: string;
+      ok?: boolean;
+      error?: string;
+    };
+
+    if (!response.ok) {
+      throw new Error(payload.error || "The local shell command failed.");
+    }
+
+    const result = {
+      command: payload.command ?? input.command,
+      cwd: payload.cwd ?? input.cwd ?? ".",
+      stdout: payload.stdout ?? "",
+      stderr: payload.stderr ?? "",
+      ok: payload.ok ?? false,
+      ...(payload.error ? { error: payload.error } : {}),
+    };
+
+    onEvent({ type: "output", stream: "stdout", text: result.stdout });
+    onEvent({ type: "output", stream: "stderr", text: result.stderr });
+    onEvent({ type: "exit", ok: result.ok, code: result.ok ? 0 : 1, signal: null, stdout: result.stdout, stderr: result.stderr, ...(result.error ? { error: result.error } : {}) });
+
+    return result;
+  }
+
   const connection = loadAgentCompanionConnection();
   if (!connection.token) throw new Error("Pair the local companion in Settings first.");
   let response: Response;

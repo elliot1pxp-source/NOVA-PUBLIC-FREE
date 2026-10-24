@@ -3,9 +3,8 @@
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
 import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
 import {
-    executeBuiltInAgentTool,
     importAttachmentIntoBuiltInAgentWorkspace,
-    isSupportedBuiltInAgentToolName,
+    isSupportedBuiltInAgentToolName
 } from "@/lib/browser-agent-tools";
 import { isPaidOnlyModel } from "@/lib/llm-providers";
 import { openPaidTierDialog } from "@/lib/paid-tier";
@@ -13,12 +12,15 @@ import { fetchStatus } from "@/lib/status-cache";
 import {
     ChatFile,
     clearBuiltInAgentWorkspaceForChat,
+    countAgentToolStepCalls,
     loadChatFiles,
+    loadMaxToolSteps,
     loadMessages,
     ModelParams,
     saveMessages,
     type AgentModePreference,
 } from "@/lib/storage";
+import { hasMeaningfulThoughtText } from "@/lib/thought-utils";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
 import { useChat } from "@ai-sdk/react";
@@ -202,6 +204,21 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
     const textPart = part as { type?: string; text?: string };
     return textPart.type === "text" && textPart.text?.trim() !== "";
   });
+  const hasMeaningfulThought = message.parts.some((part) => {
+    const candidate = part as { type?: string; data?: { text?: string } };
+    return candidate.type === "data-thought" && hasMeaningfulThoughtText(candidate.data?.text);
+  });
+  const hasAgentToolActivity = message.parts.some((part) => {
+    const candidate = part as { type?: string; toolName?: string };
+    return candidate.type === "data-agent" ||
+      candidate.type === "tool-runCommand" ||
+      candidate.type === "tool-listWorkspace" ||
+      candidate.type === "tool-searchFiles" ||
+      candidate.type === "tool-readFile" ||
+      candidate.type === "tool-writeFile" ||
+      (candidate.type === "dynamic-tool" && isSupportedBuiltInAgentToolName(candidate.toolName)) ||
+      (typeof candidate.type === "string" && candidate.type.startsWith("tool-") && isSupportedBuiltInAgentToolName(candidate.type.replace(/^tool-/, "")));
+  });
 
   return (
     message.role === "assistant" &&
@@ -212,7 +229,9 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
         part.type === "data-file" ||
         hasWebSearchTool
     ) &&
-    !hasActiveText
+    !hasActiveText &&
+    !hasMeaningfulThought &&
+    !hasAgentToolActivity
   );
 }
 
@@ -333,7 +352,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [input, setInput] = useState("");
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
-  const [agentMode, setAgentMode] = useState(agentModePreference === "nova-built-in");
+  const [agentMode, setAgentMode] = useState(false);
   const [agentCheckPending, setAgentCheckPending] = useState(false);
   const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false, agentMode: false });
   const [agentActivities, setAgentActivities] = useState<AgentActivity[]>([]);
@@ -500,12 +519,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return response;
   }, []);
 
-  useEffect(() => {
-    if (agentModePreference === "nova-built-in") {
-      setAgentMode(true);
-    }
-  }, [agentModePreference]);
-
   const bodyTransport = useCallback(() => {
     const paidData = DEVELOPER_MODE ? null : getPaidTierData();
     const serverMode = DEVELOPER_MODE ? null : getServerMode();
@@ -535,10 +548,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       deepThink,
       webSearch,
       agentMode,
+      agentModePreference,
       agentSystemInfo: agentMode ? (agentModePreference === "docker" ? loadAgentRuntimeProfile() : null) : null,
       browserDate,
       browserTime,
       modelSettings: requestModelSettings,
+      maxToolSteps: loadMaxToolSteps(),
       paidTierCode,
       paidTierClientId,
       clientId,
@@ -643,6 +658,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       const toolCallId = toolCall.toolCallId;
       if (!isSupportedBuiltInAgentToolName(toolName)) return;
       if (handledAgentToolCallsRef.current.has(toolCallId)) return;
+      const maxToolSteps = loadMaxToolSteps();
+      const priorToolCalls = countAgentToolStepCalls(messages, toolCallId);
+      if (priorToolCalls >= maxToolSteps) {
+        const errorMessage = `Tool step limit reached (${maxToolSteps}). Stop calling tools and provide a final response based on the work completed so far.`;
+        handledAgentToolCallsRef.current.add(toolCallId);
+        updateAgentActivity(toolCallId, { tool: toolName, status: "error", error: errorMessage });
+        agentToolOutputRef.current?.(toolName, toolCallId, { ok: false, error: errorMessage });
+        return;
+      }
       handledAgentToolCallsRef.current.add(toolCallId);
       const input = "input" in toolCall ? toolCall.input : {};
       const inputRecord = input && typeof input === "object" ? input as Record<string, unknown> : {};
@@ -659,14 +683,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         let output: unknown;
         try {
           if (agentModePreference === "nova-built-in") {
-            output = await executeBuiltInAgentTool(chatId, toolName, input as Record<string, unknown>);
-            const result = output as { ok?: boolean; stdout?: string; content?: string; error?: string };
-            const isError = result.ok === false || Boolean(result.error);
+            output = { ok: false, error: "File system access is available only in Local Agent and Docker Agent modes. Switch to one of those modes to use workspace tools." };
             updateAgentActivity(toolCallId, {
-              status: isError ? "error" : "done",
-              stdout: typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "",
-              logs: typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "",
-              error: typeof result.error === "string" ? result.error : undefined,
+              status: "error",
+              error: "File system access is available only in Local Agent and Docker Agent modes.",
+              stdout: "",
+              logs: "",
             });
           } else if (toolName === "runCommand") {
             output = await streamAgentCommand(input as { command: string; cwd?: string; timeoutMs?: number }, (event: AgentCommandEvent) => {

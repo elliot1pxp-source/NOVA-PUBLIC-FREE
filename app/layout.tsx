@@ -1,13 +1,13 @@
+import MaintenanceGate from '@/components/maintenance-gate'
+import { ThemeBoot } from '@/components/theme-boot'
+import { TooltipDismissal } from '@/components/tooltip-dismissal'
+import { ensureLocalAgentCompanion } from '@/lib/local-agent-bootstrap'
+import { THEME_INIT_SCRIPT } from '@/lib/theme'
 import { Analytics } from '@vercel/analytics/next'
 import type { Metadata, Viewport } from 'next'
-import { Inter } from 'next/font/google'
 import './globals.css'
-import MaintenanceGate from '@/components/maintenance-gate'
-import { TooltipDismissal } from '@/components/tooltip-dismissal'
-import { ThemeBoot } from '@/components/theme-boot'
-import { THEME_INIT_SCRIPT } from '@/lib/theme'
 
-const inter = Inter({ subsets: ['latin'] })
+ensureLocalAgentCompanion()
 
 export const metadata: Metadata = {
   title: 'NOVA — UNCENSORED AI',
@@ -84,7 +84,7 @@ export default function RootLayout({
           dangerouslySetInnerHTML={{ __html: THEME_INIT_SCRIPT }}
         />
       </head>
-      <body className={`${inter.className} antialiased`}>
+      <body className="antialiased">
         <TooltipDismissal />
         <ThemeBoot />
         <MaintenanceGate>

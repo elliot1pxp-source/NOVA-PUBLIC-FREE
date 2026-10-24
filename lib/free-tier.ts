@@ -1,11 +1,11 @@
 import {
-  hasPersistentStorage,
-  isProductionRuntime,
-  readData,
-  runAtomicStorageScript,
-  STORAGE_KEYS,
-  withLock,
-  writeData,
+    hasPersistentStorage,
+    isProductionRuntime,
+    readData,
+    runAtomicStorageScript,
+    STORAGE_KEYS,
+    withLock,
+    writeData,
 } from "@/lib/server-storage";
 import { createHash } from "crypto";
 
@@ -209,22 +209,14 @@ async function consumeSubject(subject: string, limit: number): Promise<{ allowed
   }
 }
 
-function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects, chatId?: string): string[] {
-  const baseSubjects = [subject, networkSubject].filter((value): value is string => Boolean(value));
-  if (!chatId || !chatId.trim()) {
-    return Array.from(new Set(baseSubjects));
-  }
-
-  const suffix = createHash("sha256").update(chatId.trim()).digest("base64url");
-  return Array.from(
-    new Set(
-      baseSubjects.map((value) =>
-        value.includes(":")
-          ? `${value.split(":", 1)[0]}:${suffix}`
-          : `${value}:${suffix}`
-      )
-    )
-  );
+function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects, _chatId?: string): string[] {
+  /*
+   * The quota is tied to the anonymous identity token, never to a client-side
+   * chat ID. A user cannot bypass the limit by creating a fresh chat, deleting
+   * local state, or rotating IDs, because the server only counts the signed
+   * device/network identity that is stable across the browser session.
+   */
+  return Array.from(new Set([subject, networkSubject].filter((value): value is string => Boolean(value))));
 }
 
 /**

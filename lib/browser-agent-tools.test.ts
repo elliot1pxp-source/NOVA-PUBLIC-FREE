@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { executeBuiltInAgentCommand, executeBuiltInAgentTool, importAttachmentIntoBuiltInAgentWorkspace, loadBuiltInAgentWorkspace, readBuiltInAgentFile, resetBrowserPythonRuntime, writeBuiltInAgentFile } from "./browser-agent-tools";
+import { countAgentToolStepCalls, DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, loadAgentCommandTimeoutSeconds, saveAgentCommandTimeoutSeconds } from "./storage";
 
 const store = new Map<string, string>();
 
@@ -18,6 +19,29 @@ const store = new Map<string, string>();
   },
 };
 
+
+test("agent command timeout defaults to one hour and clamps to the supported range", () => {
+  assert.equal(DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, 3600);
+  assert.equal(loadAgentCommandTimeoutSeconds(), 3600);
+
+  saveAgentCommandTimeoutSeconds(240);
+  assert.equal(loadAgentCommandTimeoutSeconds(), 240);
+
+  saveAgentCommandTimeoutSeconds(99999);
+  assert.equal(loadAgentCommandTimeoutSeconds(), 3600);
+});
+
+test("agent tool step count ignores the current call when checking whether the configured limit is reached", () => {
+  const messages = [
+    { role: "assistant", parts: [{ type: "tool-runCommand", toolCallId: "first" }] },
+    { role: "assistant", parts: [{ type: "dynamic-tool", toolName: "readFile", toolCallId: "second" }] },
+    { role: "assistant", parts: [{ type: "tool-writeFile", toolCallId: "current" }] },
+  ];
+
+  assert.equal(countAgentToolStepCalls(messages), 3);
+  assert.equal(countAgentToolStepCalls(messages, "current"), 2);
+  assert.equal(countAgentToolStepCalls(messages, "second"), 2);
+});
 
 test("built-in agent stores uploaded text attachments in the chat workspace", () => {
   const chatId = "attachment-import-chat";

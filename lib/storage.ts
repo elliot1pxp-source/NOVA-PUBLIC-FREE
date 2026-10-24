@@ -21,8 +21,8 @@ export type ChatFile = {
 };
 
 
-
 import { DEFAULT_THINKING_EFFORT, type ThinkingEffort } from "@/lib/llm-providers";
+import { isLocalMode } from "@/lib/local-mode";
 import { clearStatusCache } from "@/lib/status-cache";
 
 export type ModelParams = {
@@ -69,6 +69,61 @@ export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
   },
 };
 
+const BUILT_IN_AGENT_TOOL_NAMES = new Set([
+  "listWorkspace",
+  "searchFiles",
+  "runCommand",
+  "readFile",
+  "writeFile",
+  "readFileRange",
+  "getFileInfo",
+  "fileExists",
+  "getWorkspaceInfo",
+  "createDirectory",
+  "summarizeDirectory",
+]);
+
+export function isBuiltInAgentToolStepName(name: unknown): boolean {
+  return typeof name === "string" && BUILT_IN_AGENT_TOOL_NAMES.has(name);
+}
+
+export function countAgentToolStepCalls(messages: unknown[], excludeToolCallId?: string): number {
+  if (!Array.isArray(messages)) return 0;
+
+  let total = 0;
+  for (const message of messages) {
+    if (!message || typeof message !== "object") continue;
+    const candidate = message as { role?: string; parts?: unknown[] };
+    if (candidate.role !== "assistant" || !Array.isArray(candidate.parts)) continue;
+
+    for (const part of candidate.parts) {
+      if (!part || typeof part !== "object") continue;
+      const entry = part as {
+        type?: string;
+        toolName?: string;
+        toolCallId?: string;
+        id?: string;
+      };
+
+      const matchesKnownTool =
+        entry.type === "tool-runCommand" ||
+        entry.type === "tool-listWorkspace" ||
+        entry.type === "tool-searchFiles" ||
+        entry.type === "tool-readFile" ||
+        entry.type === "tool-writeFile" ||
+        (entry.type === "dynamic-tool" && isBuiltInAgentToolStepName(entry.toolName)) ||
+        (typeof entry.type === "string" && entry.type.startsWith("tool-") && isBuiltInAgentToolStepName(entry.type.replace(/^tool-/, "")));
+
+      if (!matchesKnownTool) continue;
+      const toolId = entry.toolCallId ?? entry.id;
+      if (excludeToolCallId && toolId === excludeToolCallId) continue;
+      total += 1;
+    }
+  }
+
+  return total;
+}
+
 /*
  * Only the per-mode profiles. Anything that iterates settings must use this
  * rather than `keyof ModelSettings` — that type also admits non-object keys,
@@ -76,15 +131,21 @@ export const DEFAULT_MODEL_SETTINGS: ModelSettings = {
  */
 export const MODEL_KEYS: readonly ModelKey[] = ["instant", "expert", "coding"];
 
-export type AgentModePreference = "nova-built-in" | "docker";
+export type AgentModePreference = "nova-built-in" | "local" | "docker";
 export const DEFAULT_AGENT_MODE: AgentModePreference = "nova-built-in";
+export const DEFAULT_AGENT_TOOL_STEPS = 12;
+export const DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS = 3600;
 const AGENT_MODE_KEY = "nova_agent_mode_v1";
+const AGENT_TOOL_STEP_LIMIT_KEY = "nova_agent_tool_step_limit_v1";
+const AGENT_COMMAND_TIMEOUT_KEY = "nova_agent_command_timeout_seconds_v1";
 
 export function loadAgentModePreference(): AgentModePreference {
   if (!isBrowser()) return DEFAULT_AGENT_MODE;
   try {
     const raw = window.localStorage.getItem(AGENT_MODE_KEY);
-    return raw === "docker" ? "docker" : "nova-built-in";
+    if (raw === "docker") return "docker";
+    if (raw === "local" && isLocalMode()) return "local";
+    return "nova-built-in";
   } catch {
     return DEFAULT_AGENT_MODE;
   }
@@ -93,10 +154,63 @@ export function loadAgentModePreference(): AgentModePreference {
 export function saveAgentModePreference(mode: AgentModePreference) {
   if (!isBrowser()) return;
   try {
-    window.localStorage.setItem(AGENT_MODE_KEY, mode === "docker" ? "docker" : "nova-built-in");
+    const safeMode = mode === "docker"
+      ? "docker"
+      : mode === "local" && isLocalMode()
+        ? "local"
+        : "nova-built-in";
+    window.localStorage.setItem(AGENT_MODE_KEY, safeMode);
   } catch {
     
   }
+}
+
+export function loadMaxToolSteps(): number {
+  if (!isBrowser()) return DEFAULT_AGENT_TOOL_STEPS;
+  try {
+    const raw = Number(window.localStorage.getItem(AGENT_TOOL_STEP_LIMIT_KEY));
+    if (!Number.isFinite(raw)) return DEFAULT_AGENT_TOOL_STEPS;
+    const clamped = Math.min(Math.max(Math.floor(raw), 1), 100);
+    return clamped;
+  } catch {
+    return DEFAULT_AGENT_TOOL_STEPS;
+  }
+}
+
+export function saveMaxToolSteps(value: number) {
+  if (!isBrowser()) return;
+  try {
+    const safe = Math.min(Math.max(Math.floor(Number(value) || DEFAULT_AGENT_TOOL_STEPS), 1), 100);
+    window.localStorage.setItem(AGENT_TOOL_STEP_LIMIT_KEY, String(safe));
+  } catch {
+    
+  }
+}
+
+export function loadAgentCommandTimeoutSeconds(): number {
+  if (!isBrowser()) return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
+  try {
+    const raw = Number(window.localStorage.getItem(AGENT_COMMAND_TIMEOUT_KEY));
+    if (!Number.isFinite(raw)) return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
+    const clamped = Math.min(Math.max(Math.floor(raw), 1), 3600);
+    return clamped;
+  } catch {
+    return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
+  }
+}
+
+export function saveAgentCommandTimeoutSeconds(value: number) {
+  if (!isBrowser()) return;
+  try {
+    const safe = Math.min(Math.max(Math.floor(Number(value) || DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS), 1), 3600);
+    window.localStorage.setItem(AGENT_COMMAND_TIMEOUT_KEY, String(safe));
+  } catch {
+    
+  }
+}
+
+export function loadAgentCommandTimeoutMs(): number {
+  return loadAgentCommandTimeoutSeconds() * 1000;
 }
 
 const CHATS_KEY = "nova_chats_v1";

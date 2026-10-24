@@ -3,9 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "dev": "next dev",
+    "dev": "node scripts/dev-bootstrap.mjs dev",
     "build": "next build",
-    "start": "next start",
+    "start": "node scripts/dev-bootstrap.mjs start",
     "agent:companion": "node agent-companion/index.mjs",
     "lint": "eslint ."
   },
