@@ -1,37 +1,32 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
+import { normalizePaidCode, PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
 import {
-  Check,
-  ArrowLeft,
-  Clock,
-  AlertTriangle,
-  Send,
-  ExternalLink,
-  Shield,
-  Zap,
-  Globe,
-  Server,
-  Terminal,
-  Layers,
-  Sparkles,
-  ChevronRight,
-  Trash2
-} from "lucide-react";
-import { cn } from "@/lib/utils";
-import {
+  clearPaidTierData,
   getPaidTierClientId,
   getPaidTierData,
-  setPaidTierData,
-  clearPaidTierData,
   getServerMode,
-  setServerMode,
+  refreshPaidTierStatus,
   ServerMode,
-  refreshPaidTierStatus
+  setPaidTierData,
+  setServerMode
 } from "@/lib/paid-tier";
-import { normalizePaidCode, PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-import { DEVELOPER_MODE } from "@/lib/developer-mode";
+import { cn } from "@/lib/utils";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  Check,
+  Clock,
+  ExternalLink,
+  Globe,
+  Send,
+  Server,
+  Shield,
+  Trash2
+} from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 type DialogState = "enter-code" | "paid-user" | "expired";
 type AccountAction = "delete" | "disredeem" | null;
@@ -633,7 +628,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                         <p className="text-xs t-ink-muted mt-0.5">Ideal for short projects & tests</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold t-ink-strong">$5</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">$10</span>
                         <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
@@ -677,7 +672,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                         <p className="text-xs t-ink-muted mt-0.5">Best value for everyday coding & research</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold t-ink-strong">$15</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">$25</span>
                         <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
