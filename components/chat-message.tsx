@@ -52,19 +52,13 @@ type Props = {
   agentActivities?: AgentActivityLog[];
   onRegenerate?: () => void;
   onEdit?: (messageId: string, newText: string) => void;
-  
   isStreaming?: boolean;
-  
+  blurText?: boolean;
   interrupted?: "text";
-  
   disableActions?: boolean;
-  
   animateIn?: boolean;
-  
   branchInfo?: { current: number; total: number };
-  
   onBranchNav?: (direction: "prev" | "next") => void;
-  
   showThinkingContext?: boolean;
   onOpenAttachment?: (file: { name: string; mimeType: string; dataUrl: string }) => void;
 };
@@ -984,7 +978,7 @@ function ThoughtStream({ text, isStreaming }: { text: string; isStreaming: boole
   );
 }
 
-function ThoughtBlock({ data, showContext = false }: { data: any; showContext?: boolean }) {
+function ThoughtBlock({ data }: { data: any }) {
   const status = data?.status;
   const seconds = data?.seconds;
   const isThinking = status === "thinking";
@@ -1539,6 +1533,7 @@ function ChatMessageInner({
   onRegenerate,
   onEdit,
   isStreaming,
+  blurText = false,
   interrupted,
   disableActions,
   animateIn = true,
@@ -1783,11 +1778,12 @@ function ChatMessageInner({
           >
             {renderedMessage.parts.map((part, index) => {
               if (!isUser && part.type === "data-thought") {
+                if (!showThinkingContext) return null;
                 const txt = (part as any)?.data?.text ?? "";
                 if (!hasMeaningfulThoughtText(txt)) return null;
                 return (
                   <div key={`thought-${index}`} className="w-full">
-                    <ThoughtBlock data={(part as any).data} showContext={true} />
+                    <ThoughtBlock data={(part as any).data} />
                   </div>
                 );
               }
@@ -1795,7 +1791,14 @@ function ChatMessageInner({
               if (part.type === "text") {
                 if (isUser) {
                   return (
-                    <span key={index} className="whitespace-pre-wrap">
+                    <span
+                      key={index}
+                      data-message-text
+                      className={cn(
+                        "whitespace-pre-wrap transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+                        blurText && "blur-[5px]"
+                      )}
+                    >
                       {part.text}
                     </span>
                   );
@@ -1818,12 +1821,21 @@ function ChatMessageInner({
                 }
 
                 return (
-                  <CitationsContext.Provider key={index} value={citationResults}>
-                    <StreamingMarkdown
-                      text={linkifyCitations(part.text)}
-                      isStreaming={Boolean(isStreaming)}
-                    />
-                  </CitationsContext.Provider>
+                  <div
+                    key={index}
+                    data-message-text
+                    className={cn(
+                      "transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+                      blurText && "blur-[5px]"
+                    )}
+                  >
+                    <CitationsContext.Provider value={citationResults}>
+                      <StreamingMarkdown
+                        text={linkifyCitations(part.text)}
+                        isStreaming={Boolean(isStreaming)}
+                      />
+                    </CitationsContext.Provider>
+                  </div>
                 );
               }
 
@@ -1831,7 +1843,13 @@ function ChatMessageInner({
                 if (!agentLogParts.includes(part as any)) return null;
                 const toolCallId = "toolCallId" in part ? (part as any).toolCallId : undefined;
                 return (
-                  <div key={toolCallId ?? `${part.type}-${index}`} className="mt-1 w-full">
+                  <div
+                    key={toolCallId ?? `${part.type}-${index}`}
+                    className={cn(
+                      "mt-1 w-full transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+                      blurText && "blur-[5px]"
+                    )}
+                  >
                     <AgentActionPanel
                       part={part}
                       activity={toolCallId ? agentActivities?.find((activity) => activity.id === toolCallId) : undefined}
@@ -1944,6 +1962,7 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
     prev.message === next.message &&
     prev.agentActivities === next.agentActivities &&
     prev.isStreaming === next.isStreaming &&
+    prev.blurText === next.blurText &&
     prev.interrupted === next.interrupted &&
     prev.disableActions === next.disableActions &&
     prev.animateIn === next.animateIn &&
@@ -1956,14 +1975,12 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
 export { ChatMessage };
 
 export function TypingIndicator({
-  isResponding = false,
   isAnalyzingDocuments = false,
   isSearchingWeb = false,
   isDeepThinking = false,
   isActivelyStreaming = false,
   hasReceivedContent = false,
 }: {
-  isResponding?: boolean;
   isAnalyzingDocuments?: boolean;
   isSearchingWeb?: boolean;
   isDeepThinking?: boolean;

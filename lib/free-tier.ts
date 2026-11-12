@@ -209,7 +209,7 @@ async function consumeSubject(subject: string, limit: number): Promise<{ allowed
   }
 }
 
-function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects, _chatId?: string): string[] {
+function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[] {
   /*
    * The quota is tied to the anonymous identity token, never to a client-side
    * chat ID. A user cannot bypass the limit by creating a fresh chat, deleting
@@ -230,7 +230,6 @@ function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects, _chatId?:
  */
 export async function reconcileFreeTierUsage(
   subjects: FreeTierSubjects,
-  chatId: string | undefined,
   minimum: number
 ): Promise<void> {
   if (!Number.isFinite(minimum) || minimum <= 0) return;
@@ -238,7 +237,7 @@ export async function reconcileFreeTierUsage(
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return;
 
-  for (const subject of uniqueSubjects(subjects, chatId)) {
+  for (const subject of uniqueSubjects(subjects)) {
     const key = usageKey(subject);
     await withLock(`free-tier:${subject}`, async () => {
       const now = Date.now();
@@ -261,22 +260,15 @@ export async function reconcileFreeTierUsage(
 }
 
 export async function enforceFreeTierLimit(
-  subjects: FreeTierSubjects,
-  bonusSubject?: string,
-  chatId?: string
+  subjects: FreeTierSubjects
 ): Promise<void> {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) return; // An administrator can explicitly configure an unlimited tier.
-  const effectiveLimit = await hasTelegramBonus(bonusSubject ?? subjects.subject)
+  const effectiveLimit = await hasTelegramBonus(subjects.subject)
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;
 
-  /*
-   * The allowance is per chat: the counter key embeds a hash of `chatId`, so
-   * each conversation gets its own 20 messages and hitting the limit blocks
-   * only that chat for FREE_TIER_BLOCK_DURATION_MS (3 hours).
-   */
-  for (const subject of uniqueSubjects(subjects, chatId)) {
+  for (const subject of uniqueSubjects(subjects)) {
     const result = await consumeSubject(subject, effectiveLimit);
     if (!result.allowed) {
       throw new FreeTierLimitError(`Free tier message limit reached: ${effectiveLimit} messages. Please wait 3 hours for the reset.`);
@@ -294,7 +286,7 @@ async function readSubjectUsage(subject: string): Promise<FreeTierUsage> {
   );
 }
 
-export async function getFreeTierStatus(subjects: FreeTierSubjects, chatId?: string) {
+export async function getFreeTierStatus(subjects: FreeTierSubjects) {
   const limit = await getFreeTierMessageLimit();
   if (limit === 0) {
     return { count: 0, limit: 0, remaining: -1, unlimited: true, blocked: false, blockedUntil: undefined };
@@ -305,11 +297,10 @@ export async function getFreeTierStatus(subjects: FreeTierSubjects, chatId?: str
   }
 
   /*
-   * Report the per-chat count, which is the number that actually gates the next
-   * request in this chat. Including an identity-wide counter here would show a
-   * larger number than the per-chat allowance the user is held to.
+   * Report the identity-scoped count that gates the next request. The anonymous
+   * identity remains stable across chats, so a new conversation gets no reset.
    */
-  const usages = await Promise.all(uniqueSubjects(subjects, chatId).map(readSubjectUsage));
+  const usages = await Promise.all(uniqueSubjects(subjects).map(readSubjectUsage));
   const effectiveLimit = await hasTelegramBonus(subjects.subject)
     ? limit + TELEGRAM_BONUS_MESSAGES
     : limit;

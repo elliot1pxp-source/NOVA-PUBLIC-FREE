@@ -2,7 +2,6 @@
 
 import { ChatView } from "@/components/chat-view";
 import { Chat, NovaSidebar, sidebarHistoryOpenPersist } from "@/components/nova-sidebar";
-import { PaidTierDialog } from "@/components/paid-tier-dialog";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { PAID_TIER_DIALOG_EVENT, refreshPaidTierStatus } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
@@ -29,7 +28,13 @@ import {
     type AgentModePreference,
 } from "@/lib/storage";
 import { cn } from "@/lib/utils";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+
+const PaidTierDialog = dynamic(
+  () => import("@/components/paid-tier-dialog").then((module) => module.PaidTierDialog),
+  { loading: () => null },
+);
 
 
 type Model = "instant" | "expert" | "coding";
@@ -95,7 +100,7 @@ export default function Home() {
   useEffect(() => {
     let cancelled = false;
 
-    (async () => {
+    (() => {
       
       
       
@@ -141,13 +146,8 @@ export default function Home() {
 
       
       
-      try {
-        if (!DEVELOPER_MODE) await refreshPaidTierStatus();
-        await fetchStatus("", "", undefined);
-      } catch (e) {
-        
-        console.warn("Initial status fetch failed:", e);
-      }
+      // Local chat state is enough to render the shell. Status checks run in a
+      // separate effect and should not delay the first interactive screen.
 
       if (!cancelled) {
         hydratedRef.current = true;
@@ -180,7 +180,7 @@ export default function Home() {
     
     
     
-    void fetchStatus("", "", (status) => {
+    void fetchStatus((status) => {
       if (!status?.thinkEffortDefaults) return;
       const defaults = status.thinkEffortDefaults;
       const current = loadModelSettings();
@@ -448,12 +448,12 @@ export default function Home() {
               ))}
             </main>
           </div>
-          {DEVELOPER_MODE ? null : (
+          {!DEVELOPER_MODE && paidTierOpen ? (
             <PaidTierDialog
               isOpen={paidTierOpen}
               onClose={() => setPaidTierOpen(false)}
             />
-          )}
+          ) : null}
         </>
       ) : null}
     </>

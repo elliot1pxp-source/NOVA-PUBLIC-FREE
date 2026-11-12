@@ -66,11 +66,9 @@ export function clearStatusCache(): boolean {
 
 
 
-export async function fetchStatus(clientId: string, chatId: string, onChange?: (data: CachedStatus) => void): Promise<CachedStatus | null> {
+export async function fetchStatus(onChange?: (data: CachedStatus) => void): Promise<CachedStatus | null> {
   const cached = readStatusCache();
   const params = new URLSearchParams();
-  if (clientId) params.set("clientId", clientId);
-  if (chatId) params.set("chatId", chatId);
   if (cached?.version) params.set("version", cached.version);
 
   try {

@@ -3,7 +3,6 @@ import {
   getMaxRedemptions,
   getRedemptionCount,
   getRedeemedUserIds,
-  hasRedeemedCode,
   isCodeExpired,
   normalizePaidCode,
   PaidCode,

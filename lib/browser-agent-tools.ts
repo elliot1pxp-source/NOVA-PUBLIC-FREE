@@ -432,33 +432,6 @@ function buildWorkspaceTree(chatId: string, base = ".") {
   return output.join("\n");
 }
 
-function resolveBrowserCommandTarget(chatId: string, path: string) {
-  const normalized = normalizeBrowserAgentPath(path);
-  const workspace = loadBuiltInAgentWorkspace(chatId);
-  return { normalized, workspace };
-}
-
-function parseCommandArgs(args: string[], options: { allowFlags?: boolean } = {}) {
-  const flags: Record<string, string | boolean> = {};
-  const positionals: string[] = [];
-  for (let index = 0; index < args.length; index += 1) {
-    const arg = args[index];
-    if (options.allowFlags && arg.startsWith("--")) {
-      const key = arg.replace(/^--/, "");
-      const next = args[index + 1];
-      if (next && !next.startsWith("--")) {
-        flags[key] = next;
-        index += 1;
-      } else {
-        flags[key] = true;
-      }
-      continue;
-    }
-    positionals.push(arg);
-  }
-  return { flags, positionals };
-}
-
 function sortLines(text: string, numeric = false) {
   const lines = textToLines(text).filter((line) => line.length > 0 || text.endsWith("\n"));
   return lines.sort((a, b) => (numeric ? Number(a) - Number(b) : a.localeCompare(b))).join("\n");
@@ -471,18 +444,6 @@ function dedupeLines(text: string) {
     if (unique.length === 0 || unique[unique.length - 1] !== line) unique.push(line);
   }
   return unique.join("\n");
-}
-
-function combineTextOperations(text: string, operation: string, extra?: string) {
-  if (operation === "sort") return sortLines(text);
-  if (operation === "uniq") return dedupeLines(text);
-  if (operation === "head") return textToLines(text).slice(0, Number(extra) || 10).join("\n");
-  if (operation === "tail") {
-    const lines = textToLines(text);
-    const count = Number(extra) || 10;
-    return lines.slice(-count).join("\n");
-  }
-  return text;
 }
 
 function updateBuiltInAgentFile(chatId: string, path: string, updater: (current: string) => string) {
@@ -640,7 +601,6 @@ async function fetchUrlPayload(url: string, options: { bypass?: boolean; headers
 }
 
 const PYODIDE_CDN_BASE = "https://cdn.jsdelivr.net/pyodide/v0.26.4/full/";
-let browserPythonRuntimePromise: Promise<any> | null = null;
 
 function parsePythonPackageNames(value: string[] | string | undefined): string[] {
   const list = Array.isArray(value) ? value : typeof value === "string" ? [value] : [];

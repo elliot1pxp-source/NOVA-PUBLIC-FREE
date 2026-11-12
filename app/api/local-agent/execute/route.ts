@@ -80,20 +80,39 @@ export async function POST(request: Request) {
       cwd: workingDirectory,
       env: { ...process.env, SHELL: process.env.SHELL || "/bin/bash" },
       windowsHide: true,
+      detached: process.platform !== "win32",
     });
 
     let stdout = "";
     let stderr = "";
+    const terminate = (signal: NodeJS.Signals) => {
+      if (process.platform !== "win32" && child.pid) {
+        try { process.kill(-child.pid, signal); } catch { child.kill(signal); }
+      } else {
+        child.kill(signal);
+      }
+    };
+
+    const onAbort = () => {
+      terminate("SIGTERM");
+      const forceTimer = setTimeout(() => terminate("SIGKILL"), 1000);
+      forceTimer.unref();
+    };
+    if (request.signal.aborted) onAbort();
+    else request.signal.addEventListener("abort", onAbort, { once: true });
 
     child.stdout?.on("data", (chunk) => { stdout += chunk.toString(); });
     child.stderr?.on("data", (chunk) => { stderr += chunk.toString(); });
 
     const timer = setTimeout(() => {
-      child.kill("SIGTERM");
+      terminate("SIGTERM");
+      const forceTimer = setTimeout(() => terminate("SIGKILL"), 1000);
+      forceTimer.unref();
     }, timeoutMs);
 
     child.on("error", (error) => {
       clearTimeout(timer);
+      request.signal.removeEventListener("abort", onAbort);
       resolve({
         command,
         cwd: cwdInput,
@@ -106,6 +125,7 @@ export async function POST(request: Request) {
 
     child.on("exit", (code, signal) => {
       clearTimeout(timer);
+      request.signal.removeEventListener("abort", onAbort);
       resolve({
         command,
         cwd: cwdInput,

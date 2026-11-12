@@ -107,6 +107,7 @@ export async function agentCompanionRequest<T>(
       },
     });
   } catch {
+    if (init.signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
     throw new Error("NOVA Local Companion is unreachable. Start it on this computer and allow local network access in the browser.");
   }
   const payload = await response.json().catch(() => ({})) as T & { error?: string };
@@ -170,12 +171,14 @@ export async function probeAgentCompanion(): Promise<{ ready: boolean; reason: s
 export async function streamAgentCommand(
   input: { command: string; cwd?: string; timeoutMs?: number },
   onEvent: (event: AgentCommandEvent) => void,
+  signal?: AbortSignal,
 ): Promise<{ command: string; cwd: string; stdout: string; stderr: string; ok: boolean; error?: string }> {
   if (isLocalMode()) {
     const response = await fetch("/api/local-agent/execute", {
       method: "POST",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
+      signal,
       body: JSON.stringify({
         command: input.command,
         cwd: input.cwd ?? ".",
@@ -225,9 +228,11 @@ export async function streamAgentCommand(
         Authorization: `Bearer ${connection.token}`,
         "Content-Type": "application/json",
       },
+      signal,
       body: JSON.stringify({ tool: "runCommand", input }),
     });
   } catch {
+    if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
     throw new Error("NOVA Local Companion is unreachable. Start it on this computer and allow local network access in the browser.");
   }
   if (!response.ok) {

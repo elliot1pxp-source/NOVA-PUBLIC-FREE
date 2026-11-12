@@ -23,7 +23,7 @@ export function getPaidTierData(): PaidTierData | null {
     const data = JSON.parse(raw) as PaidTierData;
     
     if (new Date(data.expiresAt) <= new Date()) {
-      clearPaidTierData();
+      clearPaidTierData(false);
       return null;
     }
     return data;
@@ -39,15 +39,17 @@ export function setPaidTierData(data: PaidTierData) {
   } catch {
     
   }
+  notifyPaidTierChange();
 }
 
-export function clearPaidTierData() {
+export function clearPaidTierData(notify = true) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.removeItem(PAID_TIER_KEY);
   } catch {
     
   }
+  if (notify) notifyPaidTierChange();
 }
 
 export function getPaidTierClientId(): string {
@@ -70,6 +72,11 @@ export function isPaidUser(): boolean {
 
 
 export const PAID_TIER_DIALOG_EVENT = "nova:open-paid-tier-dialog";
+export const PAID_TIER_CHANGE_EVENT = "nova:paid-tier-change";
+
+function notifyPaidTierChange() {
+  if (typeof window !== "undefined") window.dispatchEvent(new Event(PAID_TIER_CHANGE_EVENT));
+}
 
 export function openPaidTierDialog() {
   if (typeof window === "undefined") return;

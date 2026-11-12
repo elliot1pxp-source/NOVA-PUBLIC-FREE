@@ -2,6 +2,7 @@
 
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { normalizePaidCode, PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
+import { DEFAULT_PAID_TIER_PRICES, formatPaidTierPrice, type PaidTierPrices } from "@/lib/paid-tier-pricing";
 import {
   clearPaidTierData,
   getPaidTierClientId,
@@ -46,6 +47,10 @@ const FEATURE_LIST = [
     description: "Unrestricted access to all heavy developer models and flagship architectures."
   },
   {
+    title: "All Themes Included in Paid Tier",
+    description: "Unlock every NOVA theme, including all premium color palettes."
+  },
+  {
     title: "No Subscriptions or Hidden Fees",
     description: "Single one-time payment per code. No credit cards stored, no recurring bills ever."
   }
@@ -55,6 +60,7 @@ const COMPARISON_ROWS = [
   { feature: "Daily Message Quota", free: "20 msgs / 24h", paid: "Unlimited" },
   { feature: "Standard AI Models", free: "Included", paid: "Included" },
   { feature: "Expert & Coding Models", free: "Locked", paid: "Full Access" },
+  { feature: "Themes", free: "Dark & Light", paid: "All Themes" },
   { feature: "Document & Code Deep Analysis", free: "Standard", paid: "Priority" },
   { feature: "Billing Commitment", free: "None", paid: "1-Time Code (No auto-renew)" }
 ];
@@ -76,6 +82,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
   const [accountAction, setAccountAction] = useState<"idle" | "deleting" | "disredeeming">("idle");
   const [accountActionError, setAccountActionError] = useState("");
   const [confirmAction, setConfirmAction] = useState<AccountAction>(null);
+  const [passPrices, setPassPrices] = useState<PaidTierPrices>({ ...DEFAULT_PAID_TIER_PRICES });
 
   // Unconditional so the hooks run before the `if (!isOpen)` early return.
   // The confirmation overlay is nested, so it gets its own trap.
@@ -85,6 +92,27 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
   useFocusTrap(dialogRef, isOpen);
   useFocusTrap(confirmRef, isOpen && confirmAction !== null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    let active = true;
+    void fetch("/api/paid-tier/pricing", { cache: "no-store" })
+      .then((response) => response.ok ? response.json() : null)
+      .then((prices: unknown) => {
+        if (!active || !prices || typeof prices !== "object") return;
+        const value = prices as { sevenDay?: unknown; thirtyDay?: unknown };
+        setPassPrices({
+          sevenDay: typeof value.sevenDay === "number" && Number.isFinite(value.sevenDay) && value.sevenDay >= 0
+            ? value.sevenDay
+            : DEFAULT_PAID_TIER_PRICES.sevenDay,
+          thirtyDay: typeof value.thirtyDay === "number" && Number.isFinite(value.thirtyDay) && value.thirtyDay >= 0
+            ? value.thirtyDay
+            : DEFAULT_PAID_TIER_PRICES.thirtyDay,
+        });
+      })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -535,11 +563,6 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           <div className="space-y-16">
             {/* Header / Pitch */}
             <div className="space-y-4 max-w-2xl">
-              <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md t-panel-4 border t-rule t-ink text-xs font-mono">
-                <span>ONE-TIME ACCESS</span>
-                <span>•</span>
-                <span>NO SUBSCRIPTIONS</span>
-              </div>
               <h1 className="text-3xl sm:text-5xl font-bold tracking-tight t-ink-strong leading-tight">
                 Paid Tier Access to NOVA
               </h1>
@@ -628,7 +651,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                         <p className="text-xs t-ink-muted mt-0.5">Ideal for short projects & tests</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold t-ink-strong">$10</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">{formatPaidTierPrice(passPrices.sevenDay)}</span>
                         <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
@@ -645,6 +668,14 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       <li className="flex items-center gap-2.5">
                         <Check className="w-4 h-4 t-ink-muted shrink-0" />
                         <span>All models unlocked</span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
+                        <span>All themes included</span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
+                        <span>Priority server routing</span>
                       </li>
                     </ul>
                   </div>
@@ -672,7 +703,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                         <p className="text-xs t-ink-muted mt-0.5">Best value for everyday coding & research</p>
                       </div>
                       <div className="text-right">
-                        <span className="text-3xl font-extrabold t-ink-strong">$25</span>
+                        <span className="text-3xl font-extrabold t-ink-strong">{formatPaidTierPrice(passPrices.thirtyDay)}</span>
                         <span className="text-xs t-ink-faint block">one-time</span>
                       </div>
                     </div>
@@ -693,6 +724,10 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       <li className="flex items-center gap-2.5">
                         <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>Priority server routing</span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
+                        <span>All themes included</span>
                       </li>
                     </ul>
                   </div>
@@ -740,23 +775,26 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
 
             {/* Core Pillars */}
             <section className="pt-4">
-              <div className="flex items-center justify-between border-b t-rule pb-3 mb-4">
-                <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
-                  Included With Every Pass
-                </h2>
-                <span className="text-xs t-ink-faint">Simple access · no extras</span>
+              <div className="mb-5 flex flex-col gap-1 border-b t-rule pb-4 sm:flex-row sm:items-end sm:justify-between">
+                <div>
+                  <p className="mb-1 text-[10px] font-semibold uppercase tracking-[0.18em] t-ink-faint">Pass benefits</p>
+                  <h2 className="text-base font-semibold tracking-tight t-ink-strong">
+                    Included With Every Pass
+                  </h2>
+                </div>
+                <span className="text-xs t-ink-faint">Included with both 7-day and 30-day access</span>
               </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-px overflow-hidden rounded-2xl border t-rule t-panel">
-                {FEATURE_LIST.map((feat, i) => (
-                  <div key={i} className="relative flex min-h-[150px] flex-col justify-between t-panel-4-glass-80 p-5 transition-colors hover:bg-[var(--theme-panel-4)]">
-                    <div className="flex items-center justify-between gap-3">
-                      <Check className="h-4 w-4 t-ink-faint" />
-                    </div>
-                    <div className="space-y-1.5">
-                      <h3 className="text-sm font-semibold t-ink-strong">{feat.title}</h3>
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {FEATURE_LIST.map((feat) => (
+                  <article
+                    key={feat.title}
+                    className="group rounded-2xl border t-rule t-panel-4-glass-60 p-5 transition-all hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/70"
+                  >
+                    <div className="min-w-0 space-y-1.5">
+                      <h3 className="text-sm font-semibold leading-snug t-ink-strong">{feat.title}</h3>
                       <p className="text-xs leading-relaxed t-ink-muted">{feat.description}</p>
                     </div>
-                  </div>
+                  </article>
                 ))}
               </div>
             </section>

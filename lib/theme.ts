@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useSyncExternalStore } from "react";
+import { clearPaidTierData, getPaidTierExpiryDate, isPaidUser, openPaidTierDialog, PAID_TIER_CHANGE_EVENT } from "@/lib/paid-tier";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 
 /**
  * Theme registry and store.
@@ -1790,7 +1792,7 @@ export function getTheme(): string {
   if (typeof window === "undefined") return DEFAULT_THEME;
   try {
     const stored = window.localStorage.getItem(THEME_STORAGE_KEY);
-    if (isThemeId(stored)) return stored;
+    if (isThemeId(stored) && (isFreeTheme(stored) || hasPaidThemeAccess())) return stored;
     return DEFAULT_THEME;
   } catch {
     return DEFAULT_THEME;
@@ -1800,13 +1802,21 @@ export function getTheme(): string {
 /** No-ops on an unknown id, and never throws in private-mode browsers. */
 export function setTheme(id: string): boolean {
   if (typeof window === "undefined") return false;
-  if (!isThemeId(id)) return false;
+  if (!isThemeId(id) || (!isFreeTheme(id) && !hasPaidThemeAccess())) return false;
   try {
     window.localStorage.setItem(THEME_STORAGE_KEY, id);
   } catch {
     // Storage unavailable; the DOM change in applyTheme() still lands.
   }
   return true;
+}
+
+function isFreeTheme(id: string): boolean {
+  return id === "dark" || id === "light";
+}
+
+export function hasPaidThemeAccess(): boolean {
+  return DEVELOPER_MODE || isPaidUser();
 }
 
 /**
@@ -1897,6 +1907,7 @@ function armSwitchWindow(): void {
 export function applyTheme(id: string): void {
   if (typeof document === "undefined") return;
   if (!isThemeId(id)) return;
+  if (!isFreeTheme(id) && !hasPaidThemeAccess()) id = DEFAULT_THEME;
 
   const entry = THEME_RUNTIME[THEME_IDS.indexOf(id)];
   if (!entry) return;
@@ -1940,7 +1951,10 @@ function themeInitScriptSource(): string {
     allTokens +
     ";" +
     "var s=null;try{s=localStorage.getItem(k)}catch(x){}" +
-    "var i=t.map(function(e){return e[0]}).indexOf(s);if(i<0)i=" +
+    "var i=t.map(function(e){return e[0]}).indexOf(s);" +
+    `if(i>1&&!${DEVELOPER_MODE}){var p=null;try{p=JSON.parse(localStorage.getItem('nova_paid_tier_v1')||'null')}catch(x){}` +
+    "if(!p||!p.expiresAt||new Date(p.expiresAt)<=new Date())i=-1}" +
+    "if(i<0)i=" +
     fallbackIndex +
     ";" +
     "var d=document.documentElement,e=t[i],v=e[3];" +
@@ -2004,6 +2018,7 @@ function subscribeTheme(callback: () => void): () => void {
 
   window.addEventListener("storage", onStorage);
   window.addEventListener(THEME_CHANGE_EVENT, onCustomEvent);
+  window.addEventListener(PAID_TIER_CHANGE_EVENT, onCustomEvent);
 
   const channel = getBroadcastChannel();
   if (channel) {
@@ -2013,6 +2028,7 @@ function subscribeTheme(callback: () => void): () => void {
   return () => {
     window.removeEventListener("storage", onStorage);
     window.removeEventListener(THEME_CHANGE_EVENT, onCustomEvent);
+    window.removeEventListener(PAID_TIER_CHANGE_EVENT, onCustomEvent);
     if (channel) {
       channel.removeEventListener("message", onCustomEvent);
     }
@@ -2036,6 +2052,20 @@ export function useTheme(): UseThemeResult {
     getThemeSnapshot,
     getServerThemeSnapshot
   );
+  const paidAccess = useSyncExternalStore(subscribeTheme, hasPaidThemeAccess, () => DEVELOPER_MODE);
+
+  useEffect(() => {
+    if (!paidAccess || DEVELOPER_MODE) return;
+    const expiresAt = getPaidTierExpiryDate();
+    if (!expiresAt) return;
+    const delay = expiresAt.getTime() - Date.now();
+    if (delay <= 0) {
+      clearPaidTierData();
+      return;
+    }
+    const timeout = window.setTimeout(() => clearPaidTierData(), delay);
+    return () => window.clearTimeout(timeout);
+  }, [paidAccess]);
 
   // Re-applies data-theme on client mount / updates to protect against Dev Mode StrictMode remounts.
   useLayoutEffect(() => {
@@ -2044,6 +2074,10 @@ export function useTheme(): UseThemeResult {
 
   const select = useCallback((id: string) => {
     if (!isThemeId(id)) return;
+    if (!isFreeTheme(id) && !hasPaidThemeAccess()) {
+      openPaidTierDialog();
+      return;
+    }
     setTheme(id);
     applyTheme(id);
 

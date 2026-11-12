@@ -122,7 +122,7 @@ export default function MaintenanceGate({ children }: { children: ReactNode }) {
   
   
   if (!checked) {
-    return <div className="fixed inset-0 t-canvas" aria-hidden />;
+    return <>{children}</>;
   }
 
   

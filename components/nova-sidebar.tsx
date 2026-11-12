@@ -1,6 +1,5 @@
 "use client";
 
-import { SettingsDialog } from "@/components/settings-dialog";
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
@@ -26,8 +25,13 @@ import {
     X,
 } from "lucide-react";
 import Image from "next/image";
+import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 
+const SettingsDialog = dynamic(
+  () => import("@/components/settings-dialog").then((module) => module.SettingsDialog),
+  { loading: () => null },
+);
 export type Chat = {
   id: string;
   title: string;
@@ -558,11 +562,6 @@ export function NovaSidebar({
     });
   };
 
-  const toggleSelectAll = () => {
-    const allIds = new Set(chats.map((c) => c.id));
-    setSelectedChatIds(allIds);
-  };
-
   const deselectAll = () => {
     setSelectedChatIds(new Set());
   };
@@ -722,9 +721,13 @@ export function NovaSidebar({
       )}
 
       {}
-      {historyOpen && (
+      {isMobile && (
         <div
-          className="fixed inset-0 t-scrim-soft backdrop-blur-sm z-30 md:hidden animate-in fade-in duration-200"
+          aria-hidden="true"
+          className={cn(
+            "fixed inset-0 t-scrim-soft backdrop-blur-sm z-30 md:hidden transition-opacity duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+            historyOpen ? "opacity-100" : "pointer-events-none opacity-0"
+          )}
           onClick={() => onHistoryOpenChange(false)}
         />
       )}
@@ -738,7 +741,7 @@ export function NovaSidebar({
         }}
         className={cn(
           "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full t-surface-glass md:bg-[color-mix(in_srgb,var(--theme-surface)_90%,transparent)] border-r t-rule-soft backdrop-blur-xl will-change-[width,transform] select-none transform-gpu",
-          isResizing ? "transition-none" : "transition-[width,min-width,transform,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
+          isResizing ? "transition-none" : "transition-[width,min-width,translate,opacity] duration-300 ease-[cubic-bezier(0.32,0.72,0,1)]",
           historyOpen
             ? "translate-x-0 opacity-100"
             : "-translate-x-full md:translate-x-0 opacity-0 md:opacity-100 overflow-hidden border-none"
@@ -1083,7 +1086,7 @@ export function NovaSidebar({
       </aside>
 
       {}
-      <SettingsDialog
+      {settingsOpen ? <SettingsDialog
         isOpen={settingsOpen}
         onClose={() => setSettingsOpen(false)}
         settings={modelSettings}
@@ -1092,7 +1095,7 @@ export function NovaSidebar({
         onAgentModeChange={onAgentModeChange}
         onDeleteAllChats={onDeleteAllChats}
         onDeleteAllFiles={() => clearClientCaches()}
-      />
+      /> : null}
 
       <ThemeSwitcher
         open={themeOpen}

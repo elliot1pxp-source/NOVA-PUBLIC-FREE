@@ -44,6 +44,12 @@ type Props = {
 
 type ActiveModelTab = "instant" | "expert" | "coding";
 
+const SETTINGS_SECTION_LINKS = [
+  ["model-settings", "Models"],
+  ["agent-settings", "Agent"],
+  ["data-settings", "Data & reset"],
+] as const;
+
 export function SettingsDialog({
   isOpen,
   onClose,
@@ -65,12 +71,16 @@ export function SettingsDialog({
   const [agentStatus, setAgentStatus] = useState<AgentCompanionStatus | null>(null);
   const [agentBusy, setAgentBusy] = useState(false);
   const [agentMessage, setAgentMessage] = useState("");
+  const [appRestartBusy, setAppRestartBusy] = useState(false);
+  const [appRestartMessage, setAppRestartMessage] = useState("");
   const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
   const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
 
   // Hooks must run before the early return below, so this stays unconditional.
   const dialogRef = useRef<HTMLDivElement | null>(null);
+  const sectionLinksRef = useRef<HTMLElement | null>(null);
+  const [showStickySectionLinks, setShowStickySectionLinks] = useState(false);
   useFocusTrap(dialogRef, isOpen);
 
   useEffect(() => {
@@ -81,6 +91,28 @@ export function SettingsDialog({
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
   }, [isOpen, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      setShowStickySectionLinks(false);
+      return;
+    }
+
+    const scrollContainer = dialogRef.current;
+    const sectionLinks = sectionLinksRef.current;
+    if (!scrollContainer || !sectionLinks || typeof IntersectionObserver === "undefined") return;
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setShowStickySectionLinks(!entry.isIntersecting);
+    }, {
+      root: scrollContainer,
+      rootMargin: "-64px 0px 0px 0px",
+      threshold: 0,
+    });
+
+    observer.observe(sectionLinks);
+    return () => observer.disconnect();
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -141,7 +173,7 @@ export function SettingsDialog({
 
   const currentParams = settings[activeTab];
   /*
-   * Scoped to the active profile: Genereal, Expert and Coding each keep their own
+   * Scoped to the active profile: General, Expert and Coding each keep their own
    * switch. When off, the sliders below still show the stored values but are
    * inert, and that model's chat requests omit them so the provider's own
    * defaults apply. Absent means on, so stored settings from before this flag
@@ -299,6 +331,43 @@ export function SettingsDialog({
     }
   };
 
+  const handleLocalAppRestart = async () => {
+    setAppRestartBusy(true);
+    setAppRestartMessage("");
+    try {
+      const response = await fetch("/api/local/restart", {
+        method: "POST",
+        cache: "no-store",
+        headers: { "X-NOVA-Local-Restart": "1" },
+      });
+      const payload = await response.json().catch(() => ({})) as { restarting?: boolean; error?: string };
+      if (!response.ok || !payload.restarting) {
+        throw new Error(payload.error || "Could not restart the local app.");
+      }
+
+      setAppRestartMessage("Restarting NOVA and loading the latest .env values…");
+      await new Promise((resolve) => window.setTimeout(resolve, 1200));
+
+      for (let attempt = 0; attempt < 120; attempt += 1) {
+        try {
+          const health = await fetch("/api/local/restart", { cache: "no-store" });
+          if (health.ok || health.status === 403) {
+            window.location.reload();
+            return;
+          }
+        } catch {
+          // The local server is between processes. Keep waiting for its restart.
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 500));
+      }
+
+      throw new Error("NOVA did not come back online. Check the terminal running npm run dev.");
+    } catch (error) {
+      setAppRestartBusy(false);
+      setAppRestartMessage(error instanceof Error ? error.message : "Could not restart the local app.");
+    }
+  };
+
   const handleAgentWorkspaceSave = async () => {
     const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
     setAgentBusy(true);
@@ -336,64 +405,123 @@ export function SettingsDialog({
       aria-label="NOVA settings"
     >
       {/* Top Sticky Navigation Bar */}
-      <header className="sticky top-0 z-40 bg-transparent px-6 sm:px-12 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b t-rule bg-[color-mix(in_srgb,var(--theme-canvas-deep)_88%,transparent)] px-4 py-3 backdrop-blur-xl sm:flex-nowrap sm:px-8">
+        <div className="flex min-w-0 items-center gap-3">
           <button
             type="button"
             onClick={onClose}
-            className="flex items-center gap-2 px-3.5 py-2 rounded-xl t-panel-4-glass-80 hover:bg-[var(--theme-panel)] t-ink hover:text-[var(--theme-ink-strong)] border t-rule shadow-lg shadow-[color:var(--theme-shadow-soft)] text-xs font-medium transition-all"
+            className="inline-flex shrink-0 items-center gap-2 rounded-xl border t-rule t-panel-4-glass-80 px-3 py-2 text-xs font-medium t-ink shadow-sm transition-colors hover:bg-[var(--theme-panel)] hover:text-[var(--theme-ink-strong)]"
           >
             <ArrowLeft className="w-4 h-4" />
             <span>Back to Chat</span>
           </button>
-          <div className="h-4 w-px bg-[var(--theme-rule)]/60 hidden sm:block" />
-          <span className="text-xs font-semibold uppercase tracking-widest t-ink-muted hidden sm:inline-block">
-            Workspace Configuration
+          <div className="hidden h-5 w-px bg-[var(--theme-rule)]/60 sm:block" />
+          <span className="truncate text-sm font-semibold t-ink-strong">
+            Workspace
           </span>
         </div>
 
-        <div className="flex items-center gap-3">
+        <nav
+          aria-label="Settings sections"
+          aria-hidden={!showStickySectionLinks}
+          className={cn(
+            "absolute left-4 right-4 top-[calc(100%+0.5rem)] z-50 flex justify-center gap-2 overflow-x-auto rounded-2xl border t-rule t-panel-4-glass-80 p-2 shadow-lg backdrop-blur-xl transition-[opacity,transform] duration-200 ease-out sm:left-1/2 sm:right-auto sm:top-1/2 sm:z-auto sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none motion-reduce:transition-none",
+            showStickySectionLinks
+              ? "translate-y-0 opacity-100 sm:-translate-x-1/2 sm:-translate-y-1/2"
+              : "pointer-events-none -translate-y-1 opacity-0 sm:-translate-x-1/2 sm:-translate-y-[calc(50%+0.25rem)]",
+          )}
+        >
+          {SETTINGS_SECTION_LINKS.map(([sectionId, label]) => (
+            <button
+              key={sectionId}
+              type="button"
+              tabIndex={showStickySectionLinks ? 0 : -1}
+              onClick={() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+              className="shrink-0 rounded-full border t-rule t-panel-4-glass-50 px-3 py-1.5 text-xs font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)]"
+            >
+              {label}
+            </button>
+          ))}
+        </nav>
+
+        <div className="hidden items-center gap-2 text-xs t-ink-faint sm:flex">
+          <Check className="h-3.5 w-3.5 t-success" />
+          <span>Saved automatically</span>
         </div>
       </header>
 
       {/* Main Settings Page Container */}
-      <main className="flex-1 max-w-5xl w-full mx-auto px-6 sm:px-12 py-10 sm:py-16 space-y-12">
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-9 px-4 py-7 sm:space-y-10 sm:px-8 sm:py-10">
         {/* Page Title / Heading */}
-        <div className="space-y-3">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-md t-panel-4 border t-rule t-ink text-xs font-mono">
-            <span>PREFERENCES</span>
-            <span>•</span>
-            <span>PARAMETERS</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-bold tracking-tight t-ink-strong">
-            Model & Workspace Settings
+        <div className="space-y-3 sm:space-y-4">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.18em] t-ink-faint">Personalize NOVA</p>
+          <h1 className="text-3xl font-bold tracking-tight t-ink-strong sm:text-4xl">
+            Settings
           </h1>
-          <p className="text-base t-ink-muted max-w-2xl leading-relaxed">
-            Tune generation hyperparameters for each model profile, adjust token output caps, and manage your browser storage data.
+          <p className="max-w-2xl text-sm leading-relaxed t-ink-muted sm:text-base">
+            Adjust how NOVA responds, configure agent tools, and manage data saved in this browser.
           </p>
+          <nav ref={sectionLinksRef} aria-label="Settings sections" className="flex flex-wrap gap-2 pt-2">
+            {SETTINGS_SECTION_LINKS.map(([sectionId, label]) => (
+              <button
+                key={sectionId}
+                type="button"
+                onClick={() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                className="rounded-full border t-rule t-panel-4-glass-50 px-3.5 py-1.5 text-xs font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)]"
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
         </div>
 
+        {localAgentEnabled && (
+          <section className="rounded-2xl border t-rule t-panel-4-glass-50 p-5 sm:p-6 space-y-4">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+              <div className="space-y-1">
+                <h2 className="text-sm font-semibold t-ink-strong">Restart local NOVA</h2>
+                <p className="max-w-2xl text-xs leading-relaxed t-ink-muted">
+                  Restart the local app to reload changes from .env. The page will reconnect automatically when NOVA is ready.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleLocalAppRestart}
+                disabled={appRestartBusy}
+                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl t-ink-strong-fill px-4 py-2.5 text-xs font-semibold t-ink-inverse transition-opacity disabled:cursor-wait disabled:opacity-60"
+              >
+                {appRestartBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                {appRestartBusy ? "Restarting…" : "Restart local app"}
+              </button>
+            </div>
+            {appRestartMessage && (
+              <p className="text-xs t-ink-muted" role="status">{appRestartMessage}</p>
+            )}
+          </section>
+        )}
+
         {/* Section 1: Model Hyperparameters */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between border-b t-rule pb-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
-              Model Profiles & Hyperparameters
-            </h2>
-            <span className="text-xs t-ink-faint">Auto-saved to local browser storage</span>
+        <section id="model-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+          <div className="flex flex-col gap-1 border-b t-rule pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Model behavior</h2>
+              <p className="mt-1 text-xs t-ink-muted">Choose a profile and tune its generation limits.</p>
+            </div>
+            <span className="text-xs t-ink-faint">Saved in this browser</span>
           </div>
 
           {/* Model Profile Switcher */}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             {MODEL_KEYS.map((key) => {
               const meta = {
-                instant: { Icon: Zap, title: "Genereal", blurb: "Low-latency, lightweight reasoning for rapid day-to-day conversation." },
+                instant: { Icon: Zap, title: "General", blurb: "Fast, lightweight reasoning for everyday conversations." },
                 expert: { Icon: Shield, title: "Expert", blurb: "Deep analytical reasoning and rigorous multi-step problem solving." },
                 coding: { Icon: Code2, title: "Coding", blurb: "Optimized for code generation, architectural analysis, and debugging." },
               }[key];
               const Icon = meta.Icon;
               // Surfaced on every card because the toggle below only reflects
               // the selected profile; without this you cannot tell that Expert
-              // and Coding are configured differently from Genereal.
+              // and Coding are configured differently from General.
               const profileEnabled = settings[key].customParamsEnabled ?? true;
               return (
                 <button
@@ -536,9 +664,10 @@ export function SettingsDialog({
           </div>
         </section>
 
-        <section className="space-y-6">
-          <div className="flex items-center justify-between border-b t-rule pb-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">Agent Mode</h2>
+        <section id="agent-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+          <div className="border-b t-rule pb-3">
+            <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Agent tools</h2>
+            <p className="mt-1 text-xs t-ink-muted">Select where agent commands run and configure their limits.</p>
           </div>
 
           <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
@@ -830,12 +959,13 @@ export function SettingsDialog({
         </section>
 
         {/* Section 2: Storage & Workspace Management */}
-        <section className="space-y-6">
-          <div className="flex items-center justify-between border-b t-rule pb-3">
-            <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
-              Data Management & Reset
-            </h2>
-            <span className="text-xs t-ink-faint">Client-Side Persistence</span>
+        <section id="data-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+          <div className="flex flex-col gap-1 border-b t-rule pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
+            <div>
+              <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Data & reset</h2>
+              <p className="mt-1 text-xs t-ink-muted">Manage saved files, browser caches, and conversation history.</p>
+            </div>
+            <span className="text-xs t-ink-faint">Stored on this device</span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -847,7 +977,7 @@ export function SettingsDialog({
                   <h3 className="text-sm font-semibold">Reset Parameters</h3>
                 </div>
                 <p className="text-xs t-ink-muted leading-relaxed">
-                  Restore default temperature and token caps across Genereal, Expert, and Coding modes.
+                  Restore default temperature and token caps across General, Expert, and Coding modes.
                 </p>
               </div>
 

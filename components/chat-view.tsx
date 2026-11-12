@@ -25,7 +25,7 @@ import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
 import { useChat } from "@ai-sdk/react";
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls, type UIMessage } from "ai";
-import { AlertTriangle, Check, Code2, Ghost, Send, Shield, Zap } from "lucide-react";
+import { AlertTriangle, Check, Code2, Eye, EyeOff, Ghost, Send, Shield, Zap } from "lucide-react";
 import Image from "next/image";
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type TouchEvent, type WheelEvent } from "react";
 import { ChatInput, PendingAttachment, type MessageAttachmentPreview } from "./chat-input";
@@ -135,8 +135,10 @@ function ModelSwitcher({
             }}
             aria-pressed={isActive}
             className={cn(
-              "flex items-center rounded-full text-[11px] sm:text-xs font-medium transition-all duration-200 select-none",
-              compact ? "gap-1 px-3 py-1.5 sm:px-4 sm:py-1.5" : "gap-1.5 px-3 py-1.5 sm:px-4 sm:py-2",
+              "flex items-center rounded-full font-medium transition-all duration-200 select-none",
+              compact
+                ? "gap-0.5 px-2 py-1.5 text-[10px] md:gap-1 md:px-4 md:py-1.5 md:text-xs"
+                : "gap-1.5 px-3 py-1.5 text-[11px] sm:px-4 sm:py-2 sm:text-xs",
               isActive
                 ? "t-fill-15 t-ink-strong shadow-inner border t-line-20"
                 : isLocked
@@ -350,13 +352,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const handledAgentToolCallsRef = useRef(new Set<string>());
   const [activeNavId, setActiveNavId] = useState<string | undefined>(undefined);
   const [input, setInput] = useState("");
+  const [blurMessages, setBlurMessages] = useState(false);
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [agentMode, setAgentMode] = useState(false);
   const [agentCheckPending, setAgentCheckPending] = useState(false);
-  const [requestFeatures, setRequestFeatures] = useState({ deepThink: false, webSearch: false, agentMode: false });
   const [agentActivities, setAgentActivities] = useState<AgentActivity[]>([]);
   const [pendingAgentToolCount, setPendingAgentToolCount] = useState(0);
+  const pendingAgentToolCallsRef = useRef(new Set<string>());
+  const agentToolAbortControllersRef = useRef(new Map<string, AbortController>());
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
 
   /*
@@ -403,8 +407,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const refreshFreeTierStatus = useCallback(async () => {
     try {
-      const query = chatId ? `?chatId=${encodeURIComponent(chatId)}` : "";
-      const response = await fetch(`/api/free-tier${query}`, { credentials: "include", cache: "no-store" });
+      const response = await fetch("/api/free-tier", { credentials: "include", cache: "no-store" });
       if (!response.ok) throw new Error("Usage status unavailable");
       const status = await response.json();
       setFreeTierStatus(status);
@@ -416,7 +419,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       setFreeTierStatusError("Usage status unavailable");
       setFreeTierStatusLoaded(true);
     }
-  }, [chatId]);
+  }, []);
 
   const handleTelegramJoin = useCallback(() => {
     window.open("https://t.me/+Fv7JwuwKhcU2Zjdl", "_blank", "noopener,noreferrer");
@@ -431,10 +434,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       let cancelled = false;
       void fetch("/api/free-tier/telegram-bonus", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
         credentials: "include",
         cache: "no-store",
-        body: JSON.stringify({ chatId }),
       })
         .then(async (response) => {
           const data = await response.json().catch(() => ({}));
@@ -455,7 +456,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     }
     const timer = window.setTimeout(() => setTelegramCountdown((value) => value === null ? null : value - 1), 1000);
     return () => window.clearTimeout(timer);
-  }, [chatId, clientId, refreshFreeTierStatus, telegramCountdown]);
+  }, [clientId, refreshFreeTierStatus, telegramCountdown]);
 
   const initialMessages = useRef(loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
@@ -543,7 +544,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       ? { thinkEffort: modelSettings.thinkEffort }
       : modelSettings;
     return {
-      chatId,
       model,
       deepThink,
       webSearch,
@@ -668,6 +668,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         return;
       }
       handledAgentToolCallsRef.current.add(toolCallId);
+      pendingAgentToolCallsRef.current.add(toolCallId);
+      const abortController = new AbortController();
+      agentToolAbortControllersRef.current.set(toolCallId, abortController);
       const input = "input" in toolCall ? toolCall.input : {};
       const inputRecord = input && typeof input === "object" ? input as Record<string, unknown> : {};
       const command = typeof inputRecord.command === "string"
@@ -705,12 +708,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               } else {
                 updateAgentActivity(toolCallId, { status: "error", error: event.error });
               }
-            });
+            }, abortController.signal);
           } else {
             output = await agentCompanionRequest<unknown>(
               "/execute",
               loadAgentCompanionConnection(),
-              { method: "POST", body: JSON.stringify({ tool: toolName, input }) },
+              { method: "POST", body: JSON.stringify({ tool: toolName, input }), signal: abortController.signal },
             );
             const result = output as Record<string, unknown>;
             updateAgentActivity(toolCallId, {
@@ -725,8 +728,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           output = { ...inputRecord, ok: false, error: message };
           updateAgentActivity(toolCallId, { status: "error", error: message });
         }
-        agentToolOutputRef.current?.(toolName, toolCallId, output);
-        setPendingAgentToolCount((count) => Math.max(0, count - 1));
+        try {
+          agentToolOutputRef.current?.(toolName, toolCallId, output);
+        } finally {
+          pendingAgentToolCallsRef.current.delete(toolCallId);
+          agentToolAbortControllersRef.current.delete(toolCallId);
+          setPendingAgentToolCount((count) => Math.max(0, count - 1));
+        }
       })();
     },
     sendAutomaticallyWhen: ({ messages }) =>
@@ -780,6 +788,54 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     setIsAutoRetrying(false);
     setAgentActivities([]);
   }, [status, pendingAgentToolCount, messages]);
+
+  useEffect(() => {
+    if (status !== "error") return;
+
+    setMessages((current) => {
+      let changed = false;
+      const repaired = current.map((message) => {
+        if (message.role !== "assistant") return message;
+
+        let messageChanged = false;
+        const parts = (message.parts as any[]).flatMap((part) => {
+          const staticToolName = typeof part?.type === "string" && part.type.startsWith("tool-")
+            ? part.type.slice("tool-".length)
+            : "";
+          const toolName = part?.type === "dynamic-tool" ? part.toolName : staticToolName;
+          if (!isSupportedBuiltInAgentToolName(toolName)) return [part];
+
+          if (part.state === "input-streaming") {
+            changed = true;
+            messageChanged = true;
+            return [];
+          }
+
+          if (
+            part.state === "input-available" &&
+            typeof part.toolCallId === "string" &&
+            !pendingAgentToolCallsRef.current.has(part.toolCallId)
+          ) {
+            changed = true;
+            messageChanged = true;
+            return [{
+              ...part,
+              state: "output-error",
+              errorText: "Tool execution did not complete because the response stream ended. Please retry.",
+            }];
+          }
+
+          return [part];
+        });
+
+        return messageChanged ? { ...message, parts } : message;
+      });
+
+      return changed
+        ? repaired.filter((message) => message.role !== "assistant" || message.parts.length > 0)
+        : current;
+    });
+  }, [status, setMessages]);
 
   agentToolOutputRef.current = (toolName, toolCallId, output) => {
     addToolOutput({ tool: toolName as never, toolCallId, output } as never);
@@ -910,7 +966,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [messages, handleFirstTokenSeen]);
 
   const startAttempt = useCallback(async (attemptTimeout: number) => {
-    const attempt = ++retryAttemptRef.current;
+    retryAttemptRef.current += 1;
     clearStreamTimer();
     firstTokenReceivedRef.current = false;
     streamTimerRef.current = setTimeout(() => {
@@ -996,8 +1052,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     suppressingErrorRef.current = false;
     stoppedMidGenerationRef.current = true;
     setIsAutoRetrying(false);
-    setPendingAgentToolCount(0);
-    setAgentActivities([]);
+    for (const controller of agentToolAbortControllersRef.current.values()) controller.abort();
     const lastAssistant = [...messagesRef.current]
       .reverse()
       .find((m) => m.role === "assistant");
@@ -1018,7 +1073,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     let cancelled = false;
     const load = async () => {
       try {
-        const status = await fetchStatus(clientId, chatId);
+        const status = await fetchStatus();
         if (cancelled) return;
         if (!status) {
           setWelcomeSubtitleLoaded(true);
@@ -1046,7 +1101,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => {
       cancelled = true;
     };
-  }, [clientId, chatId, refreshFreeTierStatus]);
+  }, [refreshFreeTierStatus]);
 
   // Reveal the landing screen only once both values have settled...
   useEffect(() => {
@@ -1612,7 +1667,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   }, [existingFiles]);
 
   const handleSubmit = async () => {
-    if ((!input.trim() && attachments.length === 0) || isLoading) return;
+    if ((!input.trim() && attachments.length === 0) || isLoading || pendingAgentToolCallsRef.current.size > 0) return;
 
     if (!hasPaidAccessRef.current) {
       const currentUsage = freeTierStatus;
@@ -1635,7 +1690,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
     const text = input;
     const pending = attachments;
-    setRequestFeatures({ deepThink, webSearch, agentMode });
     setInput("");
     setAttachments([]);
     setAttachmentError("");
@@ -1735,7 +1789,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }));
 
       setMessages([...messages.slice(0, idx), editedMessage]);
-      setRequestFeatures({ deepThink, webSearch, agentMode });
 
       startRegenerateWithRetry(undefined, { retryable: true, editedMessageId: newVersionId });
     },
@@ -1953,13 +2006,13 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         [groupId]: baseGroup,
       }));
 
-      setRequestFeatures({ deepThink, webSearch, agentMode });
       startRegenerateWithRetry({ messageId });
     },
     [branchGroups, deepThink, isLoading, messages, startRegenerateWithRetry, webSearch]
   );
 
   const isEmpty = messages.length === 0;
+  const showModelSelector = !(isMobile && sidebarOpen);
 
   return (
     <div ref={chatViewRef} className={cn("relative flex flex-col h-full w-full t-ink overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "t-canvas-alt t-selection-soft-alt" : "t-canvas-deep t-selection-soft")}>
@@ -2105,63 +2158,53 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             </p>
 </div>
         </div>
-        <div
-          className={cn(
-            "absolute bottom-[calc(0.75rem+env(safe-area-inset-bottom))] right-3 z-20 flex items-center gap-1.5",
-            landingConfigReady ? "nova-welcome-stagger-4" : "invisible"
-          )}>
-          <Image
-            src="/Logo_of_the_True_Crime_Community.png"
-            alt="True Crime Community"
-            width={40}
-            height={40}
-            loading="eager"
-            className="h-9 w-9 object-contain"
-          />
-          <Image
-            src="/1673.avif"
-            alt="Community icon"
-            width={40}
-            height={40}
-            loading="eager"
-            className="h-9 w-9 rounded-full object-cover"
-          />
-        </div>
         </>
       ) : (
         <>
           
           {/* Floating Model Switcher & Temporary Badge */}
-          {!(isMobile && sidebarOpen) && (
-            <div
-              className={cn(
-                "absolute top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-40 flex -translate-x-1/2 items-center justify-center gap-2",
-                shouldRiseSelector && "nova-model-selector-rise"
-              )}
-              style={selectorRiseDistance === null ? undefined : ({ "--selector-rise-distance": `${selectorRiseDistance}px` } as CSSProperties)}
-              onAnimationEnd={(event) => {
-                if (event.animationName === "nova-model-selector-rise") {
-                  setShouldRiseSelector(false);
-                }
-              }}
-            >
-              <div className="pointer-events-auto">
-                <ModelSwitcher
-                  model={model}
-                  hasPaidAccess={hasPaidAccess}
-                  onModelChange={onModelChange}
-                  compact
-                />
-              </div>
-
-              {temporaryMode && (
-                <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full t-badge border t-badge-rule backdrop-blur-md text-[11px] font-medium t-badge-ink shadow-lg animate-in fade-in duration-200 pointer-events-auto">
-                  <Ghost className="w-3.5 h-3.5 t-badge-ink" />
-                  <span>Temporary</span>
-                </div>
-              )}
+          <div
+            aria-hidden={!showModelSelector}
+            inert={!showModelSelector}
+            className={cn(
+              "fixed top-[max(1rem,env(safe-area-inset-top))] left-1/2 z-50 flex -translate-x-1/2 items-center justify-center gap-1 transition-opacity duration-200 ease-out motion-reduce:transition-none md:absolute",
+              showModelSelector ? "opacity-100" : "pointer-events-none opacity-0",
+              showModelSelector && shouldRiseSelector && "nova-model-selector-rise"
+            )}
+            style={selectorRiseDistance === null ? undefined : ({ "--selector-rise-distance": `${selectorRiseDistance}px` } as CSSProperties)}
+            onAnimationEnd={(event) => {
+              if (event.animationName === "nova-model-selector-rise") {
+                setShouldRiseSelector(false);
+              }
+            }}
+          >
+            <div className="pointer-events-auto">
+              <ModelSwitcher
+                model={model}
+                hasPaidAccess={hasPaidAccess}
+                onModelChange={onModelChange}
+                compact
+              />
             </div>
-          )}
+
+            {temporaryMode && (
+              <div className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full t-badge border t-badge-rule backdrop-blur-md text-[11px] font-medium t-badge-ink shadow-lg animate-in fade-in duration-200 pointer-events-auto">
+                <Ghost className="w-3.5 h-3.5 t-badge-ink" />
+                <span>Temporary</span>
+              </div>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setBlurMessages((blurred) => !blurred)}
+            aria-label={blurMessages ? "Show message text" : "Blur message text"}
+            aria-pressed={blurMessages}
+            title={blurMessages ? "Show message text" : "Blur message text"}
+            className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-50 inline-flex h-9 w-9 items-center justify-center rounded-full border t-rule-soft t-panel-5-glass-80 t-ink-muted shadow-2xl backdrop-blur-xl transition-colors hover:bg-[var(--theme-panel)] hover:text-[var(--theme-ink-strong)] md:absolute"
+          >
+            {blurMessages ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+          </button>
 
           {/* Background Fade Elements */}
           <div className={cn("absolute top-0 left-0 right-0 h-16 z-10 pointer-events-none transition-colors duration-500", temporaryMode ? "t-grad-top-alt" : "t-grad-top")} />
@@ -2217,6 +2260,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                           : undefined
                       }
                       isStreaming={isCurrentStreamingAssistant}
+                      blurText={blurMessages}
                       interrupted={isLastAssistant ? interruptedKind : undefined}
                       disableActions={isTurnBusy}
                       showThinkingContext={showThinkingContext}
@@ -2233,7 +2277,6 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                     isDeepThinking={deepThinkPending || deepThinkActive}
                     isAnalyzingDocuments={filesActive}
                     isSearchingWeb={searchActive}
-                    isResponding={isTurnBusy}
                     isActivelyStreaming={isContentStreaming}
                     hasReceivedContent={hasReceivedContent}
                   />

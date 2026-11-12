@@ -2,10 +2,11 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Check } from "lucide-react";
+import { Check, LockKeyhole } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-import { useTheme, type ThemeDefinition } from "@/lib/theme";
+import { hasPaidThemeAccess, useTheme, type ThemeDefinition } from "@/lib/theme";
+import { openPaidTierDialog } from "@/lib/paid-tier";
 
 type Props = {
   open: boolean;
@@ -50,6 +51,7 @@ type Placement = {
  */
 export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props) {
   const { theme, setTheme, themes } = useTheme();
+  const isPaid = hasPaidThemeAccess();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const generatedId = useId();
   const panelId = id ?? generatedId;
@@ -260,10 +262,16 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
           key={entry.id}
           entry={entry}
           applied={entry.id === theme}
+          locked={!isPaid && entry.id !== "dark" && entry.id !== "light"}
           tabbable={entry.id === cursorId}
           onFocus={() => setCursorId(entry.id)}
           onSelect={() => {
             setCursorId(entry.id);
+            if (!isPaid && entry.id !== "dark" && entry.id !== "light") {
+              onClose();
+              openPaidTierDialog();
+              return;
+            }
             setTheme(entry.id);
           }}
         />
@@ -291,12 +299,14 @@ function previewVars(entry: ThemeDefinition): CSSProperties {
 function ThemeOption({
   entry,
   applied,
+  locked,
   tabbable,
   onFocus,
   onSelect,
 }: {
   entry: ThemeDefinition;
   applied: boolean;
+  locked: boolean;
   tabbable: boolean;
   onFocus: () => void;
   onSelect: () => void;
@@ -306,13 +316,15 @@ function ThemeOption({
       type="button"
       role="radio"
       aria-checked={applied}
+      aria-disabled={locked}
       data-theme-option={entry.id}
       tabIndex={tabbable ? 0 : -1}
       onFocus={onFocus}
       onClick={onSelect}
       className={cn(
         "w-full flex items-center gap-2.5 px-2 py-2 rounded-xl text-xs transition-colors text-left",
-        applied ? "t-active t-ink-strong" : "t-ink-soft hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)] hover:text-[var(--theme-ink-strong)]"
+        applied ? "t-active t-ink-strong" : "t-ink-soft hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)] hover:text-[var(--theme-ink-strong)]",
+        locked && "opacity-80"
       )}
     >
       <span className="t-preview h-8 w-12" style={previewVars(entry)} aria-hidden="true">
@@ -329,7 +341,7 @@ function ThemeOption({
         <span className="truncate font-medium">{entry.label}</span>
       </span>
 
-      {applied && <Check className="w-3.5 h-3.5 shrink-0 t-ink-muted" />}
+      {locked ? <LockKeyhole className="w-3.5 h-3.5 shrink-0 t-ink-muted" /> : applied && <Check className="w-3.5 h-3.5 shrink-0 t-ink-muted" />}
     </button>
   );
 }

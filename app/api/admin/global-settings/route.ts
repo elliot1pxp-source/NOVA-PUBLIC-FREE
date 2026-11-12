@@ -1,4 +1,5 @@
 import { isAdminAuthorized } from "@/lib/admin-auth";
+import { DEFAULT_PAID_TIER_PRICES } from "@/lib/paid-tier-pricing";
 import { readData, STORAGE_KEYS, writeData } from "@/lib/server-storage";
 import { getEffectiveInitialPrompt, getEffectiveSystemPrompt, getModePrompt, readCodingPromptFile, readExpertPromptFile, readInitialPromptFile } from "@/lib/system-prompt";
 import { NextResponse } from "next/server";
@@ -42,6 +43,8 @@ export type GlobalSettings = {
   >;
   
   freeTierMessageLimit?: number;
+  paidTierSevenDayPrice?: number;
+  paidTierThirtyDayPrice?: number;
   
   welcomeSubtitle?: string;
   
@@ -81,6 +84,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   },
   thinkEffortDefaults: {},
   freeTierMessageLimit: 20,
+  paidTierSevenDayPrice: DEFAULT_PAID_TIER_PRICES.sevenDay,
+  paidTierThirtyDayPrice: DEFAULT_PAID_TIER_PRICES.thirtyDay,
   welcomeSubtitle: "",
   showWelcomeSubtitle: false,
   maintenanceMode: false,
@@ -194,6 +199,8 @@ export async function PUT(req: Request) {
       thinkEffort,
       thinkEffortDefaults,
       freeTierMessageLimit,
+      paidTierSevenDayPrice,
+      paidTierThirtyDayPrice,
       welcomeSubtitle,
       showWelcomeSubtitle,
       maintenanceMode,
@@ -255,6 +262,17 @@ export async function PUT(req: Request) {
       const n = Number(freeTierMessageLimit);
       settings.freeTierMessageLimit =
         Number.isFinite(n) && n >= 0 ? Math.floor(n) : 20;
+    }
+    for (const [key, value] of [
+      ["paidTierSevenDayPrice", paidTierSevenDayPrice],
+      ["paidTierThirtyDayPrice", paidTierThirtyDayPrice],
+    ] as const) {
+      if (value === undefined) continue;
+      const price = Number(value);
+      if (!Number.isFinite(price) || price < 0 || price > 1_000_000) {
+        return NextResponse.json({ error: `${key} must be between 0 and 1,000,000.` }, { status: 400 });
+      }
+      settings[key] = Math.round(price * 100) / 100;
     }
     if (welcomeSubtitle !== undefined) {
       const text = String(welcomeSubtitle).trim();

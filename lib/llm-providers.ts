@@ -16,7 +16,12 @@ export const PRIMARY_MODELS: Record<string, string> = {
   expert: "dots-studio/dots-3-note-preview:free",
   websearch: "inclusionai/ling-3.0-flash-sante:free",
   fileAnalysis: "dots-studio/dots-3-note-preview:free",
-  coding: "dots-studio/dots-3-note-preview:free"
+  coding: "dots-studio/dots-3-note-preview:free",
+  // codingAgent: tool-capable model used when coding mode is combined with agent
+  // tools (runCommand). dots-3-note-preview does not support function calling and
+  // returns 404 when tool schemas are attached, so we fall back to the same
+  // tool-capable model that instant and websearch use.
+  codingAgent: "inclusionai/ling-3.0-flash-sante:free",
 };
 
 export const FALLBACK_MODELS: Record<string, string> = {
@@ -24,7 +29,8 @@ export const FALLBACK_MODELS: Record<string, string> = {
   expert: "nvidia/nemotron-3-ultra-550b-a55b:free",
   websearch: "nvidia/nemotron-3-super-120b-a12b:free",
   fileAnalysis: "nvidia/nemotron-3-super-120b-a12b:free",
-  coding: "nvidia/nemotron-3-super-120b-a12b:free"
+  coding: "nvidia/nemotron-3-super-120b-a12b:free",
+  codingAgent: "nvidia/nemotron-3-super-120b-a12b:free",
 };
 
 
@@ -33,6 +39,7 @@ export const MODELS: Record<string, string> = {
   instant: "instant",
   expert: "expert",
   coding: "coding",
+  codingAgent: "codingAgent",
   websearch: "websearch",
   
   
@@ -49,6 +56,7 @@ export const DEFAULT_THINKING_EFFORT: Record<string, ThinkingEffort> = {
   websearch: "low",
   fileAnalysis: "low",
   coding: "medium",
+  codingAgent: "low",
 };
 
 

@@ -12,6 +12,7 @@ import {
     writeLocalMaintenance,
 } from "@/lib/maintenance-client";
 import { PAID_CODE_MAX_LENGTH } from "@/lib/paid-codes";
+import { DEFAULT_PAID_TIER_PRICES } from "@/lib/paid-tier-pricing";
 import { cn } from "@/lib/utils";
 import {
     AlertTriangle,
@@ -77,6 +78,8 @@ type GlobalSettings = {
   thinkEffort?: Record<string, EffortValue>;
   thinkEffortDefaults?: Record<string, EffortValue>;
   freeTierMessageLimit?: number;
+  paidTierSevenDayPrice?: number;
+  paidTierThirtyDayPrice?: number;
   welcomeSubtitle?: string;
   showWelcomeSubtitle?: boolean;
   maintenanceMode?: boolean;
@@ -143,6 +146,8 @@ const DEFAULT_SETTINGS: GlobalSettings = {
   thinkEffort: { ...DEFAULT_THINKING_EFFORT },
   thinkEffortDefaults: {},
   freeTierMessageLimit: 20,
+  paidTierSevenDayPrice: DEFAULT_PAID_TIER_PRICES.sevenDay,
+  paidTierThirtyDayPrice: DEFAULT_PAID_TIER_PRICES.thirtyDay,
   welcomeSubtitle: "",
   showWelcomeSubtitle: false,
   maintenanceMode: false,
@@ -337,6 +342,8 @@ export default function AdminConsole() {
   const [editMaxRedemptions, setEditMaxRedemptions] = useState("");
 
   const [freeLimitText, setFreeLimitText] = useState("20");
+  const [paidPrice7Text, setPaidPrice7Text] = useState(String(DEFAULT_PAID_TIER_PRICES.sevenDay));
+  const [paidPrice30Text, setPaidPrice30Text] = useState(String(DEFAULT_PAID_TIER_PRICES.thirtyDay));
   const [allDefaultSnapshot, setAllDefaultSnapshot] = useState<Record<string, EffortValue> | null>(null);
   const [maintenanceSaving, setMaintenanceSaving] = useState(false);
   const [testModel, setTestModel] = useState<string>("instant");
@@ -433,6 +440,8 @@ export default function AdminConsole() {
       setEnvValues(loadedEnvironment);
       setEnvironmentInputs(buildCurrentEnvironmentInputs(loadedSettings, loadedEnvironment));
       setFreeLimitText(String(loadedSettings.freeTierMessageLimit ?? 20));
+      setPaidPrice7Text(String(loadedSettings.paidTierSevenDayPrice ?? DEFAULT_PAID_TIER_PRICES.sevenDay));
+      setPaidPrice30Text(String(loadedSettings.paidTierThirtyDayPrice ?? DEFAULT_PAID_TIER_PRICES.thirtyDay));
       setSecretsConfigured({
         MAIN_BASED_URL_KEY: Boolean(settingsData.secretsConfigured?.MAIN_BASED_URL_KEY),
         FALLBACK_API_KEY: Boolean(settingsData.secretsConfigured?.FALLBACK_API_KEY),
@@ -1162,6 +1171,19 @@ export default function AdminConsole() {
 
             <section id="operations" className="admin-section">
               <AdminSectionHeading number="03" title="Operations" />
+              <div className="admin-pane">
+                <div className="admin-pane__header"><div><h3>Paid pass prices</h3><p>Displayed on the Paid Tier page in USD. Changes apply immediately.</p></div></div>
+                <div className="admin-field-grid">
+                  <AdminField label="7-DAY PASS PRICE" hint="USD; up to two decimal places."><input type="number" min="0" max="1000000" step="0.01" inputMode="decimal" value={paidPrice7Text} onChange={(event) => setPaidPrice7Text(event.target.value)} /></AdminField>
+                  <AdminField label="30-DAY PASS PRICE" hint="USD; up to two decimal places."><input type="number" min="0" max="1000000" step="0.01" inputMode="decimal" value={paidPrice30Text} onChange={(event) => setPaidPrice30Text(event.target.value)} /></AdminField>
+                </div>
+                <div className="admin-pane__footer"><span /><AdminButton tone="primary" disabled={loading || !paidPrice7Text.trim() || !paidPrice30Text.trim() || !Number.isFinite(Number(paidPrice7Text)) || !Number.isFinite(Number(paidPrice30Text)) || Number(paidPrice7Text) < 0 || Number(paidPrice30Text) < 0 || Number(paidPrice7Text) > 1000000 || Number(paidPrice30Text) > 1000000} onClick={() => {
+                  const sevenDay = Math.round(Number(paidPrice7Text) * 100) / 100;
+                  const thirtyDay = Math.round(Number(paidPrice30Text) * 100) / 100;
+                  setSettings((current) => ({ ...current, paidTierSevenDayPrice: sevenDay, paidTierThirtyDayPrice: thirtyDay }));
+                  void saveGlobalSettings({ paidTierSevenDayPrice: sevenDay, paidTierThirtyDayPrice: thirtyDay }, "Paid pass prices applied.");
+                }}><Save size={14} /> Apply prices</AdminButton></div>
+              </div>
               <div className="admin-pane">
                 <div className="admin-pane__header"><div><h3>Free-tier message limit</h3><p>Per 24 hours. 0 = unlimited.</p></div>{DEVELOPER_MODE ? null : <AdminButton tone="plain" onClick={() => { setFreeLimitText("20"); setSettings((current) => ({ ...current, freeTierMessageLimit: 20 })); }}>Reset to 20</AdminButton>}</div>
                 {DEVELOPER_MODE ? <div className="admin-row admin-row--input"><div><strong>Quota</strong><p>Developer mode: no free-tier quota is enforced.</p></div></div> : <div className="admin-row admin-row--input"><div><strong>Quota</strong><p>{(() => { const limit = Number(freeLimitText); if (!freeLimitText.trim() || !Number.isFinite(limit) || limit < 0) return "Invalid → 20"; return Math.floor(limit) === 0 ? "Unlimited" : `${Math.floor(limit)} messages / 24h`; })()}</p></div><input className="admin-number-input" inputMode="numeric" value={freeLimitText} onChange={(event) => setFreeLimitText(event.target.value)} /></div>}

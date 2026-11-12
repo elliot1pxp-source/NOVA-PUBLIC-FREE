@@ -35,12 +35,8 @@ import {
     toUIMessageStream,
     UIMessage,
 } from "ai";
-import { existsSync, mkdirSync } from "node:fs";
-import path from "node:path";
 
 export const maxDuration = 300;
-
-const AGENT_WORKSPACE_ROOT = path.resolve(process.cwd(), "agent-workspace");
 
 const SUBCALL_MAX_RETRIES = 3;
 
@@ -98,17 +94,6 @@ function sanitizeAgentSystemInfo(value: unknown): string {
   }, null, 2);
 }
 
-function resolveWorkspacePath(rawPath: string): string {
-  const root = AGENT_WORKSPACE_ROOT;
-  if (!existsSync(root)) mkdirSync(root, { recursive: true });
-  const resolved = path.isAbsolute(rawPath) ? rawPath : path.resolve(root, rawPath || ".");
-  const relative = path.relative(root, resolved);
-  if (relative === ".." || relative.startsWith("..") || path.isAbsolute(relative)) {
-    throw new Error(`Path escapes the agent workspace: ${rawPath}`);
-  }
-  return resolved;
-}
-
 function lastUserText(messages: UIMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
@@ -120,14 +105,6 @@ function lastUserText(messages: UIMessage[]): string {
     }
   }
   return "";
-}
-
-function compactModelMessages<T>(messages: T[], maxChars: number): T[] {
-  const compacted = [...messages];
-  while (compacted.length > 1 && JSON.stringify(compacted).length > maxChars) {
-    compacted.shift();
-  }
-  return compacted;
 }
 
 function isChatStart(messages: UIMessage[]): boolean {
@@ -263,7 +240,6 @@ export async function POST(req: Request) {
       messages,
       model: modelKey = "instant",
       deepThink = false,
-      thinkEffort,
       webSearch = false,
       agentMode = false,
       agentModePreference = "nova-built-in",
@@ -273,14 +249,12 @@ export async function POST(req: Request) {
       paidTierCode,
       paidTierClientId,
       clientId = "",
-      chatId = "",
       browserDate,
       browserTime,
     }: {
       messages: UIMessage[];
       model?: string;
       deepThink?: boolean;
-      thinkEffort?: string;
       webSearch?: boolean;
       agentMode?: boolean;
       agentModePreference?: "nova-built-in" | "local" | "docker";
@@ -311,7 +285,6 @@ export async function POST(req: Request) {
       paidTierCode?: string;
       paidTierClientId?: string | null;
       clientId?: string;
-      chatId?: string;
       browserDate?: string;
       browserTime?: string;
     } = await req.json();
@@ -428,10 +401,10 @@ export async function POST(req: Request) {
        * The quota is keyed to the anonymous identity cookie, not the client-side
        * chat ID. Rotating or deleting chats must never create a fresh allowance.
        */
-      await enforceFreeTierLimit(identity, identity.subject);
+      await enforceFreeTierLimit(identity);
       const sentUserMessages = messages.filter((message) => message.role === "user").length;
       if (sentUserMessages > 0) {
-        await reconcileFreeTierUsage(identity, undefined, sentUserMessages);
+        await reconcileFreeTierUsage(identity, sentUserMessages);
       }
     }
 
@@ -1175,8 +1148,17 @@ PYTHON CODING RULES (Browser Mode):
 
           responseClients.reasoningState.messageReasoningContent = messageReasoningContent;
 
+          // When the coding model is used together with agent tools (runCommand),
+          // switch to the codingAgent model variant that supports function calling.
+          // dots-studio/dots-3-note-preview does not support tool schemas and
+          // responds with 404 "Not Found" when tool definitions are attached.
+          const effectiveModelId =
+            modelId === MODELS.coding && activeTools
+              ? MODELS.codingAgent
+              : modelId;
+
           stream = streamTextWithFallback(responseClients, {
-            modelId,
+            modelId: effectiveModelId,
             system: finalSystemPrompt,
             messages: responseModelMessages,
             modelSettings,

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 
-import { spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -30,32 +30,69 @@ export function shouldUseSudo(args, env = process.env) {
   return port > 0 && port < 1024;
 }
 
-function runCommand(command, args) {
-  const result = spawnSync(command, args, {
-    stdio: 'inherit',
-    env: process.env,
-  });
-
-  if (result.error) {
-    console.error(result.error.message);
-    process.exit(1);
-  }
-
-  process.exit(result.status ?? 0);
-}
-
 function main() {
   const command = process.argv[2] || 'dev';
   const args = process.argv.slice(3);
   const nextBin = path.join(process.cwd(), 'node_modules', 'next', 'dist', 'bin', 'next');
   const port = parsePort(args, process.env);
 
-  if (!shouldUseSudo(args, process.env)) {
-    runCommand(process.execPath, [nextBin, command, ...args]);
+  const elevated = shouldUseSudo(args, process.env);
+  const executable = elevated ? 'sudo' : process.execPath;
+  const executableArgs = elevated
+    ? ['-S', '--', process.execPath, nextBin, command, ...args]
+    : [nextBin, command, ...args];
+
+  if (elevated) {
+    console.warn(`Port ${port} requires elevated privileges; you may be prompted for your sudo password.`);
   }
 
-  console.warn(`Port ${port} requires elevated privileges; you may be prompted for your sudo password.`);
-  runCommand('sudo', ['-S', '--', process.execPath, nextBin, command, ...args]);
+  let child = null;
+  let restarting = false;
+  let shuttingDown = false;
+
+  const startNext = () => {
+    const childEnv = { ...process.env, NOVA_DEV_BOOTSTRAP_PID: String(process.pid) };
+    child = spawn(executable, executableArgs, {
+      stdio: 'inherit',
+      env: childEnv,
+    });
+
+    child.once('error', (error) => {
+      console.error(error.message);
+      process.exitCode = 1;
+    });
+
+    child.once('exit', (code, signal) => {
+      child = null;
+      if (restarting && !shuttingDown) {
+        restarting = false;
+        startNext();
+        return;
+      }
+      if (shuttingDown) return process.exit(signal ? 1 : (code ?? 0));
+      process.exit(signal ? 1 : (code ?? 0));
+    });
+  };
+
+  const restartSignal = process.platform === 'win32' ? 'SIGBREAK' : 'SIGUSR2';
+  process.on(restartSignal, () => {
+    if (!child || restarting || shuttingDown) return;
+    restarting = true;
+    const childToRestart = child;
+    childToRestart.kill('SIGTERM');
+    const forceTimer = setTimeout(() => childToRestart.kill('SIGKILL'), 5000);
+    forceTimer.unref();
+  });
+
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    child?.kill(signal);
+  };
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+
+  startNext();
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {

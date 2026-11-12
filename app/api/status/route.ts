@@ -8,10 +8,7 @@ export const revalidate = 0;
 
 
 export async function GET(req: Request) {
-  const { searchParams } = new URL(req.url);
-  const clientId = searchParams.get("clientId") || "";
-  const chatId = searchParams.get("chatId") || "";
-  const clientVersion = searchParams.get("version") || "";
+  const clientVersion = new URL(req.url).searchParams.get("version") || "";
 
   try {
     

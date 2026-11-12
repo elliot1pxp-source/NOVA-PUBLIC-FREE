@@ -292,7 +292,6 @@ function buildFallbackFlowchart(raw: string): string {
 
 export function MermaidDiagram({ code }: Props) {
   const [svg, setSvg] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
   const [showRaw, setShowRaw] = useState(false);
 
   
@@ -321,7 +320,6 @@ export function MermaidDiagram({ code }: Props) {
     
     if (isStreaming) {
       setSvg(null);
-      setError(null);
       setShowRaw(true);
       return;
     }
@@ -339,14 +337,12 @@ export function MermaidDiagram({ code }: Props) {
     
     if (!debouncedKey) {
       setSvg(null);
-      setError(null);
       setShowRaw(true);
       return;
     }
 
     
     setSvg(null);
-    setError(null);
     setShowRaw(false);
 
     async function render() {
@@ -408,7 +404,6 @@ export function MermaidDiagram({ code }: Props) {
           const { svg } = await renderOnce(code);
           if (!cancelled) {
             setSvg(svg);
-            setError(null);
             setShowRaw(false);
           }
         } catch (renderErr) {
@@ -419,7 +414,6 @@ export function MermaidDiagram({ code }: Props) {
               const { svg: fixedSvg } = await renderOnce(fixed);
               if (!cancelled) {
                 setSvg(fixedSvg);
-                setError(null);
                 setShowRaw(false);
               }
               return;
@@ -436,7 +430,6 @@ export function MermaidDiagram({ code }: Props) {
               const { svg: repairedSvg } = await renderOnce(repaired);
               if (!cancelled) {
                 setSvg(repairedSvg);
-                setError(null);
                 setShowRaw(false);
               }
               return;
@@ -454,7 +447,6 @@ export function MermaidDiagram({ code }: Props) {
               const { svg: fallbackSvg } = await renderOnce(fallback);
               if (!cancelled) {
                 setSvg(fallbackSvg);
-                setError(null);
                 setShowRaw(false);
               }
               return;
@@ -466,11 +458,10 @@ export function MermaidDiagram({ code }: Props) {
           
           
           if (!cancelled) {
-            setError(null);
             setShowRaw(true);
           }
         }
-      } catch (err) {
+      } catch {
         if (!cancelled) {
           
           setSvg(null);
