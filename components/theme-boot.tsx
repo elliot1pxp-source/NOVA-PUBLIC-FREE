@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect } from "react";
-import { closeThemeChannel, useTheme } from "@/lib/theme";
+import { useEffect, useLayoutEffect } from "react";
+import { closeThemeChannel, getThemeBacklightEnabled, useTheme } from "@/lib/theme";
 
 /**
  * Zero-output mount point for the theme store.
@@ -23,6 +23,13 @@ import { closeThemeChannel, useTheme } from "@/lib/theme";
  */
 export function ThemeBoot() {
   useTheme();
+
+  useLayoutEffect(() => {
+    document.documentElement.setAttribute(
+      "data-theme-backlight",
+      getThemeBacklightEnabled() ? "on" : "off"
+    );
+  }, []);
 
   useEffect(() => {
     const root = document.documentElement;
