@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
-import { Check, LockKeyhole } from "lucide-react";
+import { Check, LockKeyhole, Sun, SunDim } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-import { hasPaidThemeAccess, useTheme, type ThemeDefinition } from "@/lib/theme";
+import { getThemeBacklightEnabled, hasPaidThemeAccess, setThemeBacklightEnabled, useTheme, type ThemeDefinition } from "@/lib/theme";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 
 type Props = {
@@ -21,7 +21,7 @@ type Props = {
 const PANEL_WIDTH = 268;
 const ANCHOR_GAP = 8;
 const VIEWPORT_MARGIN = 8;
-const FALLBACK_HEIGHT = 264;
+const FALLBACK_HEIGHT = 310;
 
 /**
  * `originX` / `originY` are the transform-origin on the panel, measured from
@@ -58,8 +58,13 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
   const [mounted, setMounted] = useState(false);
   const [placement, setPlacement] = useState<Placement | null>(null);
   const [cursorId, setCursorId] = useState(theme);
+  const [backlightEnabled, setBacklightEnabled] = useState(true);
 
   useEffect(() => setMounted(true), []);
+
+  useEffect(() => {
+    setBacklightEnabled(getThemeBacklightEnabled());
+  }, []);
 
   // Hooks run before the early return below, so these stay unconditional.
   useFocusTrap(panelRef, open && mounted);
@@ -236,13 +241,13 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
     <div
       ref={panelRef}
       id={panelId}
-      role="radiogroup"
-      aria-label="Theme"
-      onKeyDown={onPanelKeyDown}
+      role="dialog"
+      aria-label="Theme selection"
       style={{
         left: placement?.left ?? 0,
         top: placement?.top ?? 0,
         width: PANEL_WIDTH,
+        maxHeight: "calc(100dvh - 16px)",
         // Laid out but not yet painted: `place()` runs in a layout effect above.
         visibility: placement ? "visible" : "hidden",
         "--theme-panel-origin-x": `${placement?.originX ?? PANEL_WIDTH / 2}px`,
@@ -250,32 +255,53 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
         "--theme-panel-from-y": `${placement?.fromY ?? 6}px`,
       } as CSSProperties}
       className={cn(
-        "t-panel-2 t-rule-soft t-shadow-lg fixed z-[60] overflow-hidden rounded-2xl p-1.5 theme-panel-in",
+        "t-panel-2 t-rule-soft t-shadow-lg fixed z-[60] flex flex-col overflow-hidden rounded-2xl p-1.5 theme-panel-in",
         className
       )}
     >
       <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.16em] t-ink-faint select-none">
         Theme
       </div>
-      {themes.map((entry) => (
-        <ThemeOption
-          key={entry.id}
-          entry={entry}
-          applied={entry.id === theme}
-          locked={!isPaid && entry.id !== "dark" && entry.id !== "light"}
-          tabbable={entry.id === cursorId}
-          onFocus={() => setCursorId(entry.id)}
-          onSelect={() => {
-            setCursorId(entry.id);
-            if (!isPaid && entry.id !== "dark" && entry.id !== "light") {
-              onClose();
-              openPaidTierDialog();
-              return;
-            }
-            setTheme(entry.id);
+      <div role="radiogroup" aria-label="Theme" onKeyDown={onPanelKeyDown} className="min-h-0 overflow-y-auto overscroll-contain">
+        {themes.map((entry) => (
+          <ThemeOption
+            key={entry.id}
+            entry={entry}
+            applied={entry.id === theme}
+            locked={!isPaid && entry.id !== "dark" && entry.id !== "light"}
+            tabbable={entry.id === cursorId}
+            onFocus={() => setCursorId(entry.id)}
+            onSelect={() => {
+              setCursorId(entry.id);
+              if (!isPaid && entry.id !== "dark" && entry.id !== "light") {
+                onClose();
+                openPaidTierDialog();
+                return;
+              }
+              setTheme(entry.id);
+            }}
+          />
+        ))}
+      </div>
+      <div className="mt-1 shrink-0 border-t t-rule-soft pt-1">
+        <button
+          type="button"
+          role="switch"
+          aria-checked={backlightEnabled}
+          onClick={() => {
+            const next = !backlightEnabled;
+            setBacklightEnabled(next);
+            setThemeBacklightEnabled(next);
           }}
-        />
-      ))}
+          className="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-[color-mix(in_srgb,var(--theme-ink)_8%,transparent)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)]"
+        >
+          {backlightEnabled ? <Sun className="h-4 w-4 shrink-0 t-ink-muted" aria-hidden="true" /> : <SunDim className="h-4 w-4 shrink-0 t-ink-muted" aria-hidden="true" />}
+          <span className="min-w-0 flex-1 text-xs font-medium t-ink-soft">Backlight</span>
+          <span className={cn("relative h-[18px] w-8 shrink-0 rounded-full border transition-colors", backlightEnabled ? "border-[var(--theme-accent)] bg-[var(--theme-accent)]" : "t-rule-soft bg-[color-mix(in_srgb,var(--theme-ink)_12%,transparent)]")}>
+            <span className={cn("absolute top-0.5 h-3 w-3 rounded-full bg-white shadow-sm transition-transform", backlightEnabled ? "translate-x-[17px]" : "translate-x-0.5")} />
+          </span>
+        </button>
+      </div>
     </div>,
     document.body
   );

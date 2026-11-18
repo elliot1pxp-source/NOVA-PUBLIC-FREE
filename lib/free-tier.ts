@@ -219,46 +219,6 @@ function uniqueSubjects({ subject, networkSubject }: FreeTierSubjects): string[]
   return Array.from(new Set([subject, networkSubject].filter((value): value is string => Boolean(value))));
 }
 
-/**
- * Raises the stored count to at least `minimum` for every subject in scope.
- *
- * The authoritative count is still incremented once per accepted request by
- * `enforceFreeTierLimit`. This only ever moves it UPWARD, so it cannot be used
- * to buy extra messages - the purpose is the opposite: a client that resets its
- * own local counter (or loses it) must not end up displaying a lower number
- * than the messages it has already sent. Reconciliation is one-way by design.
- */
-export async function reconcileFreeTierUsage(
-  subjects: FreeTierSubjects,
-  minimum: number
-): Promise<void> {
-  if (!Number.isFinite(minimum) || minimum <= 0) return;
-  const target = Math.floor(minimum);
-  const limit = await getFreeTierMessageLimit();
-  if (limit === 0) return;
-
-  for (const subject of uniqueSubjects(subjects)) {
-    const key = usageKey(subject);
-    await withLock(`free-tier:${subject}`, async () => {
-      const now = Date.now();
-      const current = resetUsageIfNeeded(
-        fromStoredUsage(await readData<Partial<FreeTierUsage> | null>(key, null, { bypassCache: true }), now),
-        now
-      );
-      if (current.count >= target) return;
-      const usage: FreeTierUsage = { ...current, count: target };
-      // Reaching the limit this way must block, exactly as normal consumption does.
-      const effectiveLimit = await hasTelegramBonus(subjects.subject)
-        ? limit + TELEGRAM_BONUS_MESSAGES
-        : limit;
-      if (usage.count >= effectiveLimit) {
-        usage.blockedUntil = new Date(now + FREE_TIER_BLOCK_DURATION_MS).toISOString();
-      }
-      await writeData(key, usage);
-    });
-  }
-}
-
 export async function enforceFreeTierLimit(
   subjects: FreeTierSubjects
 ): Promise<void> {

@@ -15,6 +15,7 @@ import {
     loadChats,
     loadLastChatId,
     loadModelSettings,
+    markChatTemporary,
     MODEL_KEYS,
     ModelParams,
     ModelSettings,
@@ -267,10 +268,10 @@ export default function Home() {
     const nextId = generateId();
     pendingChatIdRef.current = nextId;
     setPendingChatId(nextId);
+    markChatTemporary(nextId);
     setActiveChatId(null);
     setTemporaryMode(true);
     setTemporaryChatId(nextId);
-    saveLastChatId(nextId);
     updateChatUrl(null);
   }, [activeChatId, temporaryMode]);
 

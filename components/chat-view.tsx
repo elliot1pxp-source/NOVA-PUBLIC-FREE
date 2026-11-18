@@ -3,6 +3,8 @@
 import { MessageNavigator, NavItem } from "@/app/message-navigator";
 import { agentCompanionRequest, loadAgentCompanionConnection, loadAgentRuntimeProfile, probeAgentCompanion, streamAgentCommand, type AgentCommandEvent } from "@/lib/agent-companion";
 import {
+    clearTemporaryBuiltInAgentWorkspace,
+    executeBuiltInAgentTool,
     importAttachmentIntoBuiltInAgentWorkspace,
     isSupportedBuiltInAgentToolName
 } from "@/lib/browser-agent-tools";
@@ -13,11 +15,14 @@ import {
     ChatFile,
     clearBuiltInAgentWorkspaceForChat,
     countAgentToolStepCalls,
+    isTemporaryChat,
+    loadChatMessagesBlurred,
     loadChatFiles,
     loadMaxToolSteps,
     loadMessages,
     ModelParams,
     saveMessages,
+    saveChatMessagesBlurred,
     type AgentModePreference,
 } from "@/lib/storage";
 import { hasMeaningfulThoughtText } from "@/lib/thought-utils";
@@ -287,7 +292,7 @@ function branchStorageKey(chatId: string) {
 }
 
 function loadBranchGroups(chatId: string): Record<string, BranchGroup> {
-  if (typeof window === "undefined") return {};
+  if (typeof window === "undefined" || isTemporaryChat(chatId)) return {};
   try {
     const raw = window.localStorage.getItem(branchStorageKey(chatId));
     if (!raw) return {};
@@ -314,7 +319,7 @@ function prunableBranchGroups(groups: Record<string, BranchGroup>): Record<strin
 }
 
 function saveBranchGroups(chatId: string, groups: Record<string, BranchGroup>) {
-  if (typeof window === "undefined") return;
+  if (typeof window === "undefined" || isTemporaryChat(chatId)) return;
   const persistable = prunableBranchGroups(groups);
   try {
     if (Object.keys(persistable).length === 0) {
@@ -362,6 +367,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const pendingAgentToolCallsRef = useRef(new Set<string>());
   const agentToolAbortControllersRef = useRef(new Map<string, AbortController>());
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
+
+  const handleBlurMessagesToggle = () => {
+    const next = !blurMessages;
+    setBlurMessages(next);
+    saveChatMessagesBlurred(chatId, next);
+  };
 
   /*
    * thinkEffort is intentionally not surfaced in the UI. It still reaches the
@@ -458,10 +469,10 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     return () => window.clearTimeout(timer);
   }, [clientId, refreshFreeTierStatus, telegramCountdown]);
 
-  const initialMessages = useRef(loadMessages(chatId)).current;
+  const initialMessages = useRef(temporaryMode ? [] : loadMessages(chatId)).current;
   const noAnimateIdsRef = useRef(new Set(initialMessages.map((m: any) => m.id))).current;
 
-  const initialBranchGroups = useRef(loadBranchGroups(chatId)).current;
+  const initialBranchGroups = useRef(temporaryMode ? {} : loadBranchGroups(chatId)).current;
   const [branchGroups, setBranchGroups] = useState<Record<string, BranchGroup>>(initialBranchGroups);
   const branchGroupForMessageRef = useRef<Record<string, string>>(
     (() => {
@@ -477,8 +488,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   );
 
   useEffect(() => {
-    setExistingFiles(loadChatFiles(chatId));
-  }, [chatId]);
+    setExistingFiles(temporaryMode ? [] : loadChatFiles(chatId));
+  }, [chatId, temporaryMode]);
 
   useEffect(() => {
     attachmentsRef.current = attachments;
@@ -495,6 +506,11 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!temporaryMode) return;
+    return () => clearTemporaryBuiltInAgentWorkspace(chatId);
+  }, [chatId, temporaryMode]);
 
   const fetchTransport = useCallback(async (input: RequestInfo | URL, init?: RequestInit) => {
     const response = await fetch(input, {
@@ -581,6 +597,22 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   })());
   const hasPaidAccessRef = useRef(hasPaidAccess);
   hasPaidAccessRef.current = hasPaidAccess;
+
+  useEffect(() => {
+    if (!isActive) return;
+    setBlurMessages(loadChatMessagesBlurred(chatId, hasPaidAccess));
+  }, [chatId, hasPaidAccess, isActive]);
+
+  useEffect(() => {
+    const applyPrivacyDefault = (event: Event) => {
+      const shouldBlur = (event as CustomEvent<boolean>).detail;
+      if (!isActive || !hasPaidAccess || !shouldBlur) return;
+      setBlurMessages(true);
+      saveChatMessagesBlurred(chatId, true);
+    };
+    window.addEventListener("nova:blur-chats-by-default-change", applyPrivacyDefault);
+    return () => window.removeEventListener("nova:blur-chats-by-default-change", applyPrivacyDefault);
+  }, [chatId, hasPaidAccess, isActive]);
 
   const transport = useMemo(
     () =>
@@ -686,12 +718,14 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         let output: unknown;
         try {
           if (agentModePreference === "nova-built-in") {
-            output = { ok: false, error: "File system access is available only in Local Agent and Docker Agent modes. Switch to one of those modes to use workspace tools." };
+            const result = await executeBuiltInAgentTool(chatId, toolName, inputRecord) as Record<string, unknown>;
+            output = result;
+            const stdout = typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "";
             updateAgentActivity(toolCallId, {
-              status: "error",
-              error: "File system access is available only in Local Agent and Docker Agent modes.",
-              stdout: "",
-              logs: "",
+              status: result.ok === false ? "error" : "done",
+              error: typeof result.error === "string" ? result.error : undefined,
+              stdout,
+              logs: stdout,
             });
           } else if (toolName === "runCommand") {
             output = await streamAgentCommand(input as { command: string; cwd?: string; timeoutMs?: number }, (event: AgentCommandEvent) => {
@@ -2017,7 +2051,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   return (
     <div ref={chatViewRef} className={cn("relative flex flex-col h-full w-full t-ink overflow-hidden antialiased transition-colors duration-500", temporaryMode ? "t-canvas-alt t-selection-soft-alt" : "t-canvas-deep t-selection-soft")}>
       
-      <div className={cn("absolute inset-0 pointer-events-none transition-opacity duration-500", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-ink)]/10 via-transparent to-transparent opacity-100" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-tint-wash)] via-transparent to-transparent opacity-100")} />
+      <div className={cn("theme-backlight absolute inset-0 pointer-events-none", temporaryMode ? "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-ink)]/10 via-transparent to-transparent" : "bg-[radial-gradient(ellipse_at_top,_var(--tw-gradient-stops))] from-[var(--theme-tint-wash)] via-transparent to-transparent")} />
 
       
       {isEmpty ? (
@@ -2047,7 +2081,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             landingConfigReady ? "nova-welcome-enter" : "invisible"
           )}>
           
-          <div className={cn("absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full blur-[150px] pointer-events-none transition-colors", landingConfigReady && "animate-in fade-in duration-500 delay-75 fill-mode-both", temporaryMode ? "t-fill-10" : "t-tint-wash-strong")} />
+          <div className={cn("theme-backlight absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full blur-[150px] pointer-events-none", temporaryMode ? "t-fill-10" : "t-tint-wash-strong")} />
 
           
           <div className={cn("flex flex-col items-center gap-2.5 text-center", landingConfigReady && "nova-welcome-stagger-1")}>
@@ -2197,7 +2231,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
           <button
             type="button"
-            onClick={() => setBlurMessages((blurred) => !blurred)}
+            onClick={handleBlurMessagesToggle}
             aria-label={blurMessages ? "Show message text" : "Blur message text"}
             aria-pressed={blurMessages}
             title={blurMessages ? "Show message text" : "Blur message text"}

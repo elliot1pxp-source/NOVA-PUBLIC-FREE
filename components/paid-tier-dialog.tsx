@@ -638,7 +638,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 <h2 className="text-sm font-semibold uppercase tracking-wider t-ink-muted">
                   Available Passes
                 </h2>
-                <span className="text-xs t-ink-faint">Pay Once · Active on First Use</span>
+                <span className="text-xs t-ink-faint">Pay Once · Active Only When Redeem</span>
               </div>
 
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

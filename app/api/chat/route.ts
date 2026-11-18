@@ -10,7 +10,7 @@ import {
     normalizeAttachmentForModel,
 } from "@/lib/attachments";
 import { isDeveloperMode } from "@/lib/developer-mode";
-import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError, reconcileFreeTierUsage } from "@/lib/free-tier";
+import { enforceFreeTierLimit, FreeTierLimitError, FreeTierStorageError } from "@/lib/free-tier";
 import { FreeTierIdentityError, getFreeTierIdentity, type FreeTierIdentity } from "@/lib/free-tier-identity";
 import {
     createProviderClients,
@@ -402,10 +402,6 @@ export async function POST(req: Request) {
        * chat ID. Rotating or deleting chats must never create a fresh allowance.
        */
       await enforceFreeTierLimit(identity);
-      const sentUserMessages = messages.filter((message) => message.role === "user").length;
-      if (sentUserMessages > 0) {
-        await reconcileFreeTierUsage(identity, sentUserMessages);
-      }
     }
 
     const invalidAttachment = messages.some((message) =>
@@ -975,7 +971,49 @@ export async function POST(req: Request) {
             : undefined;
 
         const allowFilesystemTools = agentMode && (agentModePreference === "local" || agentModePreference === "docker");
-        const agentTools = allowFilesystemTools
+        const browserAgentTool = (
+          description: string,
+          properties: Record<string, { type: "string" | "integer" | "boolean"; description?: string }>,
+          required: string[] = [],
+        ) => tool({
+          description,
+          inputSchema: jsonSchema<Record<string, unknown>>({
+            type: "object",
+            properties,
+            required,
+            additionalProperties: false,
+          }),
+        });
+        const browserTools = agentMode && agentModePreference === "nova-built-in"
+          ? {
+              listWorkspace: browserAgentTool("List files and folders in the current chat's browser workspace.", {
+                path: { type: "string", description: "Workspace directory to list; defaults to the workspace root." },
+                recursive: { type: "boolean" },
+                maxDepth: { type: "integer" },
+              }),
+              searchFiles: browserAgentTool("Search uploaded or created workspace files for matching text.", {
+                query: { type: "string" }, path: { type: "string" }, filePattern: { type: "string" }, maxResults: { type: "integer" },
+              }, ["query"]),
+              runCommand: browserAgentTool("Run a supported command in the browser sandbox. Python and workspace commands are supported; this is not the user's computer shell.", {
+                command: { type: "string" }, cwd: { type: "string" },
+              }, ["command"]),
+              readFile: browserAgentTool("Read a file from the current chat's browser workspace.", {
+                path: { type: "string" }, offset: { type: "integer" }, limit: { type: "integer" },
+              }, ["path"]),
+              writeFile: browserAgentTool("Create or replace a file in the current chat's browser workspace.", {
+                path: { type: "string" }, content: { type: "string" },
+              }, ["path", "content"]),
+              readFileRange: browserAgentTool("Read a range of lines from a workspace file.", {
+                path: { type: "string" }, startLine: { type: "integer" }, endLine: { type: "integer" },
+              }, ["path"]),
+              getFileInfo: browserAgentTool("Get metadata about a workspace file.", { path: { type: "string" } }, ["path"]),
+              fileExists: browserAgentTool("Check whether a workspace file or directory exists.", { path: { type: "string" } }, ["path"]),
+              getWorkspaceInfo: browserAgentTool("Get size and file-count information for the current chat workspace.", {}),
+              createDirectory: browserAgentTool("Create a directory in the current chat's browser workspace.", { path: { type: "string" } }, ["path"]),
+              summarizeDirectory: browserAgentTool("Summarize files and folders under a workspace directory.", { path: { type: "string" } }),
+            }
+          : undefined;
+        const localAgentTools = allowFilesystemTools
           ? {
               runCommand: tool({
                 description:
@@ -1004,6 +1042,7 @@ export async function POST(req: Request) {
               }),
             }
           : undefined;
+        const agentTools = browserTools ?? localAgentTools;
 
         const activeTools =
           webSearchTools || agentTools

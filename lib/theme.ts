@@ -1766,6 +1766,28 @@ export const THEME_ATTRIBUTE = "data-theme";
  */
 export const THEME_STORAGE_KEY = "nova_theme_v1";
 
+/** Saved preference for the ambient theme-colored chat backlight. */
+export const THEME_BACKLIGHT_STORAGE_KEY = "nova_theme_backlight_v1";
+
+export function getThemeBacklightEnabled(): boolean {
+  if (typeof window === "undefined") return true;
+  try {
+    return window.localStorage.getItem(THEME_BACKLIGHT_STORAGE_KEY) !== "false";
+  } catch {
+    return true;
+  }
+}
+
+export function setThemeBacklightEnabled(enabled: boolean): void {
+  if (typeof document === "undefined") return;
+  try {
+    window.localStorage.setItem(THEME_BACKLIGHT_STORAGE_KEY, String(enabled));
+  } catch {
+    // The current tab still updates when storage is unavailable.
+  }
+  document.documentElement.setAttribute("data-theme-backlight", enabled ? "on" : "off");
+}
+
 /** Cross-tab sync channel. Mirrors `MAINTENANCE_CHANNEL` in lib/maintenance-client.ts. */
 export const THEME_CHANNEL = "nova-theme";
 
@@ -1958,6 +1980,8 @@ function themeInitScriptSource(): string {
     fallbackIndex +
     ";" +
     "var d=document.documentElement,e=t[i],v=e[3];" +
+    "var bl=null;try{bl=localStorage.getItem(" + JSON.stringify(THEME_BACKLIGHT_STORAGE_KEY) + ")}catch(x){}" +
+    'd.setAttribute("data-theme-backlight",bl==="false"?"off":"on");' +
     "d.setAttribute(a,e[0]);d.style.colorScheme=e[1];" +
     "for(var f=0;f<n.length;f++){var p=n[f];" +
     "if(Object.prototype.hasOwnProperty.call(v,p)){d.style.setProperty(p,v[p])}" +

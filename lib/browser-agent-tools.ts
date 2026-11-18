@@ -1,6 +1,7 @@
 import {
     BUILT_IN_AGENT_WORKSPACE_KEY,
     getBuiltInAgentWorkspaceKey,
+    isTemporaryChat,
     loadInstalledPythonPackages,
     saveInstalledPythonPackages,
 } from "@/lib/storage";
@@ -15,6 +16,8 @@ export type BrowserAgentWorkspace = {
     preview?: string;
   }>;
 };
+
+const temporaryAgentWorkspaces = new Map<string, BrowserAgentWorkspace>();
 
 export const BUILT_IN_AGENT_TOOL_NAMES = [
   "listWorkspace",
@@ -74,6 +77,9 @@ function normalizeBrowserAgentWorkspace(workspace: Partial<BrowserAgentWorkspace
 
 export function loadBuiltInAgentWorkspace(chatId: string): BrowserAgentWorkspace {
   if (typeof window === "undefined") return defaultBrowserAgentWorkspace();
+  if (isTemporaryChat(chatId)) {
+    return normalizeBrowserAgentWorkspace(temporaryAgentWorkspaces.get(chatId));
+  }
   const key = getBuiltInAgentWorkspaceKey(chatId);
   try {
     const raw = window.localStorage.getItem(key);
@@ -89,12 +95,20 @@ export function loadBuiltInAgentWorkspace(chatId: string): BrowserAgentWorkspace
 
 export function saveBuiltInAgentWorkspace(chatId: string, workspace: BrowserAgentWorkspace) {
   if (typeof window === "undefined") return;
+  if (isTemporaryChat(chatId)) {
+    temporaryAgentWorkspaces.set(chatId, normalizeBrowserAgentWorkspace(workspace));
+    return;
+  }
   try {
     const normalizedWorkspace = normalizeBrowserAgentWorkspace(workspace);
     window.localStorage.setItem(getBuiltInAgentWorkspaceKey(chatId), JSON.stringify(normalizedWorkspace));
     window.localStorage.removeItem(BUILT_IN_AGENT_WORKSPACE_KEY);
   } catch {
   }
+}
+
+export function clearTemporaryBuiltInAgentWorkspace(chatId: string) {
+  temporaryAgentWorkspaces.delete(chatId);
 }
 
 export function ensureBrowserAgentDirectory(workspace: BrowserAgentWorkspace, directoryPath: string) {

@@ -978,7 +978,7 @@ function ThoughtStream({ text, isStreaming }: { text: string; isStreaming: boole
   );
 }
 
-function ThoughtBlock({ data }: { data: any }) {
+function ThoughtBlock({ data, blurText = false }: { data: any; blurText?: boolean }) {
   const status = data?.status;
   const seconds = data?.seconds;
   const isThinking = status === "thinking";
@@ -1039,7 +1039,15 @@ function ThoughtBlock({ data }: { data: any }) {
 
       {open && (
         <div className="border-t t-line-15 px-3 py-2.5 sm:px-3.5 sm:py-3 text-[11px] sm:text-xs t-ink-note leading-relaxed animate-in fade-in slide-in-from-top-2 duration-200 min-w-0 overflow-hidden">
-          <ThoughtStream text={thoughtText} isStreaming={isThinking} />
+          <div
+            data-message-text
+            className={cn(
+              "transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+              blurText && "blur-[5px]"
+            )}
+          >
+            <ThoughtStream text={thoughtText} isStreaming={isThinking} />
+          </div>
         </div>
       )}
     </div>
@@ -1783,7 +1791,7 @@ function ChatMessageInner({
                 if (!hasMeaningfulThoughtText(txt)) return null;
                 return (
                   <div key={`thought-${index}`} className="w-full">
-                    <ThoughtBlock data={(part as any).data} />
+                    <ThoughtBlock data={(part as any).data} blurText={blurText} />
                   </div>
                 );
               }

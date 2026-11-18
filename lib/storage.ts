@@ -219,6 +219,8 @@ const FILES_PREFIX = "nova_files_v1_";
 const SETTINGS_KEY = "nova_model_settings_v1";
 const SETTINGS_MIGRATION_KEY = "nova_model_settings_migrated_v2";
 const LAST_CHAT_KEY = "nova_last_chat_v1";
+const CHAT_MESSAGE_BLUR_PREFIX = "nova_chat_message_blur_v1_";
+const BLUR_CHATS_BY_DEFAULT_KEY = "nova_blur_chats_by_default_v1";
 
 
 
@@ -226,10 +228,59 @@ const LAST_CHAT_KEY = "nova_last_chat_v1";
 export const BRANCHES_PREFIX = "nova-edit-branches:";
 export const TEMPORARY_CHAT_KEY = "nova_temporary_chat_v1";
 const deletedChatIds = new Set<string>();
+const temporaryChatIds = new Set<string>();
+
+/** Marks a chat as session-only so chat-scoped storage helpers reject writes. */
+export function markChatTemporary(chatId: string): void {
+  if (chatId) temporaryChatIds.add(chatId);
+}
+
+export function isTemporaryChat(chatId: string): boolean {
+  return temporaryChatIds.has(chatId);
+}
 
 const messagesKey = (chatId: string) => `${MESSAGES_PREFIX}${chatId}`;
 const filesKey = (chatId: string) => `${FILES_PREFIX}${chatId}`;
+const chatMessageBlurKey = (chatId: string) => `${CHAT_MESSAGE_BLUR_PREFIX}${chatId}`;
 export const branchesKey = (chatId: string) => `${BRANCHES_PREFIX}${chatId}`;
+
+export function loadBlurChatsByDefault(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(BLUR_CHATS_BY_DEFAULT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveBlurChatsByDefault(blurred: boolean) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(BLUR_CHATS_BY_DEFAULT_KEY, blurred ? "1" : "0");
+  } catch {
+    // Keep the setting available for this session if browser storage is blocked.
+  }
+}
+
+export function loadChatMessagesBlurred(chatId: string, includeDefaultBlur = true): boolean {
+  if (!isBrowser()) return false;
+  if (isTemporaryChat(chatId)) return includeDefaultBlur && loadBlurChatsByDefault();
+  if (includeDefaultBlur && loadBlurChatsByDefault()) return true;
+  try {
+    return window.localStorage.getItem(chatMessageBlurKey(chatId)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveChatMessagesBlurred(chatId: string, blurred: boolean) {
+  if (!isBrowser() || !chatId || isTemporaryChat(chatId)) return;
+  try {
+    window.localStorage.setItem(chatMessageBlurKey(chatId), blurred ? "1" : "0");
+  } catch {
+    // Ignore storage quota and privacy mode errors; the in-memory toggle still works.
+  }
+}
 
 
 
@@ -368,6 +419,7 @@ export function deleteLastChatId() {
 
 export function loadMessages<T = unknown>(chatId: string): T[] {
   if (!isBrowser()) return [];
+  if (isTemporaryChat(chatId)) return [];
   try {
     const raw = window.localStorage.getItem(messagesKey(chatId));
     if (!raw) return [];
@@ -427,7 +479,7 @@ function evictOtherChatBranchSnapshots(keepChatId: string): boolean {
 
 export function saveMessages(chatId: string, messages: unknown[]) {
   if (!isBrowser()) return;
-  if (deletedChatIds.has(chatId)) return;
+  if (deletedChatIds.has(chatId) || isTemporaryChat(chatId)) return;
   const deduped = dedupeById(messages as Array<{ id?: string }>);
   if (deduped.length === 0) return;
 
@@ -508,6 +560,11 @@ export function deleteChat(chatId: string) {
   saveChats(chats);
   deleteMessages(chatId);
   deleteChatFiles(chatId);
+  try {
+    window.localStorage.removeItem(chatMessageBlurKey(chatId));
+  } catch {
+    // Ignore inaccessible storage during deletion.
+  }
   clearBuiltInAgentWorkspaceForChat(chatId);
   
   
@@ -588,6 +645,7 @@ export function clearAllChats() {
         (key === CHATS_KEY ||
           key.startsWith(MESSAGES_PREFIX) ||
           key.startsWith(FILES_PREFIX) ||
+          key.startsWith(CHAT_MESSAGE_BLUR_PREFIX) ||
           key.startsWith(BRANCHES_PREFIX) ||
           key === BUILT_IN_AGENT_WORKSPACE_KEY ||
           key.startsWith(`${BUILT_IN_AGENT_WORKSPACE_KEY}_`))
@@ -604,6 +662,7 @@ export function clearAllChats() {
 
 export function loadChatFiles(chatId: string): ChatFile[] {
   if (!isBrowser()) return [];
+  if (isTemporaryChat(chatId)) return [];
   try {
     const raw = window.localStorage.getItem(filesKey(chatId));
     if (!raw) return [];
@@ -616,6 +675,7 @@ export function loadChatFiles(chatId: string): ChatFile[] {
 
 export function saveChatFiles(chatId: string, files: ChatFile[]) {
   if (!isBrowser()) return;
+  if (isTemporaryChat(chatId)) return;
   try {
     window.localStorage.setItem(filesKey(chatId), JSON.stringify(files));
   } catch {

@@ -2723,6 +2723,23 @@ body {
   animation: theme-panel-in 220ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
 }
 
+/* The theme picker controls this ambient tint on the chat canvas. */
+.theme-backlight {
+  opacity: 1;
+  transition: opacity 500ms ease;
+  will-change: opacity;
+}
+
+html[data-theme-backlight="off"] .theme-backlight {
+  opacity: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .theme-backlight {
+    transition-duration: 0.01ms;
+  }
+}
+
 /* Streaming tail animations */
 @keyframes char-blur-in {
   0% {

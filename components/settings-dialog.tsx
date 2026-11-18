@@ -9,8 +9,10 @@ import {
     type AgentCompanionStatus,
 } from "@/lib/agent-companion";
 import { resetBrowserPythonRuntime } from "@/lib/browser-agent-tools";
+import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { isLocalMode } from "@/lib/local-mode";
-import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadInstalledPythonPackages, loadMaxToolSteps, MODEL_KEYS, ModelParams, ModelSettings, saveAgentCommandTimeoutSeconds, saveInstalledPythonPackages, saveMaxToolSteps, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
+import { getPaidTierData, getServerMode, openPaidTierDialog, PAID_TIER_CHANGE_EVENT } from "@/lib/paid-tier";
+import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadBlurChatsByDefault, loadInstalledPythonPackages, loadMaxToolSteps, MODEL_KEYS, ModelParams, ModelSettings, saveAgentCommandTimeoutSeconds, saveBlurChatsByDefault, saveInstalledPythonPackages, saveMaxToolSteps, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { cn } from "@/lib/utils";
 import {
@@ -47,6 +49,7 @@ type ActiveModelTab = "instant" | "expert" | "coding";
 const SETTINGS_SECTION_LINKS = [
   ["model-settings", "Models"],
   ["agent-settings", "Agent"],
+  ["privacy-settings", "Privacy"],
   ["data-settings", "Data & reset"],
 ] as const;
 
@@ -73,6 +76,7 @@ export function SettingsDialog({
   const [agentMessage, setAgentMessage] = useState("");
   const [appRestartBusy, setAppRestartBusy] = useState(false);
   const [appRestartMessage, setAppRestartMessage] = useState("");
+  const [blurChatsByDefault, setBlurChatsByDefault] = useState(loadBlurChatsByDefault);
   const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
   const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
@@ -81,6 +85,8 @@ export function SettingsDialog({
   const dialogRef = useRef<HTMLDivElement | null>(null);
   const sectionLinksRef = useRef<HTMLElement | null>(null);
   const [showStickySectionLinks, setShowStickySectionLinks] = useState(false);
+  const [paidStatusReady, setPaidStatusReady] = useState(DEVELOPER_MODE);
+  const [hasPaidAccess, setHasPaidAccess] = useState(DEVELOPER_MODE);
   useFocusTrap(dialogRef, isOpen);
 
   useEffect(() => {
@@ -112,6 +118,31 @@ export function SettingsDialog({
 
     observer.observe(sectionLinks);
     return () => observer.disconnect();
+  }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const refreshPaidAccess = () => {
+      const paidData = getPaidTierData();
+      const hasAccess = DEVELOPER_MODE || (
+        getServerMode() === "paid" &&
+        Boolean(paidData) &&
+        new Date(paidData!.expiresAt) > new Date()
+      );
+      setHasPaidAccess(hasAccess);
+      setPaidStatusReady(true);
+
+      if (!hasAccess && loadBlurChatsByDefault()) {
+        saveBlurChatsByDefault(false);
+        setBlurChatsByDefault(false);
+      }
+    };
+
+    const handlePaidTierChange = () => window.setTimeout(refreshPaidAccess, 0);
+    refreshPaidAccess();
+    window.addEventListener(PAID_TIER_CHANGE_EVENT, handlePaidTierChange);
+    return () => window.removeEventListener(PAID_TIER_CHANGE_EVENT, handlePaidTierChange);
   }, [isOpen]);
 
   useEffect(() => {
@@ -181,6 +212,7 @@ export function SettingsDialog({
    */
   const customParamsEnabled = currentParams.customParamsEnabled ?? true;
   const localAgentEnabled = isLocalMode();
+  const canUseAutoBlur = DEVELOPER_MODE || (paidStatusReady && hasPaidAccess);
   const pairCompanionConfig = agentModePreference === "local"
     ? {
         title: "Run Local Agent on this machine",
@@ -368,6 +400,17 @@ export function SettingsDialog({
     }
   };
 
+  const handleBlurChatsByDefaultChange = () => {
+    if (!canUseAutoBlur) {
+      openPaidTierDialog();
+      return;
+    }
+    const next = !blurChatsByDefault;
+    setBlurChatsByDefault(next);
+    saveBlurChatsByDefault(next);
+    window.dispatchEvent(new CustomEvent("nova:blur-chats-by-default-change", { detail: next }));
+  };
+
   const handleAgentWorkspaceSave = async () => {
     const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
     setAgentBusy(true);
@@ -474,6 +517,53 @@ export function SettingsDialog({
             ))}
           </nav>
         </div>
+
+        <section id="privacy-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+          <div className="border-b t-rule pb-3">
+            <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Privacy</h2>
+            <p className="mt-1 text-xs t-ink-muted">Choose whether chat content should be hidden when a conversation opens.</p>
+          </div>
+
+          <div className="flex items-center justify-between gap-4 rounded-2xl border t-rule t-panel-4-glass-50 p-5 sm:p-6">
+            <div className="min-w-0 space-y-1">
+              <h3 className="text-sm font-semibold t-ink-strong">Blur every chat by default</h3>
+              <p className="max-w-2xl text-xs leading-relaxed t-ink-muted">
+                Messages and agent commands start blurred in every chat. Use the eye button to reveal the current chat when you choose.
+              </p>
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              {!canUseAutoBlur && (
+                <span className="rounded-full border t-accent-rule t-accent-soft px-2 py-1 text-[9px] font-semibold uppercase tracking-wider t-accent-ink">
+                  Paid
+                </span>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={canUseAutoBlur && blurChatsByDefault}
+                aria-label="Blur every chat by default"
+                onClick={handleBlurChatsByDefaultChange}
+                className={cn(
+                  "relative flex-none h-6 w-11 rounded-full border t-rule-strong transition-colors duration-200",
+                  canUseAutoBlur && blurChatsByDefault
+                    ? "t-ink-strong-fill border-[var(--theme-ink-strong)]"
+                    : "bg-[var(--theme-panel-3)]",
+                  !canUseAutoBlur && "opacity-60"
+                )}
+              >
+                <span
+                  aria-hidden="true"
+                  className={cn(
+                    "absolute top-1 left-1 h-4 w-4 rounded-full transition-transform duration-200",
+                    canUseAutoBlur && blurChatsByDefault
+                      ? "translate-x-5 bg-[var(--theme-canvas)]"
+                      : "translate-x-0 bg-[var(--theme-ink-muted)] shadow-sm"
+                  )}
+                />
+              </button>
+            </div>
+          </div>
+        </section>
 
         {localAgentEnabled && (
           <section className="rounded-2xl border t-rule t-panel-4-glass-50 p-5 sm:p-6 space-y-4">
@@ -586,15 +676,19 @@ export function SettingsDialog({
                   })
                 }
                 className={cn(
-                  "relative flex-none h-6 w-11 rounded-full transition-colors duration-200",
-                  customParamsEnabled ? "t-ink-strong-fill" : "bg-[var(--theme-rule)]"
+                  "relative flex-none h-6 w-11 rounded-full border t-rule-strong transition-colors duration-200",
+                  customParamsEnabled
+                    ? "t-ink-strong-fill border-[var(--theme-ink-strong)]"
+                    : "bg-[var(--theme-panel-3)]"
                 )}
               >
                 <span
                   aria-hidden="true"
                   className={cn(
                     "absolute top-1 left-1 h-4 w-4 rounded-full transition-transform duration-200",
-                    customParamsEnabled ? "translate-x-5 bg-[var(--theme-canvas)]" : "translate-x-0 t-ink-60"
+                    customParamsEnabled
+                      ? "translate-x-5 bg-[var(--theme-canvas)]"
+                      : "translate-x-0 bg-[var(--theme-ink-muted)] shadow-sm"
                   )}
                 />
               </button>

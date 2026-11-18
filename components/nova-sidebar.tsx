@@ -356,7 +356,7 @@ function SectionLabel({ label, count }: { label: string; count?: number }) {
 const SIDEBAR_WIDTH_KEY = "nova_sidebar_width_v1";
 const MIN_SIDEBAR_WIDTH = 320;
 const DEFAULT_SIDEBAR_WIDTH = 320;
-const MAX_SIDEBAR_WIDTH = 480;
+const MAX_SIDEBAR_WIDTH = 0.5;
 
 export function NovaSidebar({
   chats,
@@ -419,7 +419,7 @@ export function NovaSidebar({
       const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
       if (saved) {
         const parsed = parseInt(saved, 10);
-        if (!isNaN(parsed) && parsed >= MIN_SIDEBAR_WIDTH && parsed <= MAX_SIDEBAR_WIDTH) {
+        if (!isNaN(parsed) && parsed >= MIN_SIDEBAR_WIDTH && parsed <= window.innerWidth * MAX_SIDEBAR_WIDTH) {
           setSidebarWidth(parsed);
         }
       }
@@ -438,7 +438,8 @@ export function NovaSidebar({
 
     const handleMouseMove = (moveEvent: MouseEvent) => {
       if (!isResizingRef.current) return;
-      const newWidth = Math.min(Math.max(moveEvent.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
+      const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
+      const newWidth = Math.min(Math.max(moveEvent.clientX, MIN_SIDEBAR_WIDTH), maxWidth);
       setSidebarWidth(newWidth);
     };
 
@@ -451,7 +452,8 @@ export function NovaSidebar({
       window.removeEventListener("mousemove", handleMouseMove);
       window.removeEventListener("mouseup", handleMouseUp);
       
-      const finalWidth = Math.min(Math.max(upEvent.clientX, MIN_SIDEBAR_WIDTH), MAX_SIDEBAR_WIDTH);
+      const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
+      const finalWidth = Math.min(Math.max(upEvent.clientX, MIN_SIDEBAR_WIDTH), maxWidth);
       try {
         localStorage.setItem(SIDEBAR_WIDTH_KEY, String(finalWidth));
       } catch {
@@ -737,7 +739,7 @@ export function NovaSidebar({
         style={{
           width: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
           minWidth: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
-          maxWidth: isMobile ? "280px" : `${MAX_SIDEBAR_WIDTH}px`,
+          maxWidth: isMobile ? "280px" : "50vw",
         }}
         className={cn(
           "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full t-surface-glass md:bg-[color-mix(in_srgb,var(--theme-surface)_90%,transparent)] border-r t-rule-soft backdrop-blur-xl will-change-[width,transform] select-none transform-gpu",
