@@ -891,6 +891,11 @@ export async function POST(req: Request) {
                       webSearchMemory.queries.push(normalized);
                       webSearchMemory.cache.set(normalized, results);
                       webSearchMemory.count += 1;
+                      writer.write({
+                        type: "data-search",
+                        id: "search",
+                        data: { status: "done", query, results, scraped: false },
+                      });
                       return { results };
                     } catch (error) {
                       console.error("[chat] web search tool failed", error);
@@ -1059,7 +1064,7 @@ export async function POST(req: Request) {
         }
         if (webSearchTools) {
           finalSystemPrompt +=
-            `\n\nFor web search: first call webSearch to get up to 20 numbered summaries. Then call scrapeWeb with only the relevant 1-based result numbers. Use only the scraped results in your answer and cite them inline like [1]. Do not mention the tools to the user.`;
+            `\n\nFor web search: first call webSearch to get up to 20 numbered summaries. Then call scrapeWeb with only the relevant 1-based result numbers. After the tool results return, provide the user-facing answer in the same turn; never stop after a tool call. If scraping fails or returns no pages, say so briefly and answer from the search summaries. Use only the available search results and cite them inline like [1]. Do not mention the tools to the user.`;
         }
         if (agentTools) {
           const safeSystemInfo = sanitizeAgentSystemInfo(agentSystemInfo);

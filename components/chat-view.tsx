@@ -1301,9 +1301,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const searchActive =
     isPreprocessingActive(getCurrentResponseProgressStatus(messages, "data-search"));
   const deepThinkStatus = getCurrentResponseProgressStatus(messages, "data-thought");
-  const deepThinkActive =
-    isPreprocessingActive(deepThinkStatus) ||
-    (deepThinkStatus !== "done" && searchActive);
+  const deepThinkActive = isPreprocessingActive(deepThinkStatus);
   const deepThinkPending =
     deepThinkStatus !== undefined && isPreprocessingActive(deepThinkStatus) && !hasReceivedContent;
   const filesActive =
