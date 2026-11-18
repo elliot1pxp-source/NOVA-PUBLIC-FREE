@@ -1833,8 +1833,8 @@ export function setTheme(id: string): boolean {
   return true;
 }
 
-function isFreeTheme(id: string): boolean {
-  return id === "dark" || id === "light";
+export function isFreeTheme(id: string): boolean {
+  return id === "dark" || id === "light" || id === "cyberpunk";
 }
 
 export function hasPaidThemeAccess(): boolean {
@@ -1973,8 +1973,8 @@ function themeInitScriptSource(): string {
     allTokens +
     ";" +
     "var s=null;try{s=localStorage.getItem(k)}catch(x){}" +
-    "var i=t.map(function(e){return e[0]}).indexOf(s);" +
-    `if(i>1&&!${DEVELOPER_MODE}){var p=null;try{p=JSON.parse(localStorage.getItem('nova_paid_tier_v1')||'null')}catch(x){}` +
+    "var i=t.map(function(e){return e[0]}).indexOf(s),freeCyberpunk=t.map(function(e){return e[0]}).indexOf('cyberpunk');" +
+    `if(i>1&&i!==freeCyberpunk&&!${DEVELOPER_MODE}){var p=null;try{p=JSON.parse(localStorage.getItem('nova_paid_tier_v1')||'null')}catch(x){}` +
     "if(!p||!p.expiresAt||new Date(p.expiresAt)<=new Date())i=-1}" +
     "if(i<0)i=" +
     fallbackIndex +

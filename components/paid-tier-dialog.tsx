@@ -51,6 +51,10 @@ const FEATURE_LIST = [
     description: "Unlock every NOVA theme, including all premium color palettes."
   },
   {
+    title: "Automatically Blur Every Chat You Open",
+    description: "Keep messages, DeepThinking content, and agent commands blurred whenever you open a chat."
+  },
+  {
     title: "No Subscriptions or Hidden Fees",
     description: "Single one-time payment per code. No credit cards stored, no recurring bills ever."
   }
@@ -61,6 +65,7 @@ const COMPARISON_ROWS = [
   { feature: "Standard AI Models", free: "Included", paid: "Included" },
   { feature: "Expert & Coding Models", free: "Locked", paid: "Full Access" },
   { feature: "Themes", free: "Dark & Light", paid: "All Themes" },
+  { feature: "Automatic Chat Blur", free: "Manual", paid: "Automatic Feature Unlocked For Every Chat" },
   { feature: "Document & Code Deep Analysis", free: "Standard", paid: "Priority" },
   { feature: "Billing Commitment", free: "None", paid: "1-Time Code (No auto-renew)" }
 ];
@@ -677,6 +682,10 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                         <Check className="w-4 h-4 t-ink-muted shrink-0" />
                         <span>Priority server routing</span>
                       </li>
+                      <li className="flex items-center gap-2.5">
+                        <Check className="w-4 h-4 t-ink-muted shrink-0" />
+                        <span>Automatically blur every chat you open</span>
+                      </li>
                     </ul>
                   </div>
 
@@ -728,6 +737,10 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       <li className="flex items-center gap-2.5">
                         <Check className="w-4 h-4 t-ink-strong shrink-0" />
                         <span>All themes included</span>
+                      </li>
+                      <li className="flex items-center gap-2.5">
+                        <Check className="w-4 h-4 t-ink-strong shrink-0" />
+                        <span>Automatically blur every chat you open</span>
                       </li>
                     </ul>
                   </div>
@@ -784,11 +797,15 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                 </div>
                 <span className="text-xs t-ink-faint">Included with both 7-day and 30-day access</span>
               </div>
-              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                {FEATURE_LIST.map((feat) => (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-12">
+                {FEATURE_LIST.map((feat, index) => (
                   <article
                     key={feat.title}
-                    className="group rounded-2xl border t-rule t-panel-4-glass-60 p-5 transition-all hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/70"
+                    className={cn(
+                      "rounded-2xl border t-rule t-panel-4-glass-60 p-5 transition-all hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/70 md:col-span-4",
+                      FEATURE_LIST.length % 3 === 2 && index === FEATURE_LIST.length - 2 && "md:col-start-3",
+                      FEATURE_LIST.length % 3 === 2 && index === FEATURE_LIST.length - 1 && "md:col-start-7"
+                    )}
                   >
                     <div className="min-w-0 space-y-1.5">
                       <h3 className="text-sm font-semibold leading-snug t-ink-strong">{feat.title}</h3>

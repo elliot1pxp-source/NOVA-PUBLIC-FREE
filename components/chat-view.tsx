@@ -2081,7 +2081,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             landingConfigReady ? "nova-welcome-enter" : "invisible"
           )}>
           
-          <div className={cn("theme-backlight absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[760px] h-[760px] rounded-full blur-[150px] pointer-events-none", temporaryMode ? "t-fill-10" : "t-tint-wash-strong")} />
+          <div className={cn("theme-backlight theme-backlight-orb absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full blur-[150px] pointer-events-none", temporaryMode ? "t-fill-10" : "t-tint-wash-strong")} />
 
           
           <div className={cn("flex flex-col items-center gap-2.5 text-center", landingConfigReady && "nova-welcome-stagger-1")}>
@@ -2235,7 +2235,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             aria-label={blurMessages ? "Show message text" : "Blur message text"}
             aria-pressed={blurMessages}
             title={blurMessages ? "Show message text" : "Blur message text"}
-            className="fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-50 inline-flex h-9 w-9 items-center justify-center rounded-full border t-rule-soft t-panel-5-glass-80 t-ink-muted shadow-2xl backdrop-blur-xl transition-colors hover:bg-[var(--theme-panel)] hover:text-[var(--theme-ink-strong)] md:absolute"
+            aria-hidden={isMobile && sidebarOpen}
+            tabIndex={isMobile && sidebarOpen ? -1 : 0}
+            className={cn(
+              "chat-blur-button fixed top-[max(1rem,env(safe-area-inset-top))] right-4 z-50 inline-flex h-9 w-9 items-center justify-center rounded-full border t-rule-soft t-panel-5-glass-80 t-ink-muted shadow-2xl backdrop-blur-xl transition-[opacity,color,background-color] duration-200 hover:bg-[var(--theme-panel)] hover:text-[var(--theme-ink-strong)] md:absolute",
+              isMobile && sidebarOpen && "pointer-events-none opacity-0"
+            )}
           >
             {blurMessages ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
           </button>

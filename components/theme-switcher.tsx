@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { Check, LockKeyhole, Sun, SunDim } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useFocusTrap } from "@/lib/use-focus-trap";
-import { getThemeBacklightEnabled, hasPaidThemeAccess, setThemeBacklightEnabled, useTheme, type ThemeDefinition } from "@/lib/theme";
+import { getThemeBacklightEnabled, hasPaidThemeAccess, isFreeTheme, setThemeBacklightEnabled, useTheme, type ThemeDefinition } from "@/lib/theme";
 import { openPaidTierDialog } from "@/lib/paid-tier";
 
 type Props = {
@@ -51,6 +51,11 @@ type Placement = {
  */
 export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props) {
   const { theme, setTheme, themes } = useTheme();
+  const orderedThemes = [
+    ...themes.filter((entry) => entry.id === "dark" || entry.id === "light"),
+    ...themes.filter((entry) => entry.id === "cyberpunk"),
+    ...themes.filter((entry) => entry.id !== "dark" && entry.id !== "light" && entry.id !== "cyberpunk"),
+  ];
   const isPaid = hasPaidThemeAccess();
   const panelRef = useRef<HTMLDivElement | null>(null);
   const generatedId = useId();
@@ -207,8 +212,8 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
   };
 
   const moveCursor = (delta: number) => {
-    const index = themes.findIndex((entry) => entry.id === cursorId);
-    const next = themes[(index + delta + themes.length) % themes.length];
+    const index = orderedThemes.findIndex((entry) => entry.id === cursorId);
+    const next = orderedThemes[(index + delta + orderedThemes.length) % orderedThemes.length];
     if (next) focusOption(next.id);
   };
 
@@ -226,11 +231,11 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
         break;
       case "Home":
         event.preventDefault();
-        focusOption(themes[0]?.id ?? theme);
+        focusOption(orderedThemes[0]?.id ?? theme);
         break;
       case "End":
         event.preventDefault();
-        focusOption(themes[themes.length - 1]?.id ?? theme);
+        focusOption(orderedThemes[orderedThemes.length - 1]?.id ?? theme);
         break;
       default:
         break;
@@ -263,17 +268,17 @@ export function ThemeSwitcher({ open, onClose, anchorRef, className, id }: Props
         Theme
       </div>
       <div role="radiogroup" aria-label="Theme" onKeyDown={onPanelKeyDown} className="min-h-0 overflow-y-auto overscroll-contain">
-        {themes.map((entry) => (
+        {orderedThemes.map((entry) => (
           <ThemeOption
             key={entry.id}
             entry={entry}
             applied={entry.id === theme}
-            locked={!isPaid && entry.id !== "dark" && entry.id !== "light"}
+            locked={!isPaid && !isFreeTheme(entry.id)}
             tabbable={entry.id === cursorId}
             onFocus={() => setCursorId(entry.id)}
             onSelect={() => {
               setCursorId(entry.id);
-              if (!isPaid && entry.id !== "dark" && entry.id !== "light") {
+              if (!isPaid && !isFreeTheme(entry.id)) {
                 onClose();
                 openPaidTierDialog();
                 return;

@@ -16,6 +16,7 @@ import {
     Download,
     ExternalLink,
     FileText,
+    MoveVertical,
     Pencil,
     RotateCcw,
     Search,
@@ -1553,6 +1554,9 @@ function ChatMessageInner({
   const isUser = message.role === "user";
   const [copied, setCopied] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [editHeight, setEditHeight] = useState<number | null>(null);
+  const editTextareaRef = useRef<HTMLTextAreaElement | null>(null);
+  const editResizeStartRef = useRef<{ y: number; height: number } | null>(null);
   const [editValue, setEditValue] = useState(() => messageText(message));
 
   useEffect(() => {
@@ -1712,12 +1716,14 @@ function ChatMessageInner({
     const trimmed = editValue.trim();
     if (!trimmed) return;
     setIsEditing(false);
+    setEditHeight(null);
     onEdit?.(message.id, trimmed);
   };
 
   const handleEditCancel = () => {
     setEditValue(messageText(message));
     setIsEditing(false);
+    setEditHeight(null);
   };
 
   const showActions = isUser || !isStreaming;
@@ -1727,12 +1733,13 @@ function ChatMessageInner({
       data-chat-message
       className={cn(
         "flex gap-2.5 sm:gap-4 w-full max-w-3xl mx-auto py-2.5 sm:py-4 transition-all duration-300",
-        animateIn && (isUser ? "nova-message-enter--user" : "nova-message-enter--assistant"),
+        animateIn && !isUser && "nova-message-enter--assistant",
+        animateIn && isUser && "nova-message-enter--user",
         isUser ? "flex-row-reverse" : "flex-row"
       )}
     >
       
-      <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0 w-full", isUser ? "items-end max-w-[70%] ml-auto" : "items-start flex-1")}>
+      <div className={cn("flex flex-col gap-1.5 sm:gap-2 min-w-0 w-full", isUser ? (isEditing ? "items-end max-w-[95vw] ml-auto" : "items-end max-w-[70%] ml-auto") : "items-start flex-1")}>
         {fileParts.length > 0 && (
           <div className={cn("flex flex-wrap gap-1.5 sm:gap-2", isUser && "justify-end")}>
             {fileParts.map((part, i) => (
@@ -1742,23 +1749,59 @@ function ChatMessageInner({
         )}
 
         {isUser && isEditing ? (
-          <div className="relative t-bubble-user t-bubble-rule rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 t-ink-strong w-full min-w-[200px] sm:min-w-[240px] shadow-lg animate-in fade-in duration-200">
-            <textarea
-              autoFocus
-              value={editValue}
-              onChange={(e) => setEditValue(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-                  e.preventDefault();
-                  handleEditSave();
-                }
-                if (e.key === "Escape") {
-                  handleEditCancel();
-                }
-              }}
-              rows={Math.min(10, Math.max(2, editValue.split("\n").length))}
-              className="w-full bg-transparent text-xs sm:text-sm leading-relaxed t-input-ink resize-none focus:outline-none"
-            />
+          <div
+            className="relative w-[min(88vw,36rem)] md:w-[min(65vw,36rem)] min-w-[200px] max-w-[90vw] t-bubble-user t-bubble-rule rounded-xl sm:rounded-2xl rounded-tr-sm px-4 py-3 sm:px-6 sm:py-4 t-ink-strong shadow-lg animate-in fade-in duration-200"
+          >
+            <div>
+              <textarea
+                ref={editTextareaRef}
+                autoFocus
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault();
+                    handleEditSave();
+                  }
+                  if (e.key === "Escape") handleEditCancel();
+                }}
+                rows={Math.min(10, Math.max(2, editValue.split("\n").length))}
+                style={editHeight ? { height: `${editHeight}px` } : undefined}
+                className="w-full min-h-24 max-h-[65vh] overflow-y-auto bg-transparent pb-7 text-xs sm:text-sm leading-relaxed t-input-ink resize-none focus:outline-none"
+              />
+              <button
+                type="button"
+                aria-label="Resize editor height"
+                title="Drag to resize editor height"
+                onPointerDown={(event) => {
+                  const textarea = editTextareaRef.current;
+                  if (!textarea) return;
+                  event.preventDefault();
+                  event.currentTarget.setPointerCapture(event.pointerId);
+                  const rect = textarea.getBoundingClientRect();
+                  editResizeStartRef.current = { y: event.clientY, height: rect.height };
+                }}
+                onPointerMove={(event) => {
+                  const start = editResizeStartRef.current;
+                  if (!start) return;
+                  const maxHeight = Math.max(96, window.innerHeight * 0.65);
+                  setEditHeight(Math.min(maxHeight, Math.max(96, start.height + event.clientY - start.y)));
+                }}
+                onPointerUp={() => { editResizeStartRef.current = null; }}
+                onPointerCancel={() => { editResizeStartRef.current = null; }}
+                onKeyDown={(event) => {
+                  if (!["ArrowUp", "ArrowDown"].includes(event.key)) return;
+                  event.preventDefault();
+                  const rect = editTextareaRef.current?.getBoundingClientRect();
+                  if (!rect) return;
+                  const delta = event.shiftKey ? 48 : 24;
+                  setEditHeight(Math.min(window.innerHeight * 0.65, Math.max(96, rect.height + (event.key === "ArrowDown" ? delta : -delta))));
+                }}
+                className="absolute bottom-0 left-0 z-10 flex h-8 w-8 touch-none cursor-ns-resize items-center justify-center rounded-md t-ink-muted hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)] hover:text-[var(--theme-ink-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-accent)]"
+              >
+                <MoveVertical className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
             <div className="flex items-center justify-end gap-2 sm:gap-3 mt-3">
               <button
                 onClick={handleEditCancel}
@@ -1883,7 +1926,10 @@ function ChatMessageInner({
 
             {isUser && onEdit && (
               <button
-                onClick={() => setIsEditing(true)}
+                onClick={() => {
+                  setEditHeight(null);
+                  setIsEditing(true);
+                }}
                 disabled={disableActions}
                 className="p-1 sm:p-1.5 rounded-md hover:bg-[var(--theme-panel-3)] hover:text-[var(--theme-bubble-ink)] transition-all duration-150 active:scale-90 disabled:opacity-40 disabled:pointer-events-none"
                 aria-label="Edit message"

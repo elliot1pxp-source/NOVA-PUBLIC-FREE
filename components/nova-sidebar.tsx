@@ -3,7 +3,7 @@
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
-import { ModelSettings, clearClientCaches, type AgentModePreference } from "@/lib/storage";
+import { ModelSettings, clearClientCaches, loadMessages, type AgentModePreference } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
@@ -411,6 +411,7 @@ export function NovaSidebar({
   const [selectedChatIds, setSelectedChatIds] = useState<Set<string>>(new Set());
   const isMobile = useIsMobile();
   const [sidebarWidth, setSidebarWidth] = useState<number>(DEFAULT_SIDEBAR_WIDTH);
+  const [mobileSidebarWidth, setMobileSidebarWidth] = useState(280);
   const [isResizing, setIsResizing] = useState(false);
   const isResizingRef = useRef(false);
 
@@ -428,41 +429,48 @@ export function NovaSidebar({
     }
   }, []);
 
-  const handleResizeStart = useCallback((e: React.MouseEvent) => {
-    if (isMobile) return;
+  const handleResizeStart = useCallback((e: React.PointerEvent) => {
     e.preventDefault();
     setIsResizing(true);
     isResizingRef.current = true;
-    document.body.style.cursor = "col-resize";
+    document.body.style.cursor = isMobile ? "ew-resize" : "col-resize";
     document.body.style.userSelect = "none";
 
-    const handleMouseMove = (moveEvent: MouseEvent) => {
+    const handlePointerMove = (moveEvent: PointerEvent) => {
       if (!isResizingRef.current) return;
-      const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
-      const newWidth = Math.min(Math.max(moveEvent.clientX, MIN_SIDEBAR_WIDTH), maxWidth);
-      setSidebarWidth(newWidth);
+      const minWidth = isMobile ? 240 : MIN_SIDEBAR_WIDTH;
+      const maxWidth = isMobile
+        ? Math.max(minWidth, window.innerWidth * 0.9)
+        : Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
+      const newWidth = Math.min(Math.max(moveEvent.clientX, minWidth), maxWidth);
+      if (isMobile) setMobileSidebarWidth(newWidth);
+      else setSidebarWidth(newWidth);
     };
 
-    const handleMouseUp = (upEvent: MouseEvent) => {
+    const stopResizing = (upEvent: PointerEvent) => {
       if (!isResizingRef.current) return;
       isResizingRef.current = false;
       setIsResizing(false);
       document.body.style.cursor = "";
       document.body.style.userSelect = "";
-      window.removeEventListener("mousemove", handleMouseMove);
-      window.removeEventListener("mouseup", handleMouseUp);
-      
-      const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
-      const finalWidth = Math.min(Math.max(upEvent.clientX, MIN_SIDEBAR_WIDTH), maxWidth);
-      try {
-        localStorage.setItem(SIDEBAR_WIDTH_KEY, String(finalWidth));
-      } catch {
-        // ignore
+      window.removeEventListener("pointermove", handlePointerMove);
+      window.removeEventListener("pointerup", stopResizing);
+      window.removeEventListener("pointercancel", stopResizing);
+
+      if (!isMobile) {
+        const maxWidth = Math.max(MIN_SIDEBAR_WIDTH, window.innerWidth * MAX_SIDEBAR_WIDTH);
+        const finalWidth = Math.min(Math.max(upEvent.clientX, MIN_SIDEBAR_WIDTH), maxWidth);
+        try {
+          localStorage.setItem(SIDEBAR_WIDTH_KEY, String(finalWidth));
+        } catch {
+          // ignore
+        }
       }
     };
 
-    window.addEventListener("mousemove", handleMouseMove);
-    window.addEventListener("mouseup", handleMouseUp);
+    window.addEventListener("pointermove", handlePointerMove);
+    window.addEventListener("pointerup", stopResizing);
+    window.addEventListener("pointercancel", stopResizing);
   }, [isMobile]);
 
   useEffect(() => {
@@ -625,8 +633,26 @@ export function NovaSidebar({
     };
   }, [historyOpen, isMobile]);
 
-  const filtered = searchQuery.trim()
-    ? chats.filter((c) => c.title.toLowerCase().includes(searchQuery.toLowerCase()))
+  const queryTerms = searchQuery.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const filtered = queryTerms.length
+    ? chats.filter((chat) => {
+        const title = chat.title.toLocaleLowerCase();
+        if (queryTerms.every((term) => title.includes(term))) return true;
+        const messages = loadMessages<any>(chat.id);
+        const content = messages.map((message) => {
+          if (!Array.isArray(message?.parts)) return "";
+          return message.parts.map((part: any) => {
+            if (part?.type === "text") return part.text ?? "";
+            if (part?.type === "data-thought") return part.data?.text ?? "";
+            if (typeof part?.input === "string" || typeof part?.output === "string") return `${part.input ?? ""} ${part.output ?? ""}`;
+            if (part?.input || part?.output) {
+              try { return JSON.stringify(part.input ?? part.output); } catch { return ""; }
+            }
+            return "";
+          }).join(" ");
+        }).join(" ").toLocaleLowerCase();
+        return queryTerms.every((term) => content.includes(term));
+      })
     : null;
 
   const renderList = (list: Chat[]) =>
@@ -737,9 +763,9 @@ export function NovaSidebar({
       {/* Main Sidebar Panel */}
       <aside
         style={{
-          width: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
-          minWidth: historyOpen ? (isMobile ? "280px" : `${sidebarWidth}px`) : "0px",
-          maxWidth: isMobile ? "280px" : "50vw",
+          width: historyOpen ? (isMobile ? `min(${mobileSidebarWidth}px, 90vw)` : `${sidebarWidth}px`) : "0px",
+          minWidth: historyOpen ? (isMobile ? `min(${mobileSidebarWidth}px, 90vw)` : `${sidebarWidth}px`) : "0px",
+          maxWidth: isMobile ? "90vw" : "50vw",
         }}
         className={cn(
           "fixed md:relative inset-y-0 left-0 z-40 md:z-30 flex flex-col h-full t-surface-glass md:bg-[color-mix(in_srgb,var(--theme-surface)_90%,transparent)] border-r t-rule-soft backdrop-blur-xl will-change-[width,transform] select-none transform-gpu",
@@ -1066,12 +1092,12 @@ export function NovaSidebar({
           </div>
         </div>
 
-        {/* Resizer handle (Desktop only) */}
-        {!isMobile && historyOpen && (
+        {/* Sidebar resizer */}
+        {historyOpen && (
           <div
-            onMouseDown={handleResizeStart}
+            onPointerDown={handleResizeStart}
             className={cn(
-              "absolute top-0 right-0 w-2 -mr-1 h-full cursor-col-resize z-50 group transition-colors select-none",
+              "absolute top-0 right-0 w-3 -mr-1.5 h-full cursor-ew-resize touch-none z-50 group transition-colors select-none",
               isResizing ? "t-fill-20" : "hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)]"
             )}
           >

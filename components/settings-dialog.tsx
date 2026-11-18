@@ -47,9 +47,9 @@ type Props = {
 type ActiveModelTab = "instant" | "expert" | "coding";
 
 const SETTINGS_SECTION_LINKS = [
+  ["privacy-settings", "Privacy"],
   ["model-settings", "Models"],
   ["agent-settings", "Agent"],
-  ["privacy-settings", "Privacy"],
   ["data-settings", "Data & reset"],
 ] as const;
 
@@ -468,7 +468,7 @@ export function SettingsDialog({
           aria-label="Settings sections"
           aria-hidden={!showStickySectionLinks}
           className={cn(
-            "absolute left-4 right-4 top-[calc(100%+0.5rem)] z-50 flex justify-center gap-2 overflow-x-auto rounded-2xl border t-rule t-panel-4-glass-80 p-2 shadow-lg backdrop-blur-xl transition-[opacity,transform] duration-200 ease-out sm:left-1/2 sm:right-auto sm:top-1/2 sm:z-auto sm:rounded-none sm:border-0 sm:bg-transparent sm:p-0 sm:shadow-none sm:backdrop-blur-none motion-reduce:transition-none",
+            "absolute left-4 right-4 top-[calc(100%+0.5rem)] z-50 flex justify-center gap-2 overflow-x-auto rounded-2xl border t-rule bg-transparent p-2 transition-[opacity,transform] duration-200 ease-out sm:left-1/2 sm:right-auto sm:top-1/2 sm:z-auto sm:rounded-none sm:border-0 sm:p-0 motion-reduce:transition-none",
             showStickySectionLinks
               ? "translate-y-0 opacity-100 sm:-translate-x-1/2 sm:-translate-y-1/2"
               : "pointer-events-none -translate-y-1 opacity-0 sm:-translate-x-1/2 sm:-translate-y-[calc(50%+0.25rem)]",
@@ -480,7 +480,7 @@ export function SettingsDialog({
               type="button"
               tabIndex={showStickySectionLinks ? 0 : -1}
               onClick={() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="shrink-0 rounded-full border t-rule t-panel-4-glass-50 px-3 py-1.5 text-xs font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)]"
+              className="shrink-0 rounded-full border t-rule bg-transparent px-3 py-1.5 text-xs font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)]"
             >
               {label}
             </button>
