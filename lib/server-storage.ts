@@ -3,6 +3,12 @@
 import { promises as fs } from "fs";
 import path from "path";
 import os from "os";
+import {
+  decryptStorageValue,
+  encryptStorageValue,
+  isEncryptedStorageKey,
+  StorageDecryptionError,
+} from "@/lib/storage-encryption";
 
 
 
@@ -20,7 +26,8 @@ let localWritePending = false;
 
 async function ensureLocalDataDir(): Promise<void> {
   try {
-    await fs.mkdir(LOCAL_DATA_DIR, { recursive: true });
+    await fs.mkdir(LOCAL_DATA_DIR, { recursive: true, mode: 0o700 });
+    await fs.chmod(LOCAL_DATA_DIR, 0o700);
   } catch {
     
   }
@@ -30,6 +37,7 @@ async function loadLocalData(): Promise<Record<string, string>> {
   try {
     await ensureLocalDataDir();
     const raw = await fs.readFile(LOCAL_DATA_FILE, "utf-8");
+    await fs.chmod(LOCAL_DATA_FILE, 0o600);
     const parsed = JSON.parse(raw);
     if (parsed && typeof parsed === "object") {
       return parsed as Record<string, string>;
@@ -45,8 +53,10 @@ async function flushLocalData(data: Record<string, string>): Promise<void> {
     await ensureLocalDataDir();
     
     const tmpFile = `${LOCAL_DATA_FILE}.tmp`;
-    await fs.writeFile(tmpFile, JSON.stringify(data), "utf-8");
+    await fs.writeFile(tmpFile, JSON.stringify(data), { encoding: "utf-8", mode: 0o600 });
+    await fs.chmod(tmpFile, 0o600);
     await fs.rename(tmpFile, LOCAL_DATA_FILE);
+    await fs.chmod(LOCAL_DATA_FILE, 0o600);
   } catch {
     
   }
@@ -356,6 +366,11 @@ function isKvQuotaError(err: unknown): boolean {
   return /max requests limit exceeded|ERR max requests|quota|429/i.test(msg);
 }
 
+function decodeStoredValue<T>(key: string, value: unknown): T {
+  const serialized = typeof value === "string" ? value : JSON.stringify(value ?? null);
+  return JSON.parse(decryptStorageValue(key, serialized)) as T;
+}
+
 export async function readData<T = any>(
   key: string,
   defaultValue: T,
@@ -366,11 +381,8 @@ export async function readData<T = any>(
     
     await ensureLocalDataLoaded();
     if (memoryStore[key] === undefined) return defaultValue;
-    try {
-      return JSON.parse(memoryStore[key]) as T;
-    } catch {
-      return defaultValue;
-    }
+    const serialized = decryptStorageValue(key, memoryStore[key]);
+    try { return JSON.parse(serialized) as T; } catch { return defaultValue; }
   }
 
   
@@ -404,21 +416,22 @@ export async function readData<T = any>(
       
       if (typeof data === "string") {
         try {
-          const reparsed = JSON.parse(data);
+          const reparsed = decodeStoredValue<T>(key, data);
           if (reparsed !== null && typeof reparsed === "object") {
             const serialized = JSON.stringify(reparsed);
             cacheSet(key, serialized);
-            return reparsed as T;
+            return reparsed;
           }
-        } catch {
-          
+        } catch (err) {
+          if (err instanceof StorageDecryptionError) throw err;
         }
         cacheSet(key, CACHE_MISS);
         return defaultValue;
       }
-      const serialized = JSON.stringify(data);
+      const decoded = decodeStoredValue<T>(key, data);
+      const serialized = JSON.stringify(decoded);
       cacheSet(key, serialized);
-      return data as T;
+      return decoded;
     } catch (err) {
       
       
@@ -427,6 +440,7 @@ export async function readData<T = any>(
       
       
       
+      if (err instanceof StorageDecryptionError) throw err;
       if (isKvQuotaError(err)) {
         markStorageDegraded(err instanceof Error ? err.message : String(err));
       } else {
@@ -444,15 +458,13 @@ export async function readData<T = any>(
 
   
   if (memoryStore[key] === undefined) return defaultValue;
-  try {
-    return JSON.parse(memoryStore[key]) as T;
-  } catch {
-    return defaultValue;
-  }
+  const serialized = decryptStorageValue(key, memoryStore[key]);
+  try { return JSON.parse(serialized) as T; } catch { return defaultValue; }
 }
 
 export async function writeData<T = any>(key: string, data: T): Promise<void> {
   const serialized = JSON.stringify(data);
+  const persistedValue = encryptStorageValue(key, serialized);
 
   
   if (isLocalMode) {
@@ -460,7 +472,7 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
     
     
     await ensureLocalDataLoaded();
-    memoryStore[key] = serialized;
+    memoryStore[key] = persistedValue;
     
     scheduleLocalFlush();
     return;
@@ -473,7 +485,10 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
   if (hasRedisConfig() && !storageDegraded) {
     try {
       const store = await getStore();
-      await withStorageTimeout(store.set(key, data), `set ${key}`);
+      await withStorageTimeout(
+        store.set(key, isEncryptedStorageKey(key) ? persistedValue : data),
+        `set ${key}`
+      );
       return;
     } catch (err) {
       
@@ -498,7 +513,7 @@ export async function writeData<T = any>(key: string, data: T): Promise<void> {
   }
 
   
-  memoryStore[key] = serialized;
+  memoryStore[key] = persistedValue;
 }
 
 

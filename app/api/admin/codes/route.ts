@@ -19,6 +19,23 @@ async function writeCodes(codes: PaidCode[]): Promise<void> {
   }
 }
 
+/** Keep provider secrets server-side; the control room only needs presence flags. */
+function toAdminCode(code: PaidCode) {
+  return {
+    ...code,
+    tokens: {
+      MAIN_BASED_URL_KEY: "",
+      FALLBACK_API_KEY: "",
+      MAIN_BASED_URL: code.tokens?.MAIN_BASED_URL ?? "",
+      FALLBACK_BASED_URL: code.tokens?.FALLBACK_BASED_URL ?? "",
+    },
+    tokensConfigured: {
+      MAIN_BASED_URL_KEY: Boolean(code.tokens?.MAIN_BASED_URL_KEY),
+      FALLBACK_API_KEY: Boolean(code.tokens?.FALLBACK_API_KEY),
+    },
+  };
+}
+
 /**
  * Every mutating handler below does read-modify-write against the single
  * nova:paid-codes blob, so they all share one lock. Previously these routes
@@ -43,7 +60,7 @@ export async function GET(req: Request) {
   try {
     const codes = await readCodes();
     return NextResponse.json(
-      { codes },
+      { codes: codes.map(toAdminCode) },
       { headers: { "Cache-Control": "no-store, max-age=0" } },
     );
   } catch (err) {
@@ -96,7 +113,7 @@ export async function POST(req: Request) {
       codes.push(newCode);
       await writeCodes(codes);
 
-      return NextResponse.json({ success: true, code: newCode });
+      return NextResponse.json({ success: true, code: toAdminCode(newCode) });
     });
   } catch (err) {
     console.error("POST /api/admin/codes error:", err);
@@ -123,6 +140,7 @@ export async function PUT(req: Request) {
       redeemedUserIds,
       redemptionCount,
       activatedAt,
+      clearTokens,
     } = body;
     
     if (!code) {
@@ -155,11 +173,20 @@ export async function PUT(req: Request) {
         }
         codes[index].maxRedemptions = maxUses;
       }
-      if (tokens) {
-        if (tokens.MAIN_BASED_URL_KEY !== undefined) codes[index].tokens.MAIN_BASED_URL_KEY = tokens.MAIN_BASED_URL_KEY;
-        if (tokens.FALLBACK_API_KEY !== undefined) codes[index].tokens.FALLBACK_API_KEY = tokens.FALLBACK_API_KEY;
-        if (tokens.MAIN_BASED_URL !== undefined) codes[index].tokens.MAIN_BASED_URL = tokens.MAIN_BASED_URL;
-        if (tokens.FALLBACK_BASED_URL !== undefined) codes[index].tokens.FALLBACK_BASED_URL = tokens.FALLBACK_BASED_URL;
+      if (tokens || clearTokens) {
+        const tokenValues = tokens ?? {};
+        if (clearTokens?.MAIN_BASED_URL_KEY === true) {
+          codes[index].tokens.MAIN_BASED_URL_KEY = "";
+        } else if (typeof tokenValues.MAIN_BASED_URL_KEY === "string" && tokenValues.MAIN_BASED_URL_KEY !== "") {
+          codes[index].tokens.MAIN_BASED_URL_KEY = tokenValues.MAIN_BASED_URL_KEY;
+        }
+        if (clearTokens?.FALLBACK_API_KEY === true) {
+          codes[index].tokens.FALLBACK_API_KEY = "";
+        } else if (typeof tokenValues.FALLBACK_API_KEY === "string" && tokenValues.FALLBACK_API_KEY !== "") {
+          codes[index].tokens.FALLBACK_API_KEY = tokenValues.FALLBACK_API_KEY;
+        }
+        if (tokenValues.MAIN_BASED_URL !== undefined) codes[index].tokens.MAIN_BASED_URL = tokenValues.MAIN_BASED_URL;
+        if (tokenValues.FALLBACK_BASED_URL !== undefined) codes[index].tokens.FALLBACK_BASED_URL = tokenValues.FALLBACK_BASED_URL;
       }
       if (redeemedUserIds !== undefined) codes[index].redeemedUserIds = redeemedUserIds;
       if (redemptionCount !== undefined) codes[index].redemptionCount = Number(redemptionCount);
@@ -179,7 +206,7 @@ export async function PUT(req: Request) {
       codes[index].redeemed = getRedemptionCount(codes[index]) > 0;
 
       await writeCodes(codes);
-      return NextResponse.json({ success: true, code: codes[index] });
+      return NextResponse.json({ success: true, code: toAdminCode(codes[index]) });
     });
   } catch (err) {
     console.error("PUT /api/admin/codes error:", err);

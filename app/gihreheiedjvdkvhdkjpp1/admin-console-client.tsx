@@ -55,6 +55,10 @@ type PaidCode = {
     MAIN_BASED_URL?: string;
     FALLBACK_BASED_URL?: string;
   };
+  tokensConfigured?: {
+    MAIN_BASED_URL_KEY?: boolean;
+    FALLBACK_API_KEY?: boolean;
+  };
   redeemed: boolean;
   redeemedBy?: string | null;
   redeemedAt?: string | null;
@@ -337,6 +341,10 @@ export default function AdminConsole() {
   const [newFallbackUrl, setNewFallbackUrl] = useState("");
   const [editingCode, setEditingCode] = useState<string | null>(null);
   const [editTokens, setEditTokens] = useState<PaidCode["tokens"] | null>(null);
+  const [clearEditKeys, setClearEditKeys] = useState({
+    MAIN_BASED_URL_KEY: false,
+    FALLBACK_API_KEY: false,
+  });
   const [editExpiry, setEditExpiry] = useState("");
   const [editDurationHours, setEditDurationHours] = useState("");
   const [editMaxRedemptions, setEditMaxRedemptions] = useState("");
@@ -782,6 +790,7 @@ export default function AdminConsole() {
           maxRedemptions,
           ...(editExpiry ? { expiresAt: new Date(editExpiry).toISOString() } : {}),
           tokens: editTokens,
+          clearTokens: clearEditKeys,
         }),
       });
       const data = await response.json();
@@ -792,6 +801,7 @@ export default function AdminConsole() {
       setCodes((current) => current.map((item) => (item.code === code ? data.code : item)));
       setEditingCode(null);
       setEditTokens(null);
+      setClearEditKeys({ MAIN_BASED_URL_KEY: false, FALLBACK_API_KEY: false });
       setEditExpiry("");
       setEditDurationHours("");
       setEditMaxRedemptions("");
@@ -1243,8 +1253,36 @@ export default function AdminConsole() {
                     <div className="admin-code-entry__identity"><strong>{code.code}</strong><span className={cn("admin-state", expired ? "is-muted" : atCapacity ? "is-caution" : redemptions ? "is-live" : "is-muted")}>{state}</span></div>
                     <div className="admin-code-entry__time"><Clock size={13} /> {hasStarted && code.expiresAt ? `Expires ${new Date(code.expiresAt).toLocaleString()}` : `${(code.durationMinutes ?? 0) / 60}h from first redemption`}</div>
                     <div className="admin-code-entry__uses">{redemptions} / {maxRedemptions}</div>
-                    <div className="admin-code-entry__actions"><AdminButton tone="plain" disabled={loading} onClick={() => void resetCode(code.code)} aria-label={`Reset ${code.code}`} data-tooltip="Reset code"><RefreshCw size={14} /></AdminButton><AdminButton tone="plain" disabled={loading} onClick={() => { setEditingCode(editingCode === code.code ? null : code.code); setEditTokens({ ...code.tokens }); setEditExpiry(code.expiresAt ? toDateTimeLocalValue(code.expiresAt) : ""); setEditDurationHours(String((code.durationMinutes ?? 0) / 60)); setEditMaxRedemptions(String(maxRedemptions)); }}> <Key size={14} /> Edit</AdminButton><AdminButton tone="danger" disabled={loading} onClick={() => void deleteCode(code.code)} aria-label={`Delete ${code.code}`} data-tooltip="Delete code"><Trash2 size={14} /></AdminButton></div>
-                    {editingCode === code.code && editTokens ? <div className="admin-code-entry__editor"><div className="admin-code-editor-grid"><AdminField label="DURATION (HOURS)"><input type="number" min="0.02" step="0.01" value={editDurationHours} onChange={(event) => setEditDurationHours(event.target.value)} /></AdminField><AdminField label="MAX REDEMPTIONS"><input type="number" min="1" step="1" value={editMaxRedemptions} onChange={(event) => setEditMaxRedemptions(event.target.value)} /></AdminField>{hasStarted ? <AdminField label="EXPIRY DATE"><input type="datetime-local" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)} /></AdminField> : null}</div><details className="admin-details" open><summary>Provider credentials</summary><div className="admin-field-grid"><AdminField label="MAIN_BASED_URL_KEY"><input type="password" value={editTokens.MAIN_BASED_URL_KEY ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), MAIN_BASED_URL_KEY: event.target.value }))} /></AdminField><AdminField label="FALLBACK_API_KEY"><input type="password" value={editTokens.FALLBACK_API_KEY ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), FALLBACK_API_KEY: event.target.value }))} /></AdminField><AdminField label="MAIN_BASED_URL"><input value={editTokens.MAIN_BASED_URL ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), MAIN_BASED_URL: event.target.value }))} /></AdminField><AdminField label="FALLBACK_BASED_URL"><input value={editTokens.FALLBACK_BASED_URL ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), FALLBACK_BASED_URL: event.target.value }))} /></AdminField></div><AdminButton tone="plain" onClick={() => setEditTokens((current) => ({ MAIN_BASED_URL_KEY: currentSettingsValues.MAIN_BASED_URL_KEY || current?.MAIN_BASED_URL_KEY, FALLBACK_API_KEY: currentSettingsValues.FALLBACK_API_KEY || current?.FALLBACK_API_KEY, MAIN_BASED_URL: currentSettingsValues.MAIN_BASED_URL || current?.MAIN_BASED_URL, FALLBACK_BASED_URL: currentSettingsValues.FALLBACK_BASED_URL || current?.FALLBACK_BASED_URL }))}>Use current global values</AdminButton></details><div className="admin-code-entry__editor-actions"><AdminButton tone="plain" onClick={() => { setEditingCode(null); setEditTokens(null); setEditExpiry(""); setEditDurationHours(""); setEditMaxRedemptions(""); }}>Cancel</AdminButton><AdminButton tone="primary" disabled={loading || Number(editDurationHours) <= 0 || Number(editMaxRedemptions) < redemptions} onClick={() => void saveCode(code.code)}><Save size={14} /> Save code</AdminButton></div></div> : null}
+                    <div className="admin-code-entry__actions"><AdminButton tone="plain" disabled={loading} onClick={() => void resetCode(code.code)} aria-label={`Reset ${code.code}`} data-tooltip="Reset code"><RefreshCw size={14} /></AdminButton><AdminButton tone="plain" disabled={loading} onClick={() => { setEditingCode(editingCode === code.code ? null : code.code); setEditTokens({ ...code.tokens }); setClearEditKeys({ MAIN_BASED_URL_KEY: false, FALLBACK_API_KEY: false }); setEditExpiry(code.expiresAt ? toDateTimeLocalValue(code.expiresAt) : ""); setEditDurationHours(String((code.durationMinutes ?? 0) / 60)); setEditMaxRedemptions(String(maxRedemptions)); }}> <Key size={14} /> Edit</AdminButton><AdminButton tone="danger" disabled={loading} onClick={() => void deleteCode(code.code)} aria-label={`Delete ${code.code}`} data-tooltip="Delete code"><Trash2 size={14} /></AdminButton></div>
+                    {editingCode === code.code && editTokens ? <div className="admin-code-entry__editor">
+                      <div className="admin-code-editor-grid">
+                        <AdminField label="DURATION (HOURS)"><input type="number" min="0.02" step="0.01" value={editDurationHours} onChange={(event) => setEditDurationHours(event.target.value)} /></AdminField>
+                        <AdminField label="MAX REDEMPTIONS"><input type="number" min="1" step="1" value={editMaxRedemptions} onChange={(event) => setEditMaxRedemptions(event.target.value)} /></AdminField>
+                        {hasStarted ? <AdminField label="EXPIRY DATE"><input type="datetime-local" value={editExpiry} onChange={(event) => setEditExpiry(event.target.value)} /></AdminField> : null}
+                      </div>
+                      <details className="admin-details" open>
+                        <summary>Provider credentials</summary>
+                        <div className="admin-field-grid">
+                          <AdminField label="MAIN_BASED_URL_KEY" hint={code.tokensConfigured?.MAIN_BASED_URL_KEY ? "Saved key is hidden. Leave blank to keep it." : undefined}>
+                            <input type="password" value={editTokens.MAIN_BASED_URL_KEY ?? ""} placeholder={code.tokensConfigured?.MAIN_BASED_URL_KEY ? "Configured; enter a replacement" : "API key"} onChange={(event) => { setClearEditKeys((current) => ({ ...current, MAIN_BASED_URL_KEY: false })); setEditTokens((current) => ({ ...(current ?? {}), MAIN_BASED_URL_KEY: event.target.value })); }} />
+                          </AdminField>
+                          <AdminField label="FALLBACK_API_KEY" hint={code.tokensConfigured?.FALLBACK_API_KEY ? "Saved key is hidden. Leave blank to keep it." : undefined}>
+                            <input type="password" value={editTokens.FALLBACK_API_KEY ?? ""} placeholder={code.tokensConfigured?.FALLBACK_API_KEY ? "Configured; enter a replacement" : "API key"} onChange={(event) => { setClearEditKeys((current) => ({ ...current, FALLBACK_API_KEY: false })); setEditTokens((current) => ({ ...(current ?? {}), FALLBACK_API_KEY: event.target.value })); }} />
+                          </AdminField>
+                          <AdminField label="MAIN_BASED_URL"><input value={editTokens.MAIN_BASED_URL ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), MAIN_BASED_URL: event.target.value }))} /></AdminField>
+                          <AdminField label="FALLBACK_BASED_URL"><input value={editTokens.FALLBACK_BASED_URL ?? ""} onChange={(event) => setEditTokens((current) => ({ ...(current ?? {}), FALLBACK_BASED_URL: event.target.value }))} /></AdminField>
+                        </div>
+                        {code.tokensConfigured?.MAIN_BASED_URL_KEY || code.tokensConfigured?.FALLBACK_API_KEY ? <AdminButton tone={clearEditKeys.MAIN_BASED_URL_KEY || clearEditKeys.FALLBACK_API_KEY ? "danger" : "plain"} onClick={() => setClearEditKeys({
+                          MAIN_BASED_URL_KEY: Boolean(code.tokensConfigured?.MAIN_BASED_URL_KEY) && !(clearEditKeys.MAIN_BASED_URL_KEY || clearEditKeys.FALLBACK_API_KEY),
+                          FALLBACK_API_KEY: Boolean(code.tokensConfigured?.FALLBACK_API_KEY) && !(clearEditKeys.MAIN_BASED_URL_KEY || clearEditKeys.FALLBACK_API_KEY),
+                        })}>{clearEditKeys.MAIN_BASED_URL_KEY || clearEditKeys.FALLBACK_API_KEY ? "Keep saved provider keys" : "Clear saved provider keys on save"}</AdminButton> : null}
+                        <AdminButton tone="plain" onClick={() => { setClearEditKeys({ MAIN_BASED_URL_KEY: false, FALLBACK_API_KEY: false }); setEditTokens((current) => ({ MAIN_BASED_URL_KEY: currentSettingsValues.MAIN_BASED_URL_KEY || current?.MAIN_BASED_URL_KEY, FALLBACK_API_KEY: currentSettingsValues.FALLBACK_API_KEY || current?.FALLBACK_API_KEY, MAIN_BASED_URL: currentSettingsValues.MAIN_BASED_URL || current?.MAIN_BASED_URL, FALLBACK_BASED_URL: currentSettingsValues.FALLBACK_BASED_URL || current?.FALLBACK_BASED_URL })); }}>Use current global values</AdminButton>
+                      </details>
+                      <div className="admin-code-entry__editor-actions">
+                        <AdminButton tone="plain" onClick={() => { setEditingCode(null); setEditTokens(null); setClearEditKeys({ MAIN_BASED_URL_KEY: false, FALLBACK_API_KEY: false }); setEditExpiry(""); setEditDurationHours(""); setEditMaxRedemptions(""); }}>Cancel</AdminButton>
+                        <AdminButton tone="primary" disabled={loading || Number(editDurationHours) <= 0 || Number(editMaxRedemptions) < redemptions} onClick={() => void saveCode(code.code)}><Save size={14} /> Save code</AdminButton>
+                      </div>
+                    </div> : null}
                   </div>;
                 })}
               </div>

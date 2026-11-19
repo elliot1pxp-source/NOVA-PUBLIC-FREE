@@ -1,6 +1,7 @@
 import { isAdminAuthorized } from "@/lib/admin-auth";
 import { DEFAULT_PAID_TIER_PRICES } from "@/lib/paid-tier-pricing";
 import { readData, STORAGE_KEYS, writeData } from "@/lib/server-storage";
+import { StorageDecryptionError } from "@/lib/storage-encryption";
 import { getEffectiveInitialPrompt, getEffectiveSystemPrompt, getModePrompt, readCodingPromptFile, readExpertPromptFile, readInitialPromptFile } from "@/lib/system-prompt";
 import { NextResponse } from "next/server";
 
@@ -100,6 +101,7 @@ async function readSettings(): Promise<GlobalSettings> {
     return await readData<GlobalSettings>(STORAGE_KEYS.GLOBAL_SETTINGS, DEFAULT_SETTINGS);
   } catch (err) {
     console.error("readSettings error:", err);
+    if (err instanceof StorageDecryptionError) throw err;
     return { ...DEFAULT_SETTINGS };
   }
 }
