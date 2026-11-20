@@ -16,6 +16,7 @@ import {
     clearBuiltInAgentWorkspaceForChat,
     countAgentToolStepCalls,
     isTemporaryChat,
+    loadBlurOnWindowInactive,
     loadChatMessagesBlurred,
     loadChatFiles,
     loadMaxToolSteps,
@@ -358,6 +359,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [activeNavId, setActiveNavId] = useState<string | undefined>(undefined);
   const [input, setInput] = useState("");
   const [blurMessages, setBlurMessages] = useState(false);
+  const [blurOnWindowInactive, setBlurOnWindowInactive] = useState(loadBlurOnWindowInactive);
+  const [windowInactive, setWindowInactive] = useState(false);
   const [deepThink, setDeepThink] = useState(false);
   const [webSearch, setWebSearch] = useState(false);
   const [agentMode, setAgentMode] = useState(false);
@@ -373,6 +376,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     setBlurMessages(next);
     saveChatMessagesBlurred(chatId, next);
   };
+  const effectiveBlurMessages = blurMessages || (blurOnWindowInactive && windowInactive);
 
   /*
    * thinkEffort is intentionally not surfaced in the UI. It still reaches the
@@ -613,6 +617,27 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     window.addEventListener("nova:blur-chats-by-default-change", applyPrivacyDefault);
     return () => window.removeEventListener("nova:blur-chats-by-default-change", applyPrivacyDefault);
   }, [chatId, hasPaidAccess, isActive]);
+
+  useEffect(() => {
+    const onWindowBlur = () => setWindowInactive(true);
+    const onWindowFocus = () => setWindowInactive(document.hidden);
+    const onVisibilityChange = () => setWindowInactive(document.hidden || !document.hasFocus());
+    const onPreferenceChange = (event: Event) => {
+      const enabled = Boolean((event as CustomEvent<boolean>).detail);
+      setBlurOnWindowInactive(enabled);
+      if (!enabled) setWindowInactive(false);
+    };
+    window.addEventListener("blur", onWindowBlur);
+    window.addEventListener("focus", onWindowFocus);
+    window.addEventListener("nova:blur-on-window-inactive", onPreferenceChange);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("focus", onWindowFocus);
+      window.removeEventListener("nova:blur-on-window-inactive", onPreferenceChange);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+    };
+  }, []);
 
   const transport = useMemo(
     () =>
@@ -2230,9 +2255,9 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           <button
             type="button"
             onClick={handleBlurMessagesToggle}
-            aria-label={blurMessages ? "Show message text" : "Blur message text"}
-            aria-pressed={blurMessages}
-            title={blurMessages ? "Show message text" : "Blur message text"}
+            aria-label={effectiveBlurMessages ? "Show message text" : "Blur message text"}
+            aria-pressed={effectiveBlurMessages}
+            title={effectiveBlurMessages ? "Show message text" : "Blur message text"}
             aria-hidden={isMobile && sidebarOpen}
             tabIndex={isMobile && sidebarOpen ? -1 : 0}
             className={cn(
@@ -2240,7 +2265,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               isMobile && sidebarOpen && "pointer-events-none opacity-0"
             )}
           >
-            {blurMessages ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
+            {effectiveBlurMessages ? <Eye className="h-4 w-4" /> : <EyeOff className="h-4 w-4" />}
           </button>
 
           {/* Background Fade Elements */}
@@ -2297,7 +2322,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                           : undefined
                       }
                       isStreaming={isCurrentStreamingAssistant}
-                      blurText={blurMessages}
+                      blurText={effectiveBlurMessages}
                       interrupted={isLastAssistant ? interruptedKind : undefined}
                       disableActions={isTurnBusy}
                       showThinkingContext={showThinkingContext}

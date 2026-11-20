@@ -12,17 +12,19 @@ import { resetBrowserPythonRuntime } from "@/lib/browser-agent-tools";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { isLocalMode } from "@/lib/local-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog, PAID_TIER_CHANGE_EVENT } from "@/lib/paid-tier";
-import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadBlurChatsByDefault, loadInstalledPythonPackages, loadMaxToolSteps, MODEL_KEYS, ModelParams, ModelSettings, saveAgentCommandTimeoutSeconds, saveBlurChatsByDefault, saveInstalledPythonPackages, saveMaxToolSteps, type AgentModePreference, type ClientCacheClearResult } from "@/lib/storage";
+import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadAppUiScale, loadBlurChatsByDefault, loadBlurOnWindowInactive, loadHighContrast, loadHideChatTitles, loadInactivityCleanupKeepsPaidAccess, loadInactivityCleanupPolicy, loadInstalledPythonPackages, loadMaxToolSteps, loadReduceMotion, MODEL_KEYS, ModelParams, ModelSettings, resetAllClientSettings, saveAgentCommandTimeoutSeconds, saveAppUiScale, saveBlurChatsByDefault, saveBlurOnWindowInactive, saveHighContrast, saveHideChatTitles, saveInactivityCleanupKeepsPaidAccess, saveInactivityCleanupPolicy, saveInstalledPythonPackages, saveMaxToolSteps, saveReduceMotion, type AgentModePreference, type ClientCacheClearResult, type InactivityCleanupPolicy } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { cn } from "@/lib/utils";
 import {
     AlertTriangle,
     ArrowLeft,
     Check,
+    ChevronDown,
     Code2,
     FolderOpen,
     FolderX,
     Info,
+    LockKeyhole,
     Link2,
     LoaderCircle,
     RotateCcw,
@@ -47,6 +49,7 @@ type Props = {
 type ActiveModelTab = "instant" | "expert" | "coding";
 
 const SETTINGS_SECTION_LINKS = [
+  ["appearance-settings", "Site appearance"],
   ["privacy-settings", "Privacy"],
   ["model-settings", "Models"],
   ["agent-settings", "Agent"],
@@ -77,11 +80,22 @@ export function SettingsDialog({
   const [appRestartBusy, setAppRestartBusy] = useState(false);
   const [appRestartMessage, setAppRestartMessage] = useState("");
   const [blurChatsByDefault, setBlurChatsByDefault] = useState(loadBlurChatsByDefault);
+  const [hideChatTitles, setHideChatTitles] = useState(loadHideChatTitles);
+  const [blurOnWindowInactive, setBlurOnWindowInactive] = useState(loadBlurOnWindowInactive);
+  const [inactivityCleanup, setInactivityCleanup] = useState<InactivityCleanupPolicy | null>(loadInactivityCleanupPolicy);
+  const [customCleanupDays, setCustomCleanupDays] = useState(() => String(loadInactivityCleanupPolicy()?.days ?? 45));
+  const [customCleanupHours, setCustomCleanupHours] = useState(() => String(loadInactivityCleanupPolicy()?.hours ?? 0));
+  const [keepPaidAccessOnCleanup, setKeepPaidAccessOnCleanup] = useState(loadInactivityCleanupKeepsPaidAccess);
+  const [inactivityMenuOpen, setInactivityMenuOpen] = useState(false);
+  const inactivityMenuRef = useRef<HTMLDivElement | null>(null);
+  const [reduceMotion, setReduceMotion] = useState(loadReduceMotion);
+  const [highContrast, setHighContrast] = useState(loadHighContrast);
   const [appTextScale, setAppTextScale] = useState(() => {
     if (typeof window === "undefined") return 1;
     const saved = Number(window.localStorage.getItem("nova:app-text-scale"));
     return Number.isFinite(saved) && saved >= 0.875 && saved <= 1.25 ? saved : 1;
   });
+  const [appUiScale, setAppUiScale] = useState(loadAppUiScale);
   const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
   const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
@@ -95,9 +109,33 @@ export function SettingsDialog({
   useFocusTrap(dialogRef, isOpen);
 
   useEffect(() => {
+    if (!inactivityMenuOpen) return;
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      if (!inactivityMenuRef.current?.contains(event.target as Node)) setInactivityMenuOpen(false);
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setInactivityMenuOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", closeOnOutsideClick);
+    document.addEventListener("keydown", closeOnEscape, true);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsideClick);
+      document.removeEventListener("keydown", closeOnEscape, true);
+    };
+  }, [inactivityMenuOpen]);
+
+  useEffect(() => {
     document.documentElement.style.setProperty("--app-text-scale", String(appTextScale));
     window.localStorage.setItem("nova:app-text-scale", String(appTextScale));
   }, [appTextScale]);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--app-ui-scale", String(appUiScale));
+    saveAppUiScale(appUiScale);
+  }, [appUiScale]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -421,6 +459,22 @@ export function SettingsDialog({
     window.dispatchEvent(new CustomEvent("nova:blur-chats-by-default-change", { detail: next }));
   };
 
+  const handleReduceMotionChange = () => {
+    const next = !reduceMotion;
+    setReduceMotion(next);
+    saveReduceMotion(next);
+    if (next) document.documentElement.setAttribute("data-reduce-motion", "true");
+    else document.documentElement.removeAttribute("data-reduce-motion");
+  };
+
+  const handleHighContrastChange = () => {
+    const next = !highContrast;
+    setHighContrast(next);
+    saveHighContrast(next);
+    if (next) document.documentElement.setAttribute("data-high-contrast", "true");
+    else document.documentElement.removeAttribute("data-high-contrast");
+  };
+
   const handleAgentWorkspaceSave = async () => {
     const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
     setAgentBusy(true);
@@ -528,10 +582,10 @@ export function SettingsDialog({
           </nav>
         </div>
 
-        <section id="privacy-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
+        <section id="appearance-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
           <div className="border-b t-rule pb-3">
-            <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Privacy</h2>
-            <p className="mt-1 text-xs t-ink-muted">Choose whether chat content should be hidden when a conversation opens.</p>
+            <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Site appearance</h2>
+            <p className="mt-1 text-xs t-ink-muted">Customize how NOVA looks and feels.</p>
           </div>
 
           <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
@@ -542,17 +596,94 @@ export function SettingsDialog({
               </div>
               <output className="text-xs font-medium tabular-nums t-ink-muted">{Math.round(appTextScale * 100)}%</output>
             </div>
-            <input
-              type="range"
-              min="0.875"
-              max="1.25"
-              step="0.025"
-              value={appTextScale}
-              aria-label="App text size"
-              onChange={(event) => setAppTextScale(Number(event.target.value))}
-              className="mt-3 h-1.5 w-full cursor-pointer accent-[var(--theme-ink-strong)]"
-            />
-            <div className="flex justify-between text-[10px] t-ink-faint"><span>Smaller</span><button type="button" onClick={() => setAppTextScale(1)} className="underline underline-offset-2">Reset</button><span>Larger</span></div>
+            <div className="relative mt-3 h-[18px]">
+              <input
+                type="range"
+                min="0.875"
+                max="1.25"
+                step="0.025"
+                value={appTextScale}
+                aria-label="App text size"
+                onChange={(event) => setAppTextScale(Number(event.target.value))}
+                className="absolute left-0 top-1/2 block h-1.5 w-full -translate-y-1/2 rounded-lg bg-[var(--theme-rule)] appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+              />
+              <span aria-hidden="true" className="pointer-events-none absolute left-[calc(33.333%+2.667px)] top-[17px] h-2 w-px -translate-x-1/2 bg-[var(--theme-ink-strong)]" />
+            </div>
+            <div className="relative mt-2 h-3 text-[10px] t-ink-faint">
+              <span className="absolute left-0">Smaller</span>
+              <span className="absolute left-[calc(33.333%+2.667px)] -translate-x-1/2 whitespace-nowrap">Default</span>
+              <span className="absolute right-0">Larger</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold t-ink-strong">Interface scale</h3>
+                <p className="mt-1 text-xs t-ink-muted">Scale buttons and other interface elements.</p>
+              </div>
+              <output className="text-xs font-medium tabular-nums t-ink-muted">{Math.round(appUiScale * 100)}%</output>
+            </div>
+            <div className="relative mt-3 h-[18px]">
+              <input
+                type="range"
+                min="0.85"
+                max="1.15"
+                step="0.025"
+                value={appUiScale}
+                aria-label="Interface scale"
+                onChange={(event) => setAppUiScale(Number(event.target.value))}
+                className="absolute left-0 top-1/2 block h-1.5 w-full -translate-y-1/2 rounded-lg bg-[var(--theme-rule)] appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+              />
+              <span aria-hidden="true" className="pointer-events-none absolute left-1/2 top-[17px] h-2 w-px -translate-x-1/2 bg-[var(--theme-ink-strong)]" />
+            </div>
+            <div className="relative mt-2 h-3 text-[10px] t-ink-faint">
+              <span className="absolute left-0">Smaller</span>
+              <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">Default</span>
+              <span className="absolute right-0">Larger</span>
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div>
+              <h3 className="text-sm font-semibold t-ink-strong">Reduce motion</h3>
+              <p className="mt-1 text-xs t-ink-muted">Reduce animations and transitions across NOVA.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={reduceMotion}
+              aria-label="Reduce motion"
+              onClick={handleReduceMotionChange}
+              className={cn("relative h-6 w-11 shrink-0 rounded-full border t-rule-strong transition-colors", reduceMotion ? "t-ink-strong-fill" : "bg-[var(--theme-panel-3)]")}
+            >
+              <span aria-hidden="true" className={cn("absolute left-1 top-1 h-4 w-4 rounded-full transition-transform", reduceMotion ? "translate-x-5 bg-[var(--theme-canvas)]" : "bg-[var(--theme-ink-muted)]")} />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div>
+              <h3 className="text-sm font-semibold t-ink-strong">High contrast</h3>
+              <p className="mt-1 text-xs t-ink-muted">Make secondary text easier to read throughout NOVA.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={highContrast}
+              aria-label="High contrast"
+              onClick={handleHighContrastChange}
+              className={cn("relative h-6 w-11 shrink-0 rounded-full border t-rule-strong transition-colors", highContrast ? "t-ink-strong-fill" : "bg-[var(--theme-panel-3)]")}
+            >
+              <span aria-hidden="true" className={cn("absolute left-1 top-1 h-4 w-4 rounded-full transition-transform", highContrast ? "translate-x-5 bg-[var(--theme-canvas)]" : "bg-[var(--theme-ink-muted)]")} />
+            </button>
+          </div>
+
+        </section>
+
+        <section id="privacy-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
+          <div className="border-b t-rule pb-3">
+            <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Privacy</h2>
+            <p className="mt-1 text-xs t-ink-muted">Choose whether chat content should be hidden when a conversation opens.</p>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:gap-4 sm:rounded-2xl sm:p-6">
@@ -594,32 +725,267 @@ export function SettingsDialog({
               </button>
             </div>
           </div>
-        </section>
 
-        {localAgentEnabled && (
-          <section className="rounded-2xl border t-rule t-panel-4-glass-50 p-5 sm:p-6 space-y-4">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="space-y-1">
-                <h2 className="text-sm font-semibold t-ink-strong">Restart local NOVA</h2>
-                <p className="max-w-2xl text-xs leading-relaxed t-ink-muted">
-                  Restart the local app to reload changes from .env. The page will reconnect automatically when NOVA is ready.
+          <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold t-ink-strong">Hide chat titles</h3>
+              <p className="mt-1 text-xs t-ink-muted">Replace conversation names in the sidebar with “Chat.”</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={hideChatTitles}
+              aria-label="Hide chat titles in the sidebar"
+              onClick={() => {
+                const next = !hideChatTitles;
+                setHideChatTitles(next);
+                saveHideChatTitles(next);
+              }}
+              className={cn("relative h-6 w-11 shrink-0 rounded-full border t-rule-strong transition-colors", hideChatTitles ? "t-ink-strong-fill" : "bg-[var(--theme-panel-3)]")}
+            >
+              <span aria-hidden="true" className={cn("absolute left-1 top-1 h-4 w-4 rounded-full transition-transform", hideChatTitles ? "translate-x-5 bg-[var(--theme-canvas)]" : "bg-[var(--theme-ink-muted)]")} />
+            </button>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="min-w-0">
+              <h3 className="text-sm font-semibold t-ink-strong">Blur chat when window is inactive</h3>
+              <p className="mt-1 text-xs t-ink-muted">Temporarily blur messages when you switch apps or browser tabs.</p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={blurOnWindowInactive}
+              aria-label="Blur chat when window is inactive"
+              onClick={() => {
+                const next = !blurOnWindowInactive;
+                setBlurOnWindowInactive(next);
+                saveBlurOnWindowInactive(next);
+              }}
+              className={cn("relative h-6 w-11 shrink-0 rounded-full border t-rule-strong transition-colors", blurOnWindowInactive ? "t-ink-strong-fill" : "bg-[var(--theme-panel-3)]")}
+            >
+              <span aria-hidden="true" className={cn("absolute left-1 top-1 h-4 w-4 rounded-full transition-transform", blurOnWindowInactive ? "translate-x-5 bg-[var(--theme-canvas)]" : "bg-[var(--theme-ink-muted)]")} />
+            </button>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0">
+                <h3 className="text-sm font-semibold t-ink-strong">Delete chats and site data after inactivity</h3>
+                <p className="mt-1 text-xs leading-relaxed t-ink-muted">If you don’t open NOVA for the selected period, it deletes your saved chats, files, and settings the next time you visit. The “Keep paid access” switch in the selector decides whether your paid access is kept or deleted too.</p>
+              </div>
+              <div ref={inactivityMenuRef} className="relative w-full shrink-0 sm:w-52">
+                <button
+                  type="button"
+                  aria-label="Automatic data deletion period"
+                  aria-haspopup="listbox"
+                  aria-expanded={inactivityMenuOpen}
+                  onClick={() => setInactivityMenuOpen((open) => !open)}
+                  className="flex w-full items-center justify-between gap-3 rounded-xl border t-rule t-panel-3 px-3.5 py-2.5 text-left text-xs font-medium t-ink-strong shadow-sm outline-none transition-colors hover:t-panel-4 focus-visible:border-[var(--theme-ink-muted)] focus-visible:ring-2 focus-visible:ring-[color-mix(in_srgb,var(--theme-ink-strong)_20%,transparent)]"
+                >
+                  <span>{!inactivityCleanup ? "Automatic deletion off" : inactivityCleanup.custom ? `Custom · ${inactivityCleanup.days}d ${inactivityCleanup.hours || 0}h` : `After ${inactivityCleanup.days} days`}</span>
+                  <ChevronDown aria-hidden="true" className={cn("h-4 w-4 shrink-0 t-ink-muted transition-transform duration-200", inactivityMenuOpen && "rotate-180")} />
+                </button>
+                {inactivityMenuOpen && (
+                  <div className="absolute right-0 top-[calc(100%+0.5rem)] z-50 w-full overflow-hidden rounded-xl border t-rule t-panel-2-glass t-shadow-lg p-1.5 animate-in fade-in slide-in-from-top-1 duration-150">
+                    <div role="listbox" aria-label="Automatic data deletion period">
+                    {[
+                      { value: "off", label: "Automatic deletion off" },
+                      { value: "7", label: "After 7 days" },
+                      { value: "16", label: "After 16 days" },
+                      { value: "30", label: "After 30 days" },
+                      { value: "custom", label: "Custom Period" },
+                    ].map((option) => {
+                      const selectedValue = !inactivityCleanup ? "off" : inactivityCleanup.custom ? "custom" : String(inactivityCleanup.days);
+                      const selected = selectedValue === option.value;
+                      const locked = option.value === "custom" && !canUseAutoBlur;
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="option"
+                          aria-selected={selected}
+                          onClick={() => {
+                            setInactivityMenuOpen(false);
+                            if (locked) {
+                              openPaidTierDialog();
+                              return;
+                            }
+                            const next = option.value === "off" ? null : option.value === "custom"
+                              ? { days: Number(customCleanupDays) || 45, hours: Number(customCleanupHours) || 0, custom: true }
+                              : { days: Number(option.value), hours: 0, custom: false };
+                            setInactivityCleanup(next);
+                            saveInactivityCleanupPolicy(next);
+                          }}
+                          className={cn(
+                            "flex w-full cursor-pointer items-center justify-between gap-3 rounded-lg px-3 py-2.5 text-left text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--theme-ink-muted)]",
+                            selected
+                              ? "t-fill-10 t-ink-strong"
+                              : "t-ink-muted hover:bg-[color-mix(in_srgb,var(--theme-ink)_14%,transparent)] hover:t-ink-strong",
+                            locked && "t-ink-faint"
+                          )}
+                        >
+                          <span>{option.label}</span>
+                          <span className="flex items-center gap-2">
+                            {locked && <span className="inline-flex items-center gap-1 rounded-full border t-accent-rule t-accent-soft px-1.5 py-0.5 text-[9px] font-semibold uppercase t-accent-ink"><LockKeyhole className="h-2.5 w-2.5" /> Paid</span>}
+                            {selected && <Check className="h-3.5 w-3.5" />}
+                          </span>
+                        </button>
+                      );
+                    })}
+                    </div>
+                    <div className="mt-1.5 border-t t-rule px-3 py-2.5">
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={keepPaidAccessOnCleanup}
+                        aria-label="Keep paid access when deleting inactive site data"
+                        onClick={() => {
+                          const next = !keepPaidAccessOnCleanup;
+                          setKeepPaidAccessOnCleanup(next);
+                          saveInactivityCleanupKeepsPaidAccess(next);
+                        }}
+                        className="flex w-full cursor-pointer items-center justify-between gap-3 text-left"
+                      >
+                        <span className="min-w-0">
+                          <span className="block text-xs font-medium t-ink-strong">Keep paid access</span>
+                          <span className="mt-0.5 block text-[10px] t-ink-muted">Retain it during automatic cleanup</span>
+                        </span>
+                        <span className={cn("relative h-5 w-9 shrink-0 rounded-full border transition-colors", keepPaidAccessOnCleanup ? "t-ink-strong-fill border-[var(--theme-ink-strong)]" : "bg-[var(--theme-panel-3)] t-rule-strong")}>
+                          <span aria-hidden="true" className={cn("absolute left-0.5 top-0.5 h-4 w-4 rounded-full transition-transform", keepPaidAccessOnCleanup ? "translate-x-4 bg-[var(--theme-canvas)]" : "bg-[var(--theme-ink-muted)]")} />
+                        </span>
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            {inactivityCleanup?.custom && (
+              <div className="mt-4 rounded-xl border t-rule t-panel-4-glass-40 p-4 space-y-3">
+                <p className="text-[11px] font-semibold uppercase tracking-widest t-ink-faint">Custom deletion period</p>
+                <div className="flex items-center gap-3">
+                  {/* Days */}
+                  <div className="flex-1 space-y-1.5">
+                    <label className="block text-[11px] font-medium t-ink-muted">Days</label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Decrease days"
+                        onClick={() => {
+                          const current = Math.max(0, Math.floor(Number(customCleanupDays) || 0));
+                          const next = Math.max(0, current - 1);
+                          if (next === 0 && (Number(customCleanupHours) || 0) === 0) return;
+                          setCustomCleanupDays(String(next));
+                          const policy = { days: next, hours: Math.min(23, Math.max(0, Math.floor(Number(customCleanupHours) || 0))), custom: true };
+                          setInactivityCleanup(policy);
+                          saveInactivityCleanupPolicy(policy);
+                        }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border t-rule t-panel text-sm font-bold t-ink-muted transition-colors hover:bg-[var(--theme-ink-ghost)] hover:text-[var(--theme-ink-strong)] active:scale-95"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={365}
+                        value={customCleanupDays}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setCustomCleanupDays(value);
+                          const days = Math.min(365, Math.max(0, Math.floor(Number(value) || 0)));
+                          const hours = Math.min(23, Math.max(0, Math.floor(Number(customCleanupHours) || 0)));
+                          if (days === 0 && hours === 0) return;
+                          const next = { days, hours, custom: true };
+                          setInactivityCleanup(next);
+                          saveInactivityCleanupPolicy(next);
+                        }}
+                        className="h-9 w-full min-w-0 rounded-lg border t-rule t-panel text-center text-sm font-semibold tabular-nums t-ink-strong outline-none focus:border-[var(--theme-rule-strong)] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase days"
+                        onClick={() => {
+                          const current = Math.max(0, Math.floor(Number(customCleanupDays) || 0));
+                          const next = Math.min(365, current + 1);
+                          setCustomCleanupDays(String(next));
+                          const policy = { days: next, hours: Math.min(23, Math.max(0, Math.floor(Number(customCleanupHours) || 0))), custom: true };
+                          setInactivityCleanup(policy);
+                          saveInactivityCleanupPolicy(policy);
+                        }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border t-rule t-panel text-sm font-bold t-ink-muted transition-colors hover:bg-[var(--theme-ink-ghost)] hover:text-[var(--theme-ink-strong)] active:scale-95"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Separator */}
+                  <span className="pt-5 text-lg font-light t-ink-faint select-none">:</span>
+
+                  {/* Hours */}
+                  <div className="flex-1 space-y-1.5">
+                    <label className="block text-[11px] font-medium t-ink-muted">Hours</label>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        aria-label="Decrease hours"
+                        onClick={() => {
+                          const current = Math.max(0, Math.floor(Number(customCleanupHours) || 0));
+                          const next = Math.max(0, current - 1);
+                          const days = Math.max(0, Math.floor(Number(customCleanupDays) || 0));
+                          if (days === 0 && next === 0) return;
+                          setCustomCleanupHours(String(next));
+                          const policy = { days, hours: next, custom: true };
+                          setInactivityCleanup(policy);
+                          saveInactivityCleanupPolicy(policy);
+                        }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border t-rule t-panel text-sm font-bold t-ink-muted transition-colors hover:bg-[var(--theme-ink-ghost)] hover:text-[var(--theme-ink-strong)] active:scale-95"
+                      >
+                        −
+                      </button>
+                      <input
+                        type="number"
+                        min={0}
+                        max={23}
+                        value={customCleanupHours}
+                        onChange={(event) => {
+                          const value = event.target.value;
+                          setCustomCleanupHours(value);
+                          const hours = Math.min(23, Math.max(0, Math.floor(Number(value) || 0)));
+                          const days = Math.min(365, Math.max(0, Math.floor(Number(customCleanupDays) || 0)));
+                          if (days === 0 && hours === 0) return;
+                          const next = { days, hours, custom: true };
+                          setInactivityCleanup(next);
+                          saveInactivityCleanupPolicy(next);
+                        }}
+                        className="h-9 w-full min-w-0 rounded-lg border t-rule t-panel text-center text-sm font-semibold tabular-nums t-ink-strong outline-none focus:border-[var(--theme-rule-strong)] transition-colors"
+                      />
+                      <button
+                        type="button"
+                        aria-label="Increase hours"
+                        onClick={() => {
+                          const current = Math.max(0, Math.floor(Number(customCleanupHours) || 0));
+                          const next = Math.min(23, current + 1);
+                          setCustomCleanupHours(String(next));
+                          const days = Math.max(0, Math.floor(Number(customCleanupDays) || 0));
+                          const policy = { days, hours: next, custom: true };
+                          setInactivityCleanup(policy);
+                          saveInactivityCleanupPolicy(policy);
+                        }}
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border t-rule t-panel text-sm font-bold t-ink-muted transition-colors hover:bg-[var(--theme-ink-ghost)] hover:text-[var(--theme-ink-strong)] active:scale-95"
+                      >
+                        +
+                      </button>
+                    </div>
+                  </div>
+                </div>
+                <p className="text-[10px] t-ink-faint">
+                  Delete after <span className="font-semibold t-ink-muted tabular-nums">{Number(customCleanupDays) || 0} day{(Number(customCleanupDays) || 0) !== 1 ? "s" : ""}</span> and <span className="font-semibold t-ink-muted tabular-nums">{Number(customCleanupHours) || 0} hour{(Number(customCleanupHours) || 0) !== 1 ? "s" : ""}</span> of inactivity
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={handleLocalAppRestart}
-                disabled={appRestartBusy}
-                className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl t-ink-strong-fill px-4 py-2.5 text-xs font-semibold t-ink-inverse transition-opacity disabled:cursor-wait disabled:opacity-60"
-              >
-                {appRestartBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
-                {appRestartBusy ? "Restarting…" : "Restart local app"}
-              </button>
-            </div>
-            {appRestartMessage && (
-              <p className="text-xs t-ink-muted" role="status">{appRestartMessage}</p>
             )}
-          </section>
-        )}
+          </div>
+        </section>
 
         {/* Section 1: Model Hyperparameters */}
         <section id="model-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
@@ -1093,7 +1459,23 @@ export function SettingsDialog({
             <span className="text-xs t-ink-faint">Stored on this device</span>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          {localAgentEnabled && (
+            <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 space-y-3 sm:rounded-2xl sm:p-5 sm:space-y-4">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                <div className="space-y-1">
+                  <h3 className="text-sm font-semibold t-ink-strong">Restart local NOVA</h3>
+                  <p className="max-w-2xl text-xs leading-relaxed t-ink-muted">Restart the local app to reload changes from .env. The page will reconnect automatically when NOVA is ready.</p>
+                </div>
+                <button type="button" onClick={handleLocalAppRestart} disabled={appRestartBusy} className="inline-flex shrink-0 items-center justify-center gap-2 rounded-xl t-ink-strong-fill px-4 py-2.5 text-xs font-semibold t-ink-inverse transition-opacity disabled:cursor-wait disabled:opacity-60">
+                  {appRestartBusy ? <LoaderCircle className="h-3.5 w-3.5 animate-spin" /> : <RotateCcw className="h-3.5 w-3.5" />}
+                  {appRestartBusy ? "Restarting…" : "Restart local app"}
+                </button>
+              </div>
+              {appRestartMessage && <p className="text-xs t-ink-muted" role="status">{appRestartMessage}</p>}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
             {/* Reset Defaults */}
             <div className="p-3.5 sm:p-5 rounded-xl sm:rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-3 sm:space-y-4">
               <div className="space-y-2">
@@ -1119,6 +1501,26 @@ export function SettingsDialog({
                 ) : (
                   <span>Reset to Defaults</span>
                 )}
+              </button>
+            </div>
+
+            <div className="p-3.5 sm:p-5 rounded-xl sm:rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-3 sm:space-y-4">
+              <div className="space-y-2">
+                <div className="flex items-center gap-2 t-ink">
+                  <RotateCcw className="w-4 h-4 t-ink-muted" />
+                  <h3 className="text-sm font-semibold">Reset all settings</h3>
+                </div>
+                <p className="text-xs t-ink-muted leading-relaxed">Restore NOVA’s appearance, privacy, model, and agent settings. Chats, files, and paid access stay intact.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  resetAllClientSettings();
+                  window.location.reload();
+                }}
+                className="w-full py-2.5 px-4 rounded-xl t-panel hover:bg-[var(--theme-ink-ghost)] t-ink-strong text-xs font-semibold flex items-center justify-center gap-2 transition-colors"
+              >
+                <RotateCcw className="h-3.5 w-3.5" /> Reset all settings
               </button>
             </div>
 

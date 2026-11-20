@@ -18,6 +18,29 @@
 
 @custom-variant dark (&:is(.dark *));
 
+html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor),
+html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor)::before,
+html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor)::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-high-contrast="true"] .t-ink-muted {
+  color: color-mix(in srgb, var(--theme-ink-muted) 45%, var(--theme-ink-strong));
+}
+
+html[data-high-contrast="true"] .t-ink-faint,
+html[data-high-contrast="true"] .t-ink-faint-soft {
+  color: color-mix(in srgb, var(--theme-ink-faint) 35%, var(--theme-ink-strong));
+}
+
+html[data-high-contrast="true"] .t-ink-dim {
+  color: color-mix(in srgb, var(--theme-ink-dim) 55%, var(--theme-ink-strong));
+}
+
+
 html {
   font-size: calc(100% * var(--app-text-scale, 1));
 }
@@ -36,6 +59,9 @@ html {
 .app-shell {
   -webkit-user-select: none;
   user-select: none;
+  zoom: var(--app-ui-scale, 1);
+  width: calc(100% / var(--app-ui-scale, 1));
+  height: calc(100dvh / var(--app-ui-scale, 1));
 }
 
 .app-shell img {

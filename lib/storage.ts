@@ -133,11 +133,26 @@ export const MODEL_KEYS: readonly ModelKey[] = ["instant", "expert", "coding"];
 
 export type AgentModePreference = "nova-built-in" | "local" | "docker";
 export const DEFAULT_AGENT_MODE: AgentModePreference = "nova-built-in";
-export const DEFAULT_AGENT_TOOL_STEPS = 12;
-export const DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS = 3600;
+export const DEFAULT_AGENT_TOOL_STEPS = 20;
+export const DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS = 300;
 const AGENT_MODE_KEY = "nova_agent_mode_v1";
 const AGENT_TOOL_STEP_LIMIT_KEY = "nova_agent_tool_step_limit_v1";
 const AGENT_COMMAND_TIMEOUT_KEY = "nova_agent_command_timeout_seconds_v1";
+const AGENT_SLIDER_DEFAULTS_MIGRATION_KEY = "nova_agent_slider_defaults_migrated_v1";
+
+function migrateMinimumAgentSliderDefaults() {
+  if (!isBrowser()) return;
+  try {
+    if (window.localStorage.getItem(AGENT_SLIDER_DEFAULTS_MIGRATION_KEY) === "1") return;
+    if (Number(window.localStorage.getItem(AGENT_TOOL_STEP_LIMIT_KEY)) === 1) {
+      window.localStorage.setItem(AGENT_TOOL_STEP_LIMIT_KEY, String(DEFAULT_AGENT_TOOL_STEPS));
+    }
+    if (Number(window.localStorage.getItem(AGENT_COMMAND_TIMEOUT_KEY)) === 1) {
+      window.localStorage.setItem(AGENT_COMMAND_TIMEOUT_KEY, String(DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS));
+    }
+    window.localStorage.setItem(AGENT_SLIDER_DEFAULTS_MIGRATION_KEY, "1");
+  } catch { /* Keep settings readable when storage is unavailable. */ }
+}
 
 export function loadAgentModePreference(): AgentModePreference {
   if (!isBrowser()) return DEFAULT_AGENT_MODE;
@@ -167,8 +182,11 @@ export function saveAgentModePreference(mode: AgentModePreference) {
 
 export function loadMaxToolSteps(): number {
   if (!isBrowser()) return DEFAULT_AGENT_TOOL_STEPS;
+  migrateMinimumAgentSliderDefaults();
   try {
-    const raw = Number(window.localStorage.getItem(AGENT_TOOL_STEP_LIMIT_KEY));
+    const stored = window.localStorage.getItem(AGENT_TOOL_STEP_LIMIT_KEY);
+    if (stored === null) return DEFAULT_AGENT_TOOL_STEPS;
+    const raw = Number(stored);
     if (!Number.isFinite(raw)) return DEFAULT_AGENT_TOOL_STEPS;
     const clamped = Math.min(Math.max(Math.floor(raw), 1), 100);
     return clamped;
@@ -189,8 +207,11 @@ export function saveMaxToolSteps(value: number) {
 
 export function loadAgentCommandTimeoutSeconds(): number {
   if (!isBrowser()) return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
+  migrateMinimumAgentSliderDefaults();
   try {
-    const raw = Number(window.localStorage.getItem(AGENT_COMMAND_TIMEOUT_KEY));
+    const stored = window.localStorage.getItem(AGENT_COMMAND_TIMEOUT_KEY);
+    if (stored === null) return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
+    const raw = Number(stored);
     if (!Number.isFinite(raw)) return DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS;
     const clamped = Math.min(Math.max(Math.floor(raw), 1), 3600);
     return clamped;
@@ -221,6 +242,15 @@ const SETTINGS_MIGRATION_KEY = "nova_model_settings_migrated_v2";
 const LAST_CHAT_KEY = "nova_last_chat_v1";
 const CHAT_MESSAGE_BLUR_PREFIX = "nova_chat_message_blur_v1_";
 const BLUR_CHATS_BY_DEFAULT_KEY = "nova_blur_chats_by_default_v1";
+const REDUCE_MOTION_KEY = "nova_reduce_motion_v1";
+const HIGH_CONTRAST_KEY = "nova_high_contrast_v1";
+const APP_UI_SCALE_KEY = "nova_app_ui_scale_v1";
+const HIDE_CHAT_TITLES_KEY = "nova_hide_chat_titles_v1";
+const BLUR_ON_WINDOW_INACTIVE_KEY = "nova_blur_on_window_inactive_v1";
+const INACTIVITY_CLEANUP_KEY = "nova_inactivity_cleanup_days_v1";
+const INACTIVITY_KEEP_PAID_KEY = "nova_inactivity_keep_paid_v1";
+const INACTIVITY_LAST_ACTIVE_KEY = "nova_inactivity_cleanup_last_active_v1";
+let inactivityCleanupInitialized = false;
 
 
 
@@ -260,6 +290,209 @@ export function saveBlurChatsByDefault(blurred: boolean) {
   } catch {
     // Keep the setting available for this session if browser storage is blocked.
   }
+}
+
+export function loadReduceMotion(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(REDUCE_MOTION_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveReduceMotion(enabled: boolean) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(REDUCE_MOTION_KEY, enabled ? "1" : "0");
+  } catch {
+    // Keep the setting active for this session when storage is unavailable.
+  }
+}
+
+export function loadHighContrast(): boolean {
+  if (!isBrowser()) return false;
+  try {
+    return window.localStorage.getItem(HIGH_CONTRAST_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function saveHighContrast(enabled: boolean) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(HIGH_CONTRAST_KEY, enabled ? "1" : "0");
+  } catch {
+    // Keep the setting active for this session when storage is unavailable.
+  }
+}
+
+export function loadAppUiScale(): number {
+  if (!isBrowser()) return 1;
+  try {
+    const scale = Number(window.localStorage.getItem(APP_UI_SCALE_KEY));
+    return Number.isFinite(scale) && scale >= 0.85 && scale <= 1.15 ? scale : 1;
+  } catch {
+    return 1;
+  }
+}
+
+export function saveAppUiScale(scale: number) {
+  if (!isBrowser()) return;
+  const safeScale = Number.isFinite(scale) ? Math.min(1.15, Math.max(0.85, scale)) : 1;
+  try {
+    window.localStorage.setItem(APP_UI_SCALE_KEY, String(safeScale));
+  } catch {
+    // Keep the setting active for this session when storage is unavailable.
+  }
+}
+
+export function loadHideChatTitles(): boolean {
+  if (!isBrowser()) return false;
+  try { return window.localStorage.getItem(HIDE_CHAT_TITLES_KEY) === "1"; } catch { return false; }
+}
+
+export function saveHideChatTitles(hidden: boolean) {
+  if (!isBrowser()) return;
+  try {
+    window.localStorage.setItem(HIDE_CHAT_TITLES_KEY, hidden ? "1" : "0");
+  } catch {
+    // Keep the setting available for this session when browser storage is blocked.
+  }
+  window.dispatchEvent(new CustomEvent("nova:hide-chat-titles", { detail: hidden }));
+}
+
+export function loadBlurOnWindowInactive(): boolean {
+  if (!isBrowser()) return false;
+  try { return window.localStorage.getItem(BLUR_ON_WINDOW_INACTIVE_KEY) === "1"; } catch { return false; }
+}
+
+export function saveBlurOnWindowInactive(enabled: boolean) {
+  if (!isBrowser()) return;
+  try { window.localStorage.setItem(BLUR_ON_WINDOW_INACTIVE_KEY, enabled ? "1" : "0"); } catch {}
+  window.dispatchEvent(new CustomEvent("nova:blur-on-window-inactive", { detail: enabled }));
+}
+
+export type InactivityCleanupPolicy = { days: number; hours: number; custom: boolean };
+
+export function loadInactivityCleanupPolicy(): InactivityCleanupPolicy | null {
+  if (!isBrowser()) return null;
+  try {
+    const raw = window.localStorage.getItem(INACTIVITY_CLEANUP_KEY);
+    if (!raw) return null;
+    const value = JSON.parse(raw) as Partial<InactivityCleanupPolicy>;
+    const days = Number(value.days);
+    if (!Number.isInteger(days) || days < 0 || days > 365) return null;
+    const hours = Number(value.hours) || 0;
+    if (!Number.isFinite(hours) || hours < 0 || hours > 23) return { days, hours: 0, custom: value.custom === true };
+    // At least 1 hour total
+    if (days === 0 && hours === 0) return null;
+    return { days, hours: Math.floor(hours), custom: value.custom === true };
+  } catch { return null; }
+}
+
+export function saveInactivityCleanupPolicy(policy: InactivityCleanupPolicy | null) {
+  if (!isBrowser()) return;
+  try {
+    if (!policy) window.localStorage.removeItem(INACTIVITY_CLEANUP_KEY);
+    else {
+      const days = Math.min(365, Math.max(0, Math.floor(policy.days)));
+      const hours = Math.min(23, Math.max(0, Math.floor(policy.hours || 0)));
+      // Ensure at least 1 hour total
+      if (days === 0 && hours === 0) {
+        window.localStorage.removeItem(INACTIVITY_CLEANUP_KEY);
+        return;
+      }
+      window.localStorage.setItem(INACTIVITY_CLEANUP_KEY, JSON.stringify({
+        days,
+        hours,
+        custom: policy.custom === true,
+      }));
+    }
+  } catch { /* Keep the control usable for the current session. */ }
+}
+
+export function loadInactivityCleanupKeepsPaidAccess(): boolean {
+  if (!isBrowser()) return true;
+  try { return window.localStorage.getItem(INACTIVITY_KEEP_PAID_KEY) !== "0"; } catch { return true; }
+}
+
+export function saveInactivityCleanupKeepsPaidAccess(keep: boolean) {
+  if (!isBrowser()) return;
+  try { window.localStorage.setItem(INACTIVITY_KEEP_PAID_KEY, keep ? "1" : "0"); } catch {}
+}
+
+export function resetAllClientSettings() {
+  if (!isBrowser()) return;
+  const settingKeys = new Set([
+    AGENT_MODE_KEY, AGENT_TOOL_STEP_LIMIT_KEY, AGENT_COMMAND_TIMEOUT_KEY,
+    AGENT_SLIDER_DEFAULTS_MIGRATION_KEY, SETTINGS_KEY, SETTINGS_MIGRATION_KEY,
+    BLUR_CHATS_BY_DEFAULT_KEY, REDUCE_MOTION_KEY, HIGH_CONTRAST_KEY,
+    APP_UI_SCALE_KEY, HIDE_CHAT_TITLES_KEY, BLUR_ON_WINDOW_INACTIVE_KEY,
+    INACTIVITY_CLEANUP_KEY, INACTIVITY_KEEP_PAID_KEY, "nova_theme_v1",
+    "nova_theme_backlight_v1", "nova:app-text-scale",
+  ]);
+  try {
+    for (let i = window.localStorage.length - 1; i >= 0; i--) {
+      const key = window.localStorage.key(i);
+      if (key && (settingKeys.has(key) || key.startsWith("nova_chat_message_blur_v1_"))) {
+        window.localStorage.removeItem(key);
+      }
+    }
+    window.sessionStorage.clear();
+  } catch { /* Reset what browser storage permits. */ }
+}
+
+/**
+ * Checks inactivity before chat data is read, then tracks that this site is
+ * open. Chat/settings/site-local data is cleared while the expiration policy
+ * and client identity are retained; paid entitlement follows its saved switch.
+ */
+export function initializeInactivityCleanup(): boolean {
+  if (!isBrowser()) return false;
+  if (inactivityCleanupInitialized) return false;
+  inactivityCleanupInitialized = true;
+  let cleared = false;
+  try {
+    const policy = loadInactivityCleanupPolicy();
+    const lastActive = Number(window.localStorage.getItem(INACTIVITY_LAST_ACTIVE_KEY));
+    const now = Date.now();
+    if (policy && Number.isFinite(lastActive) && lastActive > 0 && now - lastActive >= (policy.days * 86_400_000 + (policy.hours || 0) * 3_600_000)) {
+      const keep = new Set([
+        INACTIVITY_CLEANUP_KEY,
+        INACTIVITY_KEEP_PAID_KEY,
+        INACTIVITY_LAST_ACTIVE_KEY,
+        "nova_client_id_v1",
+      ]);
+      if (loadInactivityCleanupKeepsPaidAccess()) {
+        keep.add("nova_paid_tier_v1");
+        keep.add("nova_server_mode_v1");
+      }
+      for (const storage of [window.localStorage, window.sessionStorage]) {
+        for (let index = storage.length - 1; index >= 0; index -= 1) {
+          const itemKey = storage.key(index);
+          const isFreeTierUsage = itemKey?.startsWith("nova_local_free_tier_v1:") ?? false;
+          if (itemKey && !keep.has(itemKey) && !isFreeTierUsage) storage.removeItem(itemKey);
+        }
+      }
+      if ("caches" in window) {
+        void window.caches.keys().then((keys) => Promise.all(keys.map((key) => window.caches.delete(key))));
+      }
+      cleared = true;
+    }
+    window.localStorage.setItem(INACTIVITY_LAST_ACTIVE_KEY, String(now));
+  } catch {
+    // Do not block startup if browser storage is unavailable.
+  }
+
+  const recordActive = () => {
+    try { window.localStorage.setItem(INACTIVITY_LAST_ACTIVE_KEY, String(Date.now())); } catch {}
+  };
+  window.addEventListener("pagehide", recordActive);
+  const interval = window.setInterval(recordActive, 5 * 60_000);
+  window.addEventListener("pagehide", () => window.clearInterval(interval), { once: true });
+  return cleared;
 }
 
 export function loadChatMessagesBlurred(chatId: string, includeDefaultBlur = true): boolean {

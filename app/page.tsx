@@ -5,12 +5,15 @@ import { Chat, NovaSidebar, sidebarHistoryOpenPersist } from "@/components/nova-
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { PAID_TIER_DIALOG_EVENT, refreshPaidTierStatus } from "@/lib/paid-tier";
 import { fetchStatus } from "@/lib/status-cache";
+import { applyTheme, DEFAULT_THEME, setThemeBacklightEnabled } from "@/lib/theme";
 import {
     clearAllChats,
     clearTemporaryChatId,
     DEFAULT_MODEL_SETTINGS,
+    DEFAULT_AGENT_MODE,
     deleteChat,
     getTemporaryChatId,
+    initializeInactivityCleanup,
     loadAgentModePreference,
     loadChats,
     loadLastChatId,
@@ -105,6 +108,17 @@ export default function Home() {
       
       
       
+      const inactivityCleanupRan = initializeInactivityCleanup();
+      if (inactivityCleanupRan) {
+        setModelSettings(DEFAULT_MODEL_SETTINGS);
+        setAgentModePreference(DEFAULT_AGENT_MODE);
+        document.documentElement.style.setProperty("--app-text-scale", "1");
+        document.documentElement.style.setProperty("--app-ui-scale", "1");
+        document.documentElement.removeAttribute("data-high-contrast");
+        document.documentElement.removeAttribute("data-reduce-motion");
+        setThemeBacklightEnabled(false);
+        applyTheme(DEFAULT_THEME);
+      }
       reclaimOrphanedBranchSnapshots();
       const staleTemporaryChatId = getTemporaryChatId();
       if (staleTemporaryChatId) {

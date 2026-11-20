@@ -3,7 +3,7 @@
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
-import { ModelSettings, clearClientCaches, loadMessages, type AgentModePreference } from "@/lib/storage";
+import { ModelSettings, clearClientCaches, loadHideChatTitles, loadMessages, type AgentModePreference } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
@@ -181,6 +181,7 @@ function ChatItem({
   onRenameCommit,
   onRenameCancel,
   renameInputRef,
+  hideChatTitles = false,
 }: {
   chat: Chat;
   isActive: boolean;
@@ -200,6 +201,7 @@ function ChatItem({
   onRenameCommit?: () => void;
   onRenameCancel?: () => void;
   renameInputRef?: React.RefObject<HTMLInputElement | null>;
+  hideChatTitles?: boolean;
 }) {
   return (
     <div className="relative group px-1 my-0.5 flex items-stretch">
@@ -265,7 +267,7 @@ function ChatItem({
           </span>
         )}
 
-        <span className="min-w-0 flex-1 truncate leading-snug">{chat.title}</span>
+        <span className="min-w-0 flex-1 truncate leading-snug">{hideChatTitles && !renaming ? "Chat" : chat.title}</span>
       </button>
       )}
 
@@ -278,7 +280,7 @@ function ChatItem({
           }}
           aria-haspopup="menu"
           aria-expanded={menuOpen}
-          aria-label={`Options for ${chat.title}`}
+          aria-label={`Options for ${hideChatTitles ? "private chat" : chat.title}`}
           className={cn(
             "absolute right-2 top-1/2 -translate-y-1/2 p-1 rounded-lg flex-shrink-0 transition-all duration-200 hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)] hover:text-[var(--theme-ink-strong)]",
             isMobile
@@ -388,6 +390,12 @@ export function NovaSidebar({
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [hideChatTitles, setHideChatTitles] = useState(loadHideChatTitles);
+  useEffect(() => {
+    const update = (event: Event) => setHideChatTitles(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener("nova:hide-chat-titles", update);
+    return () => window.removeEventListener("nova:hide-chat-titles", update);
+  }, []);
   /*
    * Agent mode cannot be enabled without a working local companion. The
    * composer dispatches `nova:agent-blocked` with the reason; it is surfaced
@@ -659,6 +667,7 @@ export function NovaSidebar({
     list.map((chat) => (
       <ChatItem
         key={chat.id}
+        hideChatTitles={hideChatTitles}
         chat={chat}
         isActive={chat.id === activeChatId}
         isMobile={isMobile}

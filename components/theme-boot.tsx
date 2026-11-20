@@ -2,6 +2,7 @@
 
 import { useEffect, useLayoutEffect } from "react";
 import { closeThemeChannel, getThemeBacklightEnabled, useTheme } from "@/lib/theme";
+import { loadAppUiScale, loadHighContrast, loadReduceMotion } from "@/lib/storage";
 
 /**
  * Zero-output mount point for the theme store.
@@ -25,10 +26,17 @@ export function ThemeBoot() {
   useTheme();
 
   useLayoutEffect(() => {
+    document.documentElement.style.setProperty("--app-ui-scale", String(loadAppUiScale()));
     document.documentElement.setAttribute(
       "data-theme-backlight",
       getThemeBacklightEnabled() ? "on" : "off"
     );
+    if (loadReduceMotion()) {
+      document.documentElement.setAttribute("data-reduce-motion", "true");
+    }
+    if (loadHighContrast()) {
+      document.documentElement.setAttribute("data-high-contrast", "true");
+    }
   }, []);
 
   useEffect(() => {

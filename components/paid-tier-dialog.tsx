@@ -69,8 +69,8 @@ const FEATURE_LIST = [
     description: "All premium color palettes and community themes included."
   },
   {
-    title: "Auto-Blur Privacy",
-    description: "Automatically blur every chat for added privacy when you open it."
+    title: "Privacy & Inactivity Controls",
+    description: "Automatically blur chats and choose a custom inactive period before NOVA clears saved chats, files, and settings."
   },
   {
     title: "No Subscriptions Ever",
@@ -86,8 +86,9 @@ const COMPARISON_ROWS = [
   { feature: "Daily Messages", free: "20 / 24h", paid: "Unlimited" },
   { feature: "Standard Models", free: "✓", paid: "✓" },
   { feature: "Expert & Coding Models", free: "—", paid: "✓" },
-  { feature: "Theme Collection", free: "2 themes", paid: "All themes" },
+  { feature: "Theme Collection", free: "3 themes", paid: "All themes" },
   { feature: "Auto Chat Blur", free: "Manual only", paid: "Automatic" },
+  { feature: "Inactivity Cleanup", free: "Preset periods", paid: "Custom period" },
   { feature: "Deep Analysis", free: "Standard", paid: "Priority" },
   { feature: "Billing", free: "Free", paid: "One-time code" }
 ];
@@ -359,16 +360,6 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
           <ArrowLeft className="w-4 h-4" />
           <span>Back</span>
         </button>
-
-        {dialogState === "paid-user" && (
-          <div className="flex items-center gap-2 px-3 py-1.5 rounded-full t-success-soft border t-success-rule text-xs font-semibold t-success">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-current opacity-50" />
-              <span className="relative inline-flex rounded-full h-2 w-2 t-success-fill" />
-            </span>
-            Active
-          </div>
-        )}
       </header>
 
       {/* Main Content */}
@@ -686,6 +677,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-muted shrink-0" /> All models &amp; themes</li>
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-muted shrink-0" /> Priority routing</li>
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-muted shrink-0" /> Auto-blur privacy</li>
+                      <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-muted shrink-0" /> Custom Period for Inactivity Cleanup</li>
                     </ul>
                   </div>
 
@@ -733,6 +725,7 @@ export function PaidTierDialog({ isOpen, onClose }: Props) {
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-strong shrink-0" strokeWidth={2.5} /> All models &amp; themes</li>
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-strong shrink-0" strokeWidth={2.5} /> Priority routing</li>
                       <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-strong shrink-0" strokeWidth={2.5} /> Auto-blur privacy</li>
+                      <li className="flex items-center gap-2.5"><Check className="w-4 h-4 t-ink-strong shrink-0" strokeWidth={2.5} /> Custom Period for Inactivity Cleanup</li>
                     </ul>
                   </div>
 
