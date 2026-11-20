@@ -77,6 +77,11 @@ export function SettingsDialog({
   const [appRestartBusy, setAppRestartBusy] = useState(false);
   const [appRestartMessage, setAppRestartMessage] = useState("");
   const [blurChatsByDefault, setBlurChatsByDefault] = useState(loadBlurChatsByDefault);
+  const [appTextScale, setAppTextScale] = useState(() => {
+    if (typeof window === "undefined") return 1;
+    const saved = Number(window.localStorage.getItem("nova:app-text-scale"));
+    return Number.isFinite(saved) && saved >= 0.875 && saved <= 1.25 ? saved : 1;
+  });
   const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
   const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
@@ -88,6 +93,11 @@ export function SettingsDialog({
   const [paidStatusReady, setPaidStatusReady] = useState(DEVELOPER_MODE);
   const [hasPaidAccess, setHasPaidAccess] = useState(DEVELOPER_MODE);
   useFocusTrap(dialogRef, isOpen);
+
+  useEffect(() => {
+    document.documentElement.style.setProperty("--app-text-scale", String(appTextScale));
+    window.localStorage.setItem("nova:app-text-scale", String(appTextScale));
+  }, [appTextScale]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -448,8 +458,8 @@ export function SettingsDialog({
       aria-label="NOVA settings"
     >
       {/* Top Sticky Navigation Bar */}
-      <header className="sticky top-0 z-40 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b t-rule bg-[color-mix(in_srgb,var(--theme-canvas-deep)_88%,transparent)] px-4 py-3 backdrop-blur-xl sm:flex-nowrap sm:px-8">
-        <div className="flex min-w-0 items-center gap-3">
+      <header className="sticky top-0 z-40 flex flex-wrap items-center gap-x-2 gap-y-1.5 border-b t-rule bg-[color-mix(in_srgb,var(--theme-canvas-deep)_88%,transparent)] px-3 py-2 backdrop-blur-xl sm:flex-nowrap sm:justify-between sm:gap-x-3 sm:py-3 sm:px-8">
+        <div className="flex min-w-0 flex-1 items-center gap-3 sm:flex-none">
           <button
             type="button"
             onClick={onClose}
@@ -468,10 +478,10 @@ export function SettingsDialog({
           aria-label="Settings sections"
           aria-hidden={!showStickySectionLinks}
           className={cn(
-            "absolute left-4 right-4 top-[calc(100%+0.5rem)] z-50 flex justify-center gap-2 overflow-x-auto rounded-2xl border t-rule bg-transparent p-2 transition-[opacity,transform] duration-200 ease-out sm:left-1/2 sm:right-auto sm:top-1/2 sm:z-auto sm:rounded-none sm:border-0 sm:p-0 motion-reduce:transition-none",
+            "relative order-last z-50 flex w-full min-w-0 justify-start gap-2 overflow-x-auto rounded-none border-0 bg-transparent p-0 transition-[opacity,transform,max-height] duration-200 ease-out motion-reduce:transition-none sm:absolute sm:left-1/2 sm:top-1/2 sm:order-none sm:w-auto sm:-translate-x-1/2",
             showStickySectionLinks
-              ? "translate-y-0 opacity-100 sm:-translate-x-1/2 sm:-translate-y-1/2"
-              : "pointer-events-none -translate-y-1 opacity-0 sm:-translate-x-1/2 sm:-translate-y-[calc(50%+0.25rem)]",
+              ? "max-h-10 translate-y-0 opacity-100 sm:max-h-none sm:-translate-y-1/2"
+              : "pointer-events-none max-h-0 -translate-y-1 opacity-0 sm:max-h-none sm:-translate-y-[calc(50%+0.25rem)]",
           )}
         >
           {SETTINGS_SECTION_LINKS.map(([sectionId, label]) => (
@@ -480,7 +490,7 @@ export function SettingsDialog({
               type="button"
               tabIndex={showStickySectionLinks ? 0 : -1}
               onClick={() => document.getElementById(sectionId)?.scrollIntoView({ behavior: "smooth", block: "start" })}
-              className="shrink-0 rounded-full border t-rule bg-transparent px-3 py-1.5 text-xs font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)]"
+              className="shrink-0 rounded-full border t-rule bg-transparent px-2.5 py-1.5 text-[11px] font-medium t-ink-muted transition-colors hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)] hover:text-[var(--theme-ink-strong)] sm:px-3 sm:text-xs"
             >
               {label}
             </button>
@@ -494,14 +504,14 @@ export function SettingsDialog({
       </header>
 
       {/* Main Settings Page Container */}
-      <main className="mx-auto w-full max-w-5xl flex-1 space-y-9 px-4 py-7 sm:space-y-10 sm:px-8 sm:py-10">
+      <main className="mx-auto w-full max-w-5xl flex-1 space-y-7 px-3 py-5 sm:space-y-10 sm:px-8 sm:py-10">
         {/* Page Title / Heading */}
         <div className="space-y-3 sm:space-y-4">
           <p className="text-[11px] font-semibold uppercase tracking-[0.18em] t-ink-faint">Personalize NOVA</p>
-          <h1 className="text-3xl font-bold tracking-tight t-ink-strong sm:text-4xl">
+          <h1 className="text-2xl font-bold tracking-tight t-ink-strong sm:text-4xl">
             Settings
           </h1>
-          <p className="max-w-2xl text-sm leading-relaxed t-ink-muted sm:text-base">
+          <p className="max-w-2xl text-xs leading-relaxed t-ink-muted sm:text-base">
             Adjust how NOVA responds, configure agent tools, and manage data saved in this browser.
           </p>
           <nav ref={sectionLinksRef} aria-label="Settings sections" className="flex flex-wrap gap-2 pt-2">
@@ -518,13 +528,34 @@ export function SettingsDialog({
           </nav>
         </div>
 
-        <section id="privacy-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+        <section id="privacy-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
           <div className="border-b t-rule pb-3">
-            <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Privacy</h2>
+            <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Privacy</h2>
             <p className="mt-1 text-xs t-ink-muted">Choose whether chat content should be hidden when a conversation opens.</p>
           </div>
 
-          <div className="flex items-center justify-between gap-4 rounded-2xl border t-rule t-panel-4-glass-50 p-5 sm:p-6">
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold t-ink-strong">App text size</h3>
+                <p className="mt-1 text-xs t-ink-muted">Adjust text throughout NOVA.</p>
+              </div>
+              <output className="text-xs font-medium tabular-nums t-ink-muted">{Math.round(appTextScale * 100)}%</output>
+            </div>
+            <input
+              type="range"
+              min="0.875"
+              max="1.25"
+              step="0.025"
+              value={appTextScale}
+              aria-label="App text size"
+              onChange={(event) => setAppTextScale(Number(event.target.value))}
+              className="mt-3 h-1.5 w-full cursor-pointer accent-[var(--theme-ink-strong)]"
+            />
+            <div className="flex justify-between text-[10px] t-ink-faint"><span>Smaller</span><button type="button" onClick={() => setAppTextScale(1)} className="underline underline-offset-2">Reset</button><span>Larger</span></div>
+          </div>
+
+          <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:gap-4 sm:rounded-2xl sm:p-6">
             <div className="min-w-0 space-y-1">
               <h3 className="text-sm font-semibold t-ink-strong">Blur every chat by default</h3>
               <p className="max-w-2xl text-xs leading-relaxed t-ink-muted">
@@ -591,10 +622,10 @@ export function SettingsDialog({
         )}
 
         {/* Section 1: Model Hyperparameters */}
-        <section id="model-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+        <section id="model-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
           <div className="flex flex-col gap-1 border-b t-rule pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Model behavior</h2>
+              <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Model behavior</h2>
               <p className="mt-1 text-xs t-ink-muted">Choose a profile and tune its generation limits.</p>
             </div>
             <span className="text-xs t-ink-faint">Saved in this browser</span>
@@ -620,7 +651,7 @@ export function SettingsDialog({
                   onClick={() => setActiveTab(key)}
                   aria-pressed={activeTab === key}
                   className={cn(
-                    "p-4 rounded-xl border text-left transition-all",
+                    "p-3 sm:p-4 rounded-xl border text-left transition-all",
                     activeTab === key
                       ? "t-panel-4 t-rule-strong t-shadow-xs"
                       : "t-panel-4-glass-40 border t-rule hover:border-[var(--theme-rule-strong)] hover:bg-[var(--theme-panel-4)]/60"
@@ -758,13 +789,13 @@ export function SettingsDialog({
           </div>
         </section>
 
-        <section id="agent-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+        <section id="agent-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
           <div className="border-b t-rule pb-3">
-            <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Agent tools</h2>
+            <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Agent tools</h2>
             <p className="mt-1 text-xs t-ink-muted">Select where agent commands run and configure their limits.</p>
           </div>
 
-          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 space-y-3 sm:p-5 sm:space-y-4">
             <div className="flex items-center gap-2 t-ink-strong">
               <Zap className="h-4 w-4" />
               <h3 className="text-sm font-semibold">Choose how agent mode works</h3>
@@ -808,7 +839,7 @@ export function SettingsDialog({
             </p>
           </div>
 
-          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 space-y-3 sm:p-5 sm:space-y-4">
             <div className="flex items-center gap-2 t-ink-strong">
               <Terminal className="h-4 w-4" />
               <h3 className="text-sm font-semibold">Command timeout</h3>
@@ -843,7 +874,7 @@ export function SettingsDialog({
             </div>
           </div>
 
-          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 space-y-3 sm:p-5 sm:space-y-4">
             <div className="flex items-center gap-2 t-ink-strong">
               <Terminal className="h-4 w-4" />
               <h3 className="text-sm font-semibold">Tool step limit</h3>
@@ -878,7 +909,7 @@ export function SettingsDialog({
             </div>
           </div>
 
-          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-5 space-y-4">
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 space-y-3 sm:p-5 sm:space-y-4">
             <div className="flex items-center gap-2 t-ink-strong">
               <Terminal className="h-4 w-4" />
               <h3 className="text-sm font-semibold">Python packages</h3>
@@ -934,7 +965,7 @@ export function SettingsDialog({
                 </span>
               </div>
 
-              <div className="grid gap-5 rounded-xl border t-rule t-panel-4-glass-50 p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+              <div className="grid gap-4 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:gap-5 sm:p-5 md:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
                 <div className="space-y-3">
                   <div className="flex items-center gap-2 t-ink-strong">
                     <Terminal className="h-4 w-4" />
@@ -1053,10 +1084,10 @@ export function SettingsDialog({
         </section>
 
         {/* Section 2: Storage & Workspace Management */}
-        <section id="data-settings" className="scroll-mt-24 space-y-5 sm:space-y-6">
+        <section id="data-settings" className="scroll-mt-24 space-y-4 sm:space-y-6">
           <div className="flex flex-col gap-1 border-b t-rule pb-3 sm:flex-row sm:items-end sm:justify-between sm:gap-4">
             <div>
-              <h2 className="text-lg font-semibold tracking-tight t-ink-strong">Data & reset</h2>
+              <h2 className="text-base font-semibold tracking-tight t-ink-strong sm:text-lg">Data & reset</h2>
               <p className="mt-1 text-xs t-ink-muted">Manage saved files, browser caches, and conversation history.</p>
             </div>
             <span className="text-xs t-ink-faint">Stored on this device</span>
@@ -1064,7 +1095,7 @@ export function SettingsDialog({
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             {/* Reset Defaults */}
-            <div className="p-5 rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-4">
+            <div className="p-3.5 sm:p-5 rounded-xl sm:rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-3 sm:space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 t-ink">
                   <RotateCcw className="w-4 h-4 t-ink-muted" />
@@ -1092,7 +1123,7 @@ export function SettingsDialog({
             </div>
 
             {/* Clear Client Caches */}
-            <div className="p-5 rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-4">
+            <div className="p-3.5 sm:p-5 rounded-xl sm:rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-3 sm:space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 t-ink">
                   <FolderX className="w-4 h-4 t-ink-muted" />
@@ -1153,7 +1184,7 @@ export function SettingsDialog({
             </div>
 
             {/* Delete All Conversations */}
-            <div className="p-5 rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-4">
+            <div className="p-3.5 sm:p-5 rounded-xl sm:rounded-2xl t-panel-4-glass-50 border t-rule flex flex-col justify-between space-y-3 sm:space-y-4">
               <div className="space-y-2">
                 <div className="flex items-center gap-2 t-danger">
                   <Trash2 className="w-4 h-4" />
