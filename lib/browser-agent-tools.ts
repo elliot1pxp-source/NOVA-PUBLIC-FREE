@@ -483,7 +483,7 @@ function updateBuiltInAgentFile(chatId: string, path: string, updater: (current:
   };
 }
 
-async function proxyBuiltInFetch(url: string, options: { bypass?: boolean; headers?: Record<string, string> } = {}) {
+async function proxyBuiltInFetch(url: string, options: { bypass?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
   const params = new URLSearchParams({ url });
   if (options.bypass) params.set("bypass", "true");
   if (options.headers && Object.keys(options.headers).length > 0) {
@@ -493,6 +493,7 @@ async function proxyBuiltInFetch(url: string, options: { bypass?: boolean; heade
   const response = await fetch(`/api/fetch-url?${params.toString()}`, {
     method: "GET",
     headers: { Accept: "application/json" },
+    signal: options.signal,
   });
 
   const payload = (await response.json()) as {
@@ -602,7 +603,7 @@ function extractHtmlUrls(html: string, names: string[] = ["href", "src"]) {
   return [...urls];
 }
 
-async function fetchUrlPayload(url: string, options: { bypass?: boolean; headers?: Record<string, string> } = {}) {
+async function fetchUrlPayload(url: string, options: { bypass?: boolean; headers?: Record<string, string>; signal?: AbortSignal } = {}) {
   const payload = await proxyBuiltInFetch(url, options);
   return {
     ok: true,
@@ -722,9 +723,13 @@ function ensureBrowserPythonDirectory(runtime: any, directoryPath: string) {
   }
 }
 
-async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_000) {
+async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_000, signal?: AbortSignal) {
   const stdout: string[] = [];
   const stderr: string[] = [];
+
+  if (signal?.aborted) {
+    return { ok: false, stdout: "", stderr: "The operation was aborted.", error: "The operation was aborted." };
+  }
 
   const previousStdout = typeof runtime.setStdout === "function" ? runtime.setStdout.bind(runtime) : null;
   const previousStderr = typeof runtime.setStderr === "function" ? runtime.setStderr.bind(runtime) : null;
@@ -736,25 +741,40 @@ async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_0
     runtime.setStderr({ batched: (chunk: string) => stderr.push(chunk) });
   }
 
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const interruptExecution = () => {
+    try {
+      if (typeof runtime.setInterruptBuffer === "function") {
+        const buffer = new Uint8Array(1);
+        runtime.setInterruptBuffer(buffer);
+        buffer[0] = 1;
+        setTimeout(() => {
+          try { buffer[0] = 0; } catch {}
+        }, 100);
+      }
+    } catch {}
+  };
+
   try {
     const timeoutPromise = new Promise<never>((_, reject) => {
-      const timer = setTimeout(() => {
-        try {
-          if (typeof runtime.setInterruptBuffer === "function") {
-            const buffer = new Uint8Array(1);
-            runtime.setInterruptBuffer(buffer);
-            buffer[0] = 1;
-            setTimeout(() => {
-              try { buffer[0] = 0; } catch {}
-            }, 100);
-          }
-        } catch {}
+      timeout = setTimeout(() => {
+        interruptExecution();
         reject(new Error("Python code timed out after 60 seconds and was terminated."));
-        clearTimeout(timer);
       }, timeoutMs);
     });
+    const abortPromise = signal
+      ? new Promise<never>((_, reject) => {
+          onAbort = () => {
+            interruptExecution();
+            reject(new DOMException("The operation was aborted.", "AbortError"));
+          };
+          signal.addEventListener("abort", onAbort, { once: true });
+          if (signal.aborted) onAbort();
+        })
+      : new Promise<never>(() => {});
 
-    const result = await Promise.race([runtime.runPythonAsync(code), timeoutPromise]);
+    const result = await Promise.race([runtime.runPythonAsync(code), timeoutPromise, abortPromise]);
     const textual = typeof result === "string" ? result : "";
     const output = stdout.join("") || textual.trim();
     return {
@@ -769,7 +789,7 @@ async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_0
        so the model stops retrying the same broken approach. */
     const isSyntaxError = /SyntaxError/i.test(message);
     const hint = isSyntaxError
-      ? "\n[HINT] SyntaxError detected. Do NOT retry with python -c. Use writeFile to save the code as a .py file, then run it with python script.py."
+      ? "\n[HINT] SyntaxError detected. Do NOT retry with python -c. Use writeFile to save the code as a .py file, then run python script.py."
       : "";
     return {
       ok: false,
@@ -778,26 +798,31 @@ async function runPythonWithRuntime(runtime: any, code: string, timeoutMs = 60_0
       error: `${message}${hint}`,
     };
   } finally {
+    if (timeout) clearTimeout(timeout);
+    if (onAbort && signal) signal.removeEventListener("abort", onAbort);
     if (previousStdout) runtime.setStdout = previousStdout;
     if (previousStderr) runtime.setStderr = previousStderr;
   }
 }
 
-export async function runPythonInBrowser(code: string, timeoutMs = 60_000) {
+export async function runPythonInBrowser(code: string, timeoutMs = 60_000, signal?: AbortSignal) {
   const runtime = await ensureBrowserPythonRuntime();
-  return runPythonWithRuntime(runtime, code, timeoutMs);
+  return runPythonWithRuntime(runtime, code, timeoutMs, signal);
 }
 
-async function executeBrowserPythonCode(code: string) {
-  return runPythonInBrowser(code, 60_000);
+
+async function executeBrowserPythonCode(code: string, signal?: AbortSignal) {
+  return runPythonInBrowser(code, 60_000, signal);
 }
 
-async function executeBrowserPythonScript(chatId: string, scriptPath: string, args: string[] = []) {
+async function executeBrowserPythonScript(chatId: string, scriptPath: string, args: string[] = [], signal?: AbortSignal) {
+  if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
   const normalized = normalizeBrowserAgentPath(scriptPath);
   const file = readBuiltInAgentFile(chatId, normalized);
   const runtime = await ensureBrowserPythonRuntime();
   // normalizeBrowserAgentPath already strips "./" and "../", so the remaining
   // cleanup (repeated slashes, trailing slash) is handled before we get here.
+  let scriptInWorkspace = true;
   const pyodidePath = `/workspace/${normalized}`;
   const directory = pyodidePath.split("/").slice(0, -1).join("/") || "/workspace";
 
@@ -812,7 +837,6 @@ async function executeBrowserPythonScript(chatId: string, scriptPath: string, ar
    * not there -- that produced a bare "FileNotFoundError: /workspace/x.py"
    * traceback. Run the source directly instead so the script still executes.
    */
-  let scriptInWorkspace = true;
   try {
     ensureBrowserPythonDirectory(runtime, directory);
     if (runtime.FS && typeof runtime.FS.writeFile === "function") {
@@ -845,6 +869,7 @@ async function executeBrowserPythonScript(chatId: string, scriptPath: string, ar
     scriptInWorkspace = false;
   }
 
+  if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
   if (scriptInWorkspace) {
     const argv = JSON.stringify([pyodidePath, ...args]);
     const pythonCode = `
@@ -853,7 +878,7 @@ import sys
 sys.argv = ${argv}
 runpy.run_path(${JSON.stringify(pyodidePath)}, run_name="__main__")
 `;
-    return executeBrowserPythonCode(pythonCode);
+    return executeBrowserPythonCode(pythonCode, signal);
   }
 
   /*
@@ -866,10 +891,10 @@ import sys
 sys.argv = ${argv}
 ${file.content}
 `;
-  return executeBrowserPythonCode(pythonCode);
+  return executeBrowserPythonCode(pythonCode, signal);
 }
 
-async function executeBrowserPythonPip(args: string[]) {
+async function executeBrowserPythonPip(args: string[], signal?: AbortSignal) {
   const packages = parsePythonPackageNames(args.filter((value) => value !== "-m" && value !== "pip" && value !== "pip3"));
   if (packages.length === 0) throw new Error("Usage: pip install <package> or python -m pip install <package>");
   const runtime = await ensureBrowserPythonRuntime();
@@ -887,7 +912,7 @@ import micropip
 await micropip.install(${JSON.stringify(packages)})
 print("pip ready")
 `;
-  const result = await runPythonInBrowser(pythonCode, 60_000);
+  const result = await runPythonInBrowser(pythonCode, 60_000, signal);
   if (result.ok) {
     const next = Array.from(new Set([...loadInstalledPythonPackages(), ...packages]));
     saveInstalledPythonPackages(next);
@@ -895,7 +920,7 @@ print("pip ready")
   return result;
 }
 
-export async function executeBuiltInAgentTool(chatId: string, toolName: string, input: Record<string, unknown> | string = {}) {
+export async function executeBuiltInAgentTool(chatId: string, toolName: string, input: Record<string, unknown> | string = {}, signal?: AbortSignal) {
   const name = typeof toolName === "string" ? toolName.trim() : "";
   if (!name) return { ok: false, error: "A built-in agent tool name is required." };
 
@@ -939,7 +964,7 @@ export async function executeBuiltInAgentTool(chatId: string, toolName: string, 
         return { ok: false, error: "A browser-side command is required." };
       }
       try {
-        return await executeBuiltInAgentCommand(chatId, command, cwd);
+        return await executeBuiltInAgentCommand(chatId, command, cwd, signal);
       } catch (error) {
         return {
           ok: false,
@@ -1013,9 +1038,9 @@ export async function executeBuiltInAgentTool(chatId: string, toolName: string, 
       return { ok: false, error: `Unsupported built-in tool: ${name}` };
   }
 }
-
-export async function executeBuiltInAgentCommand(chatId: string, command: string, cwd?: string) {
+export async function executeBuiltInAgentCommand(chatId: string, command: string, cwd?: string, signal?: AbortSignal) {
   const trimmed = command.trim();
+  if (signal?.aborted) throw new DOMException("The operation was aborted.", "AbortError");
   if (!trimmed) {
     return { ok: false, error: "A browser-side command is required." };
   }
@@ -1203,10 +1228,10 @@ export async function executeBuiltInAgentCommand(chatId: string, command: string
       if (pythonArgs[0] === "-c" || pythonArgs[0] === "--command") {
         const code = pythonArgs.slice(1).join(" ");
         if (!code.trim()) throw new Error("A Python command is required.");
-        return executeBrowserPythonCode(code);
+        return executeBrowserPythonCode(code, signal);
       }
       if (pythonArgs[0] === "-m" || pythonArgs[0] === "--module") {
-        if (pythonArgs[1] === "pip" || pythonArgs[1] === "pip3") return executeBrowserPythonPip(pythonArgs.slice(2));
+        if (pythonArgs[1] === "pip" || pythonArgs[1] === "pip3") return executeBrowserPythonPip(pythonArgs.slice(2), signal);
         const moduleName = pythonArgs[1];
         if (!moduleName) throw new Error("A Python module name is required.");
         const pythonCode = `
@@ -1215,11 +1240,11 @@ import sys
 sys.argv = ${JSON.stringify([moduleName, ...pythonArgs.slice(2)])}
 runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
 `;
-        return executeBrowserPythonCode(pythonCode);
+        return executeBrowserPythonCode(pythonCode, signal);
       }
       // Handle python --version, --help, -V etc.
       if (pythonArgs[0] === "--version" || pythonArgs[0] === "-V") {
-        return executeBrowserPythonCode("import sys; print(f'Python {sys.version}')");
+        return executeBrowserPythonCode("import sys; print(f'Python {sys.version}')", signal);
       }
       if (pythonArgs[0] === "--help" || pythonArgs[0] === "-h") {
         return { ok: true, stdout: "Python (Pyodide browser runtime). Usage: python <script.py> | python -c \"code\" | python -m pip install <package>" };
@@ -1228,11 +1253,11 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
       if (pythonArgs[0].startsWith("-")) {
         return { ok: false, error: `Unsupported Python flag: ${pythonArgs[0]}. Use python <script.py>, python -c "code", or python -m <module>.` };
       }
-      return executeBrowserPythonScript(chatId, pythonArgs[0], pythonArgs.slice(1));
+      return executeBrowserPythonScript(chatId, pythonArgs[0], pythonArgs.slice(1), signal);
     }
     case "pip":
     case "pip3": {
-      return executeBrowserPythonPip(args);
+      return executeBrowserPythonPip(args, signal);
     }
     case "find": {
       const workspace = loadBuiltInAgentWorkspace(chatId);
@@ -1331,7 +1356,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "create-directory":
     case "mkdirs":
     case "createdir": {
-      return executeBuiltInAgentCommand(chatId, `mkdir ${args.join(" ")}`);
+      return executeBuiltInAgentCommand(chatId, `mkdir ${args.join(" ")}`, cwd, signal);
     }
     case "summary":
     case "summarizedirectory":
@@ -1396,7 +1421,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
       if (!candidate.protocol.startsWith("http")) throw new Error("Only http and https URLs are allowed in built-in mode.");
 
       const targetPath = positional[1] ? normalizeBrowserAgentPath(positional[1]) : undefined;
-      const payload = await proxyBuiltInFetch(candidate.toString(), { bypass: useBypass, headers });
+      const payload = await proxyBuiltInFetch(candidate.toString(), { bypass: useBypass, headers, signal });
       const text = typeof payload.text === "string" ? payload.text : "";
       if (targetPath && targetPath !== ".") {
         writeBuiltInAgentFile(chatId, targetPath, text);
@@ -1414,7 +1439,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "checkurl": {
       const url = args[0];
       if (!url) throw new Error("Usage: checkUrl <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const reachable = payload.status >= 200 && payload.status < 400;
       return { ok: true, url: payload.url, status: payload.status, reachable, stdout: JSON.stringify({ url: payload.url, status: payload.status, reachable }) };
     }
@@ -1422,28 +1447,28 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "get-url-headers": {
       const url = args[0];
       if (!url) throw new Error("Usage: getUrlHeaders <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       return { ok: true, url: payload.url, headers: payload.headers, stdout: JSON.stringify(payload.headers) };
     }
     case "geturlstatus":
     case "get-url-status": {
       const url = args[0];
       if (!url) throw new Error("Usage: getUrlStatus <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       return { ok: true, url: payload.url, status: payload.status, stdout: JSON.stringify({ url: payload.url, status: payload.status }) };
     }
     case "getredirecturl":
     case "get-redirect-url": {
       const url = args[0];
       if (!url) throw new Error("Usage: getRedirectUrl <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       return { ok: true, url: payload.url, redirectUrl: payload.url, stdout: payload.url };
     }
     case "getpagetitle":
     case "get-page-title": {
       const url = args[0];
       if (!url) throw new Error("Usage: getPageTitle <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const title = (payload.text.match(/<title[^>]*>([\s\S]*?)<\/title>/i) ?? [])[1] ?? "";
       const normalizedTitle = decodeHtmlEntities(title.trim());
       return { ok: true, url: payload.url, title: normalizedTitle, stdout: normalizedTitle };
@@ -1452,7 +1477,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "get-page-text": {
       const url = args[0];
       if (!url) throw new Error("Usage: getPageText <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const text = extractTextFromHtml(payload.text);
       return { ok: true, url: payload.url, text, stdout: text };
     }
@@ -1460,14 +1485,14 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "get-page-html": {
       const url = args[0];
       if (!url) throw new Error("Usage: getPageHtml <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       return { ok: true, url: payload.url, html: payload.text, stdout: payload.text };
     }
     case "getpagemetadata":
     case "get-page-metadata": {
       const url = args[0];
       if (!url) throw new Error("Usage: getPageMetadata <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const metadata = parseHtmlMetadata(payload.text);
       return { ok: true, url: payload.url, ...metadata, stdout: JSON.stringify(metadata) };
     }
@@ -1475,7 +1500,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "extract-links": {
       const url = args[0];
       if (!url) throw new Error("Usage: extractLinks <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const links = extractHtmlUrls(payload.text);
       return { ok: true, url: payload.url, links, stdout: JSON.stringify(links) };
     }
@@ -1483,7 +1508,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "extract-images": {
       const url = args[0];
       if (!url) throw new Error("Usage: extractImages <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const images = extractHtmlUrls(payload.text, ["src"]).filter((value) => /\.(png|jpg|jpeg|gif|webp|svg|avif|bmp)(\?.*)?$/i.test(value) || value.includes("image"));
       return { ok: true, url: payload.url, images, stdout: JSON.stringify(images) };
     }
@@ -1491,7 +1516,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "extract-resources": {
       const url = args[0];
       if (!url) throw new Error("Usage: extractResources <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       const resources = extractHtmlUrls(payload.text, ["href", "src"]);
       return { ok: true, url: payload.url, resources, stdout: JSON.stringify(resources) };
     }
@@ -1499,7 +1524,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "fetch-json": {
       const url = args[0];
       if (!url) throw new Error("Usage: fetchJson <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       let data: unknown;
       try {
         data = JSON.parse(payload.text);
@@ -1512,7 +1537,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
     case "fetch-xml": {
       const url = args[0];
       if (!url) throw new Error("Usage: fetchXml <url>");
-      const payload = await fetchUrlPayload(url);
+      const payload = await fetchUrlPayload(url, { signal });
       return { ok: true, url: payload.url, xml: payload.text, stdout: payload.text };
     }
     case "getrobotstxt":
@@ -1520,7 +1545,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
       const url = args[0];
       if (!url) throw new Error("Usage: getRobotsTxt <url>");
       const baseUrl = new URL(url);
-      const payload = await fetchUrlPayload(`${baseUrl.origin}/robots.txt`);
+      const payload = await fetchUrlPayload(`${baseUrl.origin}/robots.txt`, { signal });
       return { ok: true, url: payload.url, text: payload.text, stdout: payload.text };
     }
     case "getsitemap":
@@ -1528,7 +1553,7 @@ runpy.run_module(${JSON.stringify(moduleName)}, run_name="__main__")
       const url = args[0];
       if (!url) throw new Error("Usage: getSitemap <url>");
       const baseUrl = new URL(url);
-      const payload = await fetchUrlPayload(`${baseUrl.origin}/sitemap.xml`);
+      const payload = await fetchUrlPayload(`${baseUrl.origin}/sitemap.xml`, { signal });
       return { ok: true, url: payload.url, text: payload.text, stdout: payload.text };
     }
     case "parseurl":

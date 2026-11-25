@@ -439,7 +439,7 @@ export function ChatInput({
     : 0;
   const previewMimeLabel = previewMimeType.split("/").pop()?.toUpperCase() || "FILE";
   return (
-    <div className="w-full max-w-3xl mx-auto flex flex-col gap-1.5 sm:gap-2">
+    <div className="w-full max-w-[var(--app-content-width,48rem)] mx-auto flex flex-col gap-1.5 sm:gap-2">
       
       {attachmentError && (
         <div className="flex items-center gap-2 px-3 py-1.5 sm:px-4 sm:py-2 text-[11px] sm:text-xs t-danger t-danger-soft-quiet t-danger-rule-quiet rounded-xl">

@@ -18,6 +18,15 @@
 
 @custom-variant dark (&:is(.dark *));
 
+@font-face {
+  font-family: "NOVA Rounded";
+  font-style: normal;
+  font-weight: 200 1000;
+  font-display: swap;
+  src: url("/fonts/nunito/Nunito-Variable-Latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor),
 html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor)::before,
 html[data-reduce-motion="true"] *:not(.typing-indicator-pulse):not(.typing-indicator-dot):not(.typing-indicator-label):not(.streaming-cursor)::after {
@@ -43,6 +52,8 @@ html[data-high-contrast="true"] .t-ink-dim {
 
 html {
   font-size: calc(100% * var(--app-text-scale, 1));
+  font-family: var(--app-font-family, ui-sans-serif, system-ui, sans-serif);
+  --app-content-width: 48rem;
 }
 
 /* Hide scrollbar across all elements */

@@ -3,7 +3,8 @@
 import { ThemeSwitcher } from "@/components/theme-switcher";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog } from "@/lib/paid-tier";
-import { ModelSettings, clearClientCaches, loadHideChatTitles, loadMessages, type AgentModePreference } from "@/lib/storage";
+import { openSettingsDialog } from "@/lib/settings-nav";
+import { loadHideChatTitles, loadMessages } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { useIsMobile } from "@/lib/use-is-mobile";
 import { cn } from "@/lib/utils";
@@ -25,13 +26,7 @@ import {
     X,
 } from "lucide-react";
 import Image from "next/image";
-import dynamic from "next/dynamic";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
-
-const SettingsDialog = dynamic(
-  () => import("@/components/settings-dialog").then((module) => module.SettingsDialog),
-  { loading: () => null },
-);
 export type Chat = {
   id: string;
   title: string;
@@ -54,12 +49,6 @@ type Props = {
   onTogglePin: (id: string) => void;
   onRenameChat: (id: string, title: string) => void;
   onDeleteChat: (id: string) => void;
-  onDeleteAllChats: () => void;
-  modelSettings: ModelSettings;
-  onUpdateModelSettings: (settings: ModelSettings) => void;
-  agentModePreference: AgentModePreference;
-  onAgentModeChange: (mode: AgentModePreference) => void;
-  
   historyOpen: boolean;
   onHistoryOpenChange: (open: boolean) => void;
 };
@@ -370,11 +359,6 @@ export function NovaSidebar({
   onTogglePin,
   onRenameChat,
   onDeleteChat,
-  onDeleteAllChats,
-  modelSettings,
-  onUpdateModelSettings,
-  agentModePreference,
-  onAgentModeChange,
   historyOpen,
   onHistoryOpenChange,
 }: Props) {
@@ -389,7 +373,6 @@ export function NovaSidebar({
   const [renamingChatId, setRenamingChatId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const renameInputRef = useRef<HTMLInputElement | null>(null);
-  const [settingsOpen, setSettingsOpen] = useState(false);
   const [hideChatTitles, setHideChatTitles] = useState(loadHideChatTitles);
   useEffect(() => {
     const update = (event: Event) => setHideChatTitles(Boolean((event as CustomEvent<boolean>).detail));
@@ -1048,7 +1031,7 @@ export function NovaSidebar({
                 )}
                 <button
                   type="button"
-                  onClick={() => setSettingsOpen(true)}
+                  onClick={() => openSettingsDialog()}
                   className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl t-ink-muted hover:text-[var(--theme-ink-strong)] hover:bg-[color-mix(in_srgb,var(--theme-ink)_10%,transparent)] transition-colors text-xs font-medium"
                   aria-label="Settings"
                 >
@@ -1122,18 +1105,6 @@ export function NovaSidebar({
         )}
       </aside>
 
-      {}
-      {settingsOpen ? <SettingsDialog
-        isOpen={settingsOpen}
-        onClose={() => setSettingsOpen(false)}
-        settings={modelSettings}
-        onUpdateSettings={onUpdateModelSettings}
-        agentModePreference={agentModePreference}
-        onAgentModeChange={onAgentModeChange}
-        onDeleteAllChats={onDeleteAllChats}
-        onDeleteAllFiles={() => clearClientCaches()}
-      /> : null}
-
       <ThemeSwitcher
         open={themeOpen}
         onClose={() => setThemeOpen(false)}
@@ -1176,7 +1147,7 @@ export function NovaSidebar({
         confirmLabel="Open Settings"
         onConfirm={() => {
           setAgentSetupNotice("");
-          setSettingsOpen(true);
+          openSettingsDialog();
         }}
         confirmClassName="rounded-full t-ink-strong-fill hover:bg-[var(--theme-ink)] px-4 py-2 text-sm font-semibold t-ink-inverse transition-all active:scale-95 t-shadow-lg"
       />

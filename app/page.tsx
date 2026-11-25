@@ -4,11 +4,16 @@ import { ChatView } from "@/components/chat-view";
 import { Chat, NovaSidebar, sidebarHistoryOpenPersist } from "@/components/nova-sidebar";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { PAID_TIER_DIALOG_EVENT, refreshPaidTierStatus } from "@/lib/paid-tier";
+import { closeOverlay, OPEN_SETTINGS_EVENT } from "@/lib/settings-nav";
 import { fetchStatus } from "@/lib/status-cache";
+import { applyAppContentWidth, applyAppFontChoice } from "@/lib/appearance";
 import { applyTheme, DEFAULT_THEME, setThemeBacklightEnabled } from "@/lib/theme";
 import {
     clearAllChats,
+    clearClientCaches,
     clearTemporaryChatId,
+    DEFAULT_APP_CONTENT_WIDTH,
+    DEFAULT_APP_FONT_CHOICE,
     DEFAULT_MODEL_SETTINGS,
     DEFAULT_AGENT_MODE,
     deleteChat,
@@ -35,11 +40,14 @@ import { cn } from "@/lib/utils";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+const SettingsDialog = dynamic(
+  () => import("@/components/settings-dialog").then((module) => module.SettingsDialog),
+  { loading: () => null },
+);
 const PaidTierDialog = dynamic(
   () => import("@/components/paid-tier-dialog").then((module) => module.PaidTierDialog),
   { loading: () => null },
 );
-
 
 type Model = "instant" | "expert" | "coding";
 
@@ -98,6 +106,8 @@ export default function Home() {
   const [pendingChatId, setPendingChatId] = useState<string>(() => generateId());
   const [temporaryMode, setTemporaryMode] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(sidebarHistoryOpenPersist);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [paidTierOpen, setPaidTierOpen] = useState(false);
   const pendingChatIdRef = useRef<string>(pendingChatId);
   const hydratedRef = useRef(false);
 
@@ -114,6 +124,8 @@ export default function Home() {
         setAgentModePreference(DEFAULT_AGENT_MODE);
         document.documentElement.style.setProperty("--app-text-scale", "1");
         document.documentElement.style.setProperty("--app-ui-scale", "1");
+        applyAppFontChoice(DEFAULT_APP_FONT_CHOICE);
+        applyAppContentWidth(DEFAULT_APP_CONTENT_WIDTH);
         document.documentElement.removeAttribute("data-high-contrast");
         document.documentElement.removeAttribute("data-reduce-motion");
         setThemeBacklightEnabled(false);
@@ -149,7 +161,9 @@ export default function Home() {
           if (uniqueChats.some((chat) => chat.id === lastChatId)) {
             
             setActiveChatId(lastChatId);
-            updateChatUrl(lastChatId, true);
+            if (window.location.pathname !== "/settings" && window.location.pathname !== "/paid-tier") {
+              updateChatUrl(lastChatId, true);
+            }
           } else {
             
             
@@ -188,6 +202,38 @@ export default function Home() {
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
   }, [chats]);
+
+  /*
+   * Settings and Paid Tier are full-screen overlays with real URLs. They are
+   * opened/closed through history.pushState (not the Next router) so this shell
+   * stays mounted and the main page never reloads. The URL is the source of
+   * truth: sync on mount, on browser Back/Forward, and on open requests.
+   */
+  useEffect(() => {
+    const syncFromUrl = () => {
+      const path = window.location.pathname;
+      setSettingsOpen(path === "/settings");
+      setPaidTierOpen(path === "/paid-tier");
+    };
+    const onOpenSettings = () => {
+      setPaidTierOpen(false);
+      setSettingsOpen(true);
+    };
+    const onOpenPaidTier = () => {
+      setSettingsOpen(false);
+      setPaidTierOpen(true);
+    };
+
+    syncFromUrl();
+    window.addEventListener("popstate", syncFromUrl);
+    window.addEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+    window.addEventListener(PAID_TIER_DIALOG_EVENT, onOpenPaidTier);
+    return () => {
+      window.removeEventListener("popstate", syncFromUrl);
+      window.removeEventListener(OPEN_SETTINGS_EVENT, onOpenSettings);
+      window.removeEventListener(PAID_TIER_DIALOG_EVENT, onOpenPaidTier);
+    };
+  }, []);
 
   useEffect(() => {
     if (!DEVELOPER_MODE) void refreshPaidTierStatus();
@@ -230,17 +276,15 @@ export default function Home() {
     saveModelSettings(newSettings);
   }, []);
 
-  
-  const [paidTierOpen, setPaidTierOpen] = useState(false);
-
-  
-  useEffect(() => {
-    /* In developer mode nothing can open the dialog, so there is no point
-       listening for the event at all. */
-    if (DEVELOPER_MODE) return;
-    const openDialog = () => setPaidTierOpen(true);
-    window.addEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
-    return () => window.removeEventListener(PAID_TIER_DIALOG_EVENT, openDialog);
+  const handleDeleteAllChats = useCallback(() => {
+    clearAllChats();
+    setChats([]);
+    setActiveChatId(null);
+    const nextId = generateId();
+    pendingChatIdRef.current = nextId;
+    setPendingChatId(nextId);
+    saveLastChatId(nextId);
+    updateChatUrl(null);
   }, []);
 
   const handleNewChat = useCallback(() => {
@@ -377,18 +421,6 @@ export default function Home() {
     updateChatUrl(null);
   }, [activeChatId]);
 
-  const handleDeleteAllChats = useCallback(() => {
-    clearAllChats();
-    
-    setChats([]);
-    setActiveChatId(null);
-    const nextId = generateId();
-    pendingChatIdRef.current = nextId;
-    setPendingChatId(nextId);
-    saveLastChatId(nextId);
-    updateChatUrl(null);
-  }, []);
-
   const currentChatId = activeChatId ?? pendingChatIdRef.current;
 
   
@@ -434,11 +466,6 @@ export default function Home() {
               onTogglePin={handleTogglePin}
               onRenameChat={handleRenameChat}
               onDeleteChat={handleDeleteChat}
-              onDeleteAllChats={handleDeleteAllChats}
-              modelSettings={modelSettings}
-              onUpdateModelSettings={handleUpdateModelSettings}
-              agentModePreference={agentModePreference}
-              onAgentModeChange={setAgentModePreference}
               historyOpen={historyOpen}
               onHistoryOpenChange={setHistoryOpen}
             />
@@ -463,11 +490,20 @@ export default function Home() {
               ))}
             </main>
           </div>
-          {!DEVELOPER_MODE && paidTierOpen ? (
-            <PaidTierDialog
-              isOpen={paidTierOpen}
-              onClose={() => setPaidTierOpen(false)}
+          {settingsOpen ? (
+            <SettingsDialog
+              isOpen
+              onClose={closeOverlay}
+              settings={modelSettings}
+              onUpdateSettings={handleUpdateModelSettings}
+              agentModePreference={agentModePreference}
+              onAgentModeChange={setAgentModePreference}
+              onDeleteAllChats={handleDeleteAllChats}
+              onDeleteAllFiles={() => clearClientCaches()}
             />
+          ) : null}
+          {!DEVELOPER_MODE && paidTierOpen ? (
+            <PaidTierDialog isOpen onClose={closeOverlay} />
           ) : null}
         </>
       ) : null}

@@ -42,6 +42,10 @@ export type ModelParams = {
 
 export type ModelKey = "instant" | "expert" | "coding";
 
+export type AppFontChoice = "system" | "serif" | "rounded" | "mono";
+export const DEFAULT_APP_FONT_CHOICE: AppFontChoice = "system";
+export const DEFAULT_APP_CONTENT_WIDTH = 48;
+
 export type ModelSettings = {
   instant: ModelParams;
   expert: ModelParams;
@@ -245,6 +249,8 @@ const BLUR_CHATS_BY_DEFAULT_KEY = "nova_blur_chats_by_default_v1";
 const REDUCE_MOTION_KEY = "nova_reduce_motion_v1";
 const HIGH_CONTRAST_KEY = "nova_high_contrast_v1";
 const APP_UI_SCALE_KEY = "nova_app_ui_scale_v1";
+const APP_FONT_CHOICE_KEY = "nova_app_font_choice_v1";
+const APP_CONTENT_WIDTH_KEY = "nova_app_content_width_v1";
 const HIDE_CHAT_TITLES_KEY = "nova_hide_chat_titles_v1";
 const BLUR_ON_WINDOW_INACTIVE_KEY = "nova_blur_on_window_inactive_v1";
 const INACTIVITY_CLEANUP_KEY = "nova_inactivity_cleanup_days_v1";
@@ -348,6 +354,51 @@ export function saveAppUiScale(scale: number) {
   }
 }
 
+export function loadAppFontChoice(): AppFontChoice {
+  if (!isBrowser()) return DEFAULT_APP_FONT_CHOICE;
+  try {
+    const stored = window.localStorage.getItem(APP_FONT_CHOICE_KEY);
+    return stored === "serif" || stored === "rounded" || stored === "mono"
+      ? stored
+      : DEFAULT_APP_FONT_CHOICE;
+  } catch {
+    return DEFAULT_APP_FONT_CHOICE;
+  }
+}
+
+export function saveAppFontChoice(choice: AppFontChoice) {
+  if (!isBrowser()) return;
+  const safeChoice: AppFontChoice = choice === "serif" || choice === "rounded" || choice === "mono"
+    ? choice
+    : DEFAULT_APP_FONT_CHOICE;
+  try {
+    window.localStorage.setItem(APP_FONT_CHOICE_KEY, safeChoice);
+  } catch {
+    // Keep the control usable for this session when browser storage is blocked.
+  }
+}
+
+export function loadAppContentWidth(): number {
+  if (!isBrowser()) return DEFAULT_APP_CONTENT_WIDTH;
+  try {
+    const stored = Number(window.localStorage.getItem(APP_CONTENT_WIDTH_KEY));
+    if (!Number.isFinite(stored) || stored < 36 || stored > 60) return DEFAULT_APP_CONTENT_WIDTH;
+    return Math.min(60, Math.max(36, Math.round(stored / 4) * 4));
+  } catch {
+    return DEFAULT_APP_CONTENT_WIDTH;
+  }
+}
+
+export function saveAppContentWidth(width: number) {
+  if (!isBrowser()) return;
+  const safeWidth = Math.min(60, Math.max(36, Math.round((Number(width) || DEFAULT_APP_CONTENT_WIDTH) / 4) * 4));
+  try {
+    window.localStorage.setItem(APP_CONTENT_WIDTH_KEY, String(safeWidth));
+  } catch {
+    // Keep the control usable for this session when browser storage is blocked.
+  }
+}
+
 export function loadHideChatTitles(): boolean {
   if (!isBrowser()) return false;
   try { return window.localStorage.getItem(HIDE_CHAT_TITLES_KEY) === "1"; } catch { return false; }
@@ -429,7 +480,7 @@ export function resetAllClientSettings() {
     AGENT_MODE_KEY, AGENT_TOOL_STEP_LIMIT_KEY, AGENT_COMMAND_TIMEOUT_KEY,
     AGENT_SLIDER_DEFAULTS_MIGRATION_KEY, SETTINGS_KEY, SETTINGS_MIGRATION_KEY,
     BLUR_CHATS_BY_DEFAULT_KEY, REDUCE_MOTION_KEY, HIGH_CONTRAST_KEY,
-    APP_UI_SCALE_KEY, HIDE_CHAT_TITLES_KEY, BLUR_ON_WINDOW_INACTIVE_KEY,
+    APP_UI_SCALE_KEY, APP_FONT_CHOICE_KEY, APP_CONTENT_WIDTH_KEY, HIDE_CHAT_TITLES_KEY, BLUR_ON_WINDOW_INACTIVE_KEY,
     INACTIVITY_CLEANUP_KEY, INACTIVITY_KEEP_PAID_KEY, "nova_theme_v1",
     "nova_theme_backlight_v1", "nova:app-text-scale",
   ]);

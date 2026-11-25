@@ -4,7 +4,7 @@ import { ChatFlowDiagram } from "@/components/chat-flow-diagram";
 import { MermaidDiagram } from "@/components/mermaid-diagram";
 import { NeuralNetworkDiagram } from "@/components/neural-network-diagram";
 import { isSupportedBuiltInAgentToolName, runPythonInBrowser } from "@/lib/browser-agent-tools";
-import { hasMeaningfulThoughtText } from "@/lib/thought-utils";
+import { hasMeaningfulThoughtText, sanitizeThoughtText } from "@/lib/thought-utils";
 import { cn } from "@/lib/utils";
 import { UIMessage } from "ai";
 import {
@@ -51,6 +51,7 @@ export type AgentActivityLog = {
 type Props = {
   message: UIMessage;
   agentActivities?: AgentActivityLog[];
+  onAgentCommandAction?: (toolCallId: string, action: "taking-too-long" | "abort") => void;
   onRegenerate?: () => void;
   onEdit?: (messageId: string, newText: string) => void;
   isStreaming?: boolean;
@@ -372,7 +373,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
         <button
           type="button"
           onClick={handleCopy}
-          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs active:scale-95 select-none cursor-pointer"
           aria-label="Copy code"
         >
           {copied ? (
@@ -391,7 +392,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
         <button
           type="button"
           onClick={handleSaveFile}
-          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+          className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-code-chip hover:bg-[var(--theme-code-chip-hover)] t-bubble-ink hover:text-[var(--theme-ink-strong)] transition-all text-[11px] sm:text-xs active:scale-95 select-none cursor-pointer"
           aria-label="Save code as file"
         >
           <Download className="w-3 h-3 sm:w-3.5 sm:h-3.5 t-ink-dim" />
@@ -402,7 +403,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
             type="button"
             onClick={handleRunPython}
             disabled={runningPython}
-            className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-accent-soft t-accent-ink disabled:opacity-60 hover:bg-[color-mix(in_srgb,var(--theme-accent)_20%,transparent)] transition-all text-[11px] sm:text-xs font-sans active:scale-95 select-none cursor-pointer"
+            className="flex items-center gap-1 sm:gap-1.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-md t-accent-soft t-accent-ink disabled:opacity-60 hover:bg-[color-mix(in_srgb,var(--theme-accent)_20%,transparent)] transition-all text-[11px] sm:text-xs active:scale-95 select-none cursor-pointer"
             aria-label="Run Python code"
           >
             <Terminal className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
@@ -979,13 +980,110 @@ function ThoughtStream({ text, isStreaming }: { text: string; isStreaming: boole
   );
 }
 
-function ThoughtBlock({ data, blurText = false }: { data: any; blurText?: boolean }) {
+type ThoughtActivity = {
+  id: string;
+  label: string;
+  detail: string;
+  status: "running" | "done" | "error";
+  result?: string;
+};
+
+function compactThoughtActivityText(value: unknown, limit = 180): string {
+  if (typeof value !== "string") return "";
+  const compact = value.replace(/\s+/g, " ").trim();
+  if (compact.length <= limit) return compact;
+  return `${compact.slice(0, limit - 1)}…`;
+}
+
+function thoughtActivitiesFromParts(
+  parts: UIMessage["parts"],
+  agentActivities: AgentActivityLog[] = []
+): ThoughtActivity[] {
+  const activities: ThoughtActivity[] = [];
+
+  for (const part of parts as any[]) {
+    if (part?.type === "data-search") {
+      const data = part.data ?? {};
+      const searchStatus = data.status;
+      const status: ThoughtActivity["status"] = searchStatus === "error" ? "error" :
+        searchStatus === "done" ? "done" : "running";
+      const label = searchStatus === "scraping"
+        ? "Reading search results"
+        : searchStatus === "done"
+          ? data.scraped ? "Web pages read" : "Web search complete"
+          : searchStatus === "error"
+            ? "Web search failed"
+            : "Searching the web";
+      const details = [
+        typeof data.query === "string" ? data.query : "",
+        Array.isArray(data.results) ? `${data.results.length} result${data.results.length === 1 ? "" : "s"}` : "",
+      ].filter(Boolean).join(" · ");
+      const result = compactThoughtActivityText(data.error);
+      activities.push({
+        id: `search:${String(part.id ?? activities.length)}`,
+        label,
+        detail: compactThoughtActivityText(details),
+        status,
+        ...(result ? { result } : {}),
+      });
+      continue;
+    }
+
+    if (!isAgentToolPart(part) || part?.type === "data-agent" || isWebSearchToolPart(part)) continue;
+
+    const toolName = agentToolNameOf(part, part.input ?? part.output ?? {});
+    if (toolName === "runCommand") continue;
+    const toolCallId = typeof part.toolCallId === "string" ? part.toolCallId : `${toolName}:${activities.length}`;
+    const activity = agentActivities.find((candidate) => candidate.id === toolCallId);
+    const data = part.output ?? part.input ?? {};
+    const failed = activity?.status === "error" || part.state === "output-error" || data.ok === false;
+    const finished = activity?.status === "done" || part.state === "output-available";
+    const status: ThoughtActivity["status"] = failed ? "error" : finished ? "done" : "running";
+    const labels: Record<string, string> = {
+      listWorkspace: "Listed workspace",
+      searchFiles: "Searched workspace files",
+      readFile: "Read file",
+      writeFile: "Wrote file",
+      readFileRange: "Read file range",
+      getFileInfo: "Checked file info",
+      fileExists: "Checked file path",
+      getWorkspaceInfo: "Checked workspace",
+      createDirectory: "Created directory",
+      summarizeDirectory: "Summarized directory",
+    };
+    const detailValue = toolName === "searchFiles"
+      ? part.input?.query ?? data.query
+      : part.input?.path ?? data.path ?? activity?.command;
+    const detail = compactThoughtActivityText(detailValue);
+    const resultValue = activity?.error || activity?.logs || data.error || data.stdout || data.content;
+    const result = compactThoughtActivityText(resultValue);
+    activities.push({
+      id: `agent:${toolCallId}`,
+      label: labels[toolName] ?? `Used ${toolName}`,
+      detail,
+      status,
+      ...(result ? { result } : {}),
+    });
+  }
+
+  return activities.slice(-6);
+}
+
+function ThoughtBlock({
+  data,
+  activities = [],
+  blurText = false,
+}: {
+  data: any;
+  activities?: ThoughtActivity[];
+  blurText?: boolean;
+}) {
   const status = data?.status;
   const seconds = data?.seconds;
   const isThinking = status === "thinking";
   const [open, setOpen] = useState(true);
-  const thoughtText = data?.text ?? "";
-  if (!hasMeaningfulThoughtText(thoughtText)) return null;
+  const thoughtText = sanitizeThoughtText(data?.text);
+  const hasThoughtText = hasMeaningfulThoughtText(thoughtText);
 
   const [elapsed, setElapsed] = useState(0);
   const startRef = useRef<number | null>(null);
@@ -1007,6 +1105,8 @@ function ThoughtBlock({ data, blurText = false }: { data: any; blurText?: boolea
       startRef.current = null;
     }
   }, [isThinking]);
+
+  if (!hasThoughtText && activities.length === 0) return null;
 
   const displaySeconds = isThinking ? elapsed : seconds ?? 1;
 
@@ -1040,15 +1140,44 @@ function ThoughtBlock({ data, blurText = false }: { data: any; blurText?: boolea
 
       {open && (
         <div className="border-t t-line-15 px-3 py-2.5 sm:px-3.5 sm:py-3 text-[11px] sm:text-xs t-ink-note leading-relaxed animate-in fade-in slide-in-from-top-2 duration-200 min-w-0 overflow-hidden">
-          <div
-            data-message-text
-            className={cn(
-              "transition-[filter] duration-300 ease-out motion-reduce:transition-none",
-              blurText && "blur-[5px]"
-            )}
-          >
-            <ThoughtStream text={thoughtText} isStreaming={isThinking} />
-          </div>
+          {hasThoughtText && (
+            <div
+              data-message-text
+              className={cn(
+                "transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+                blurText && "blur-[5px]"
+              )}
+            >
+              <ThoughtStream text={thoughtText} isStreaming={isThinking} />
+            </div>
+          )}
+          {activities.length > 0 && (
+            <div
+              data-message-text
+              className={cn(
+                "space-y-2 transition-[filter] duration-300 ease-out motion-reduce:transition-none",
+                hasThoughtText && "mt-3 border-t t-line-10 pt-2.5",
+                blurText && "blur-[5px]"
+              )}
+            >
+              <div className="text-[10px] font-semibold uppercase tracking-[0.12em] t-ink-muted">Activity</div>
+              {activities.map((activity) => (
+                <div key={activity.id} className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="truncate font-medium t-ink-note">{activity.label}</span>
+                    <span className={cn(
+                      "ml-auto shrink-0 text-[9px] uppercase tracking-[0.1em]",
+                      activity.status === "error" ? "t-danger" : activity.status === "done" ? "t-accent" : "t-ink-muted"
+                    )}>
+                      {activity.status === "error" ? "Failed" : activity.status === "done" ? "Done" : "Running"}
+                    </span>
+                  </div>
+                  {activity.detail && <div className="mt-0.5 break-words font-mono text-[10px] t-ink-muted">{activity.detail}</div>}
+                  {activity.result && <div className="mt-0.5 break-words text-[10px] t-ink-muted">{activity.result}</div>}
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
     </div>
@@ -1344,8 +1473,17 @@ function agentToolNameOf(part: any, data: any): string {
   return match ? match[1] : "agent";
 }
 
-function AgentActionPanel({ part, activity }: { part: any; activity?: AgentActivityLog }) {
+function AgentActionPanel({
+  part,
+  activity,
+  onAgentCommandAction,
+}: {
+  part: any;
+  activity?: AgentActivityLog;
+  onAgentCommandAction?: Props["onAgentCommandAction"];
+}) {
   const [showLogs, setShowLogs] = useState(false);
+  const [showCommandOptions, setShowCommandOptions] = useState(false);
   const isDataPart = part?.type === "data-agent";
   const data = isDataPart ? part.data ?? {} : part.output ?? part.input ?? {};
   const toolName = agentToolNameOf(part, data);
@@ -1430,6 +1568,46 @@ function AgentActionPanel({ part, activity }: { part: any; activity?: AgentActiv
             <ChevronDown className={cn("h-3 w-3 transition-transform", showLogs && "rotate-180")} />
           </button>
         )}
+        {toolName === "runCommand" &&
+          (status === "running" || status === "loading") &&
+          typeof part.toolCallId === "string" &&
+          onAgentCommandAction && (
+            <div className="relative shrink-0">
+              <button
+                type="button"
+                onClick={() => setShowCommandOptions((open) => !open)}
+                aria-expanded={showCommandOptions}
+                className="inline-flex items-center gap-1 rounded-md border t-line-15 px-2 py-1 text-[10px] t-ink-muted hover:t-ink-strong"
+              >
+                Abort
+                <ChevronDown className={cn("h-3 w-3 transition-transform", showCommandOptions && "rotate-180")} />
+              </button>
+              {showCommandOptions && (
+                <div className="absolute right-0 top-full z-30 mt-1 flex min-w-36 flex-col overflow-hidden rounded-lg border t-line-20 t-panel-3 p-1 shadow-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCommandOptions(false);
+                      onAgentCommandAction(part.toolCallId, "taking-too-long");
+                    }}
+                    className="rounded-md px-2.5 py-2 text-left text-[11px] t-ink-strong hover:t-fill-10"
+                  >
+                    Taking too long
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setShowCommandOptions(false);
+                      onAgentCommandAction(part.toolCallId, "abort");
+                    }}
+                    className="rounded-md px-2.5 py-2 text-left text-[11px] t-danger hover:t-fill-10"
+                  >
+                    Abort
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
       </div>
       {commandText && (
         <div className="mt-1 overflow-x-auto font-mono text-[10px] sm:text-[11px] t-code-ink-muted whitespace-pre-wrap break-words">
@@ -1539,6 +1717,7 @@ function Attachment({
 function ChatMessageInner({
   message,
   agentActivities,
+  onAgentCommandAction,
   onRegenerate,
   onEdit,
   isStreaming,
@@ -1701,6 +1880,10 @@ function ChatMessageInner({
   const webSearchResults = useMemo<WebSearchResult[]>(() => {
     return scrapedResults;
   }, [scrapedResults]);
+  const thoughtActivities = useMemo(
+    () => thoughtActivitiesFromParts(renderedMessage.parts, agentActivities),
+    [agentActivities, renderedMessage.parts]
+  );
 
   const handleCopy = async () => {
     try {
@@ -1732,7 +1915,7 @@ function ChatMessageInner({
     <div
       data-chat-message
       className={cn(
-        "flex gap-2.5 sm:gap-4 w-full max-w-3xl mx-auto py-2.5 sm:py-4 transition-all duration-300",
+        "flex gap-2.5 sm:gap-4 w-full max-w-[var(--app-content-width,48rem)] mx-auto py-2.5 sm:py-4 transition-all duration-300",
         animateIn && !isUser && "nova-message-enter--assistant",
         animateIn && isUser && "nova-message-enter--user",
         isUser ? "flex-row-reverse" : "flex-row"
@@ -1830,11 +2013,11 @@ function ChatMessageInner({
             {renderedMessage.parts.map((part, index) => {
               if (!isUser && part.type === "data-thought") {
                 if (!showThinkingContext) return null;
-                const txt = (part as any)?.data?.text ?? "";
-                if (!hasMeaningfulThoughtText(txt)) return null;
+                const data = (part as any).data;
+                if (!hasMeaningfulThoughtText(data?.text) && thoughtActivities.length === 0) return null;
                 return (
                   <div key={`thought-${index}`} className="w-full">
-                    <ThoughtBlock data={(part as any).data} blurText={blurText} />
+                    <ThoughtBlock data={data} activities={thoughtActivities} blurText={blurText} />
                   </div>
                 );
               }
@@ -1904,6 +2087,7 @@ function ChatMessageInner({
                     <AgentActionPanel
                       part={part}
                       activity={toolCallId ? agentActivities?.find((activity) => activity.id === toolCallId) : undefined}
+                      onAgentCommandAction={onAgentCommandAction}
                     />
                   </div>
                 );
@@ -2015,6 +2199,7 @@ const ChatMessage = memo(ChatMessageInner, (prev, next) => {
   return (
     prev.message === next.message &&
     prev.agentActivities === next.agentActivities &&
+    prev.onAgentCommandAction === next.onAgentCommandAction &&
     prev.isStreaming === next.isStreaming &&
     prev.blurText === next.blurText &&
     prev.interrupted === next.interrupted &&
@@ -2054,7 +2239,7 @@ export function TypingIndicator({
             : "Thinking...";
 
   return (
-    <div className="flex w-full max-w-3xl mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">
+    <div className="flex w-full max-w-[var(--app-content-width,48rem)] mx-auto mt-1 sm:mt-2 py-1.5 animate-in fade-in duration-200">
       <div
         className="typing-indicator flex w-fit max-w-full min-w-0 items-center gap-1.5 rounded-full t-line-08 t-fill-045 px-2.5 py-1.5 t-shadow-soft sm:gap-2 sm:px-3 sm:py-2"
         role="status"

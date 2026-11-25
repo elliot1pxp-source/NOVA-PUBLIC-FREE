@@ -637,6 +637,7 @@ type StreamWithFallbackOptions = {
   fallbackModels?: Record<string, string>;
   
   onFirstText?: () => void;
+  onToolCall?: () => void;
   
   onAttemptError?: (error: unknown, attempt: number) => void;
   
@@ -664,6 +665,7 @@ export function streamTextWithFallback(
     stopWhen,
     onTextDelta,
     onFirstText,
+    onToolCall,
     onAttemptError,
     onProviderSwitch,
     onAttemptStart,
@@ -733,14 +735,13 @@ export function streamTextWithFallback(
                 onFirstText();
               }
             }
-            // In agent mode the model may call tools before emitting any text.
-            // Fire onFirstText on the first tool-call chunk so the DeepThink
-            // thought block closes correctly instead of hanging open forever.
-            if (value.type === "tool-call" && onFirstText && !firstTextFired) {
-              firstTextFired = true;
-              onFirstText();
+            if (value.type === "tool-call") {
+              // A tool call starts another reasoning step; keep the thought
+              // block open until that step produces user-facing text.
+              firstTextFired = false;
+              onToolCall?.();
             }
-            if (value.type !== "text-delta") {
+            if (value.type === "tool-call") {
               receivedText = true;
             }
             controller.enqueue(value);

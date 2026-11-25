@@ -9,10 +9,11 @@ import {
     type AgentCompanionStatus,
 } from "@/lib/agent-companion";
 import { resetBrowserPythonRuntime } from "@/lib/browser-agent-tools";
+import { APP_FONT_OPTIONS, applyAppContentWidth, applyAppFontChoice } from "@/lib/appearance";
 import { DEVELOPER_MODE } from "@/lib/developer-mode";
 import { isLocalMode } from "@/lib/local-mode";
 import { getPaidTierData, getServerMode, openPaidTierDialog, PAID_TIER_CHANGE_EVENT } from "@/lib/paid-tier";
-import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadAppUiScale, loadBlurChatsByDefault, loadBlurOnWindowInactive, loadHighContrast, loadHideChatTitles, loadInactivityCleanupKeepsPaidAccess, loadInactivityCleanupPolicy, loadInstalledPythonPackages, loadMaxToolSteps, loadReduceMotion, MODEL_KEYS, ModelParams, ModelSettings, resetAllClientSettings, saveAgentCommandTimeoutSeconds, saveAppUiScale, saveBlurChatsByDefault, saveBlurOnWindowInactive, saveHighContrast, saveHideChatTitles, saveInactivityCleanupKeepsPaidAccess, saveInactivityCleanupPolicy, saveInstalledPythonPackages, saveMaxToolSteps, saveReduceMotion, type AgentModePreference, type ClientCacheClearResult, type InactivityCleanupPolicy } from "@/lib/storage";
+import { DEFAULT_AGENT_COMMAND_TIMEOUT_SECONDS, DEFAULT_AGENT_TOOL_STEPS, DEFAULT_MODEL_SETTINGS, loadAgentCommandTimeoutSeconds, loadAppContentWidth, loadAppFontChoice, loadAppUiScale, loadBlurChatsByDefault, loadBlurOnWindowInactive, loadHighContrast, loadHideChatTitles, loadInactivityCleanupKeepsPaidAccess, loadInactivityCleanupPolicy, loadInstalledPythonPackages, loadMaxToolSteps, loadReduceMotion, MODEL_KEYS, ModelParams, ModelSettings, resetAllClientSettings, saveAgentCommandTimeoutSeconds, saveAppContentWidth, saveAppFontChoice, saveAppUiScale, saveBlurChatsByDefault, saveBlurOnWindowInactive, saveHighContrast, saveHideChatTitles, saveInactivityCleanupKeepsPaidAccess, saveInactivityCleanupPolicy, saveInstalledPythonPackages, saveMaxToolSteps, saveReduceMotion, type AgentModePreference, type AppFontChoice, type ClientCacheClearResult, type InactivityCleanupPolicy } from "@/lib/storage";
 import { useFocusTrap } from "@/lib/use-focus-trap";
 import { cn } from "@/lib/utils";
 import {
@@ -96,6 +97,8 @@ export function SettingsDialog({
     return Number.isFinite(saved) && saved >= 0.875 && saved <= 1.25 ? saved : 1;
   });
   const [appUiScale, setAppUiScale] = useState(loadAppUiScale);
+  const [appContentWidth, setAppContentWidth] = useState(loadAppContentWidth);
+  const [appFontChoice, setAppFontChoice] = useState<AppFontChoice>(loadAppFontChoice);
   const [maxToolSteps, setMaxToolSteps] = useState<number>(loadMaxToolSteps());
   const [commandTimeoutSeconds, setCommandTimeoutSeconds] = useState<number>(loadAgentCommandTimeoutSeconds());
   const [pythonPackages, setPythonPackages] = useState<string[]>([]);
@@ -136,6 +139,11 @@ export function SettingsDialog({
     document.documentElement.style.setProperty("--app-ui-scale", String(appUiScale));
     saveAppUiScale(appUiScale);
   }, [appUiScale]);
+
+  useEffect(() => {
+    applyAppContentWidth(appContentWidth);
+    saveAppContentWidth(appContentWidth);
+  }, [appContentWidth]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -475,6 +483,12 @@ export function SettingsDialog({
     else document.documentElement.removeAttribute("data-high-contrast");
   };
 
+  const handleAppFontChoiceChange = (choice: AppFontChoice) => {
+    setAppFontChoice(choice);
+    saveAppFontChoice(choice);
+    applyAppFontChoice(choice);
+  };
+
   const handleAgentWorkspaceSave = async () => {
     const connection = { baseUrl: DEFAULT_AGENT_COMPANION_URL, token: agentToken.trim() };
     setAgentBusy(true);
@@ -642,6 +656,79 @@ export function SettingsDialog({
               <span className="absolute left-1/2 -translate-x-1/2 whitespace-nowrap">Default</span>
               <span className="absolute right-0">Larger</span>
             </div>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold t-ink-strong">Conversation width</h3>
+                <p className="mt-1 text-xs t-ink-muted">Adjust the reading column and composer width.</p>
+              </div>
+              <output className="shrink-0 text-xs font-medium tabular-nums t-ink-muted">{Math.round(appContentWidth * 16)}px</output>
+            </div>
+            <div className="relative mt-3 h-[18px]">
+              <input
+                type="range"
+                min="36"
+                max="60"
+                step="4"
+                value={appContentWidth}
+                aria-label="Conversation width"
+                onChange={(event) => setAppContentWidth(Number(event.target.value))}
+                className="absolute left-0 top-1/2 block h-1.5 w-full -translate-y-1/2 rounded-lg bg-[var(--theme-rule)] appearance-none cursor-pointer accent-[var(--theme-ink-strong)]"
+              />
+            </div>
+            <div className="mt-2 flex justify-between text-[10px] t-ink-faint">
+              <span>Narrow</span>
+              <span>Default</span>
+              <span>Wide</span>
+            </div>
+          </div>
+
+          <div className="rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">
+            <div className="flex items-center justify-between gap-3">
+              <div>
+                <h3 className="text-sm font-semibold t-ink-strong">Interface font</h3>
+                <p className="mt-1 text-xs t-ink-muted">Choose a typeface for NOVA. Code and shell output stay monospaced.</p>
+              </div>
+              <output className="shrink-0 text-xs font-medium t-ink-muted">
+                {APP_FONT_OPTIONS.find((option) => option.value === appFontChoice)?.label ?? "System"}
+              </output>
+            </div>
+            <fieldset className="mt-4">
+              <legend className="sr-only">Interface font</legend>
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {APP_FONT_OPTIONS.map((option) => {
+                  const selected = appFontChoice === option.value;
+                  return (
+                    <label key={option.value} className="cursor-pointer">
+                      <input
+                        type="radio"
+                        name="nova-app-font"
+                        value={option.value}
+                        checked={selected}
+                        onChange={() => handleAppFontChoiceChange(option.value)}
+                        className="peer sr-only"
+                      />
+                      <span
+                        className={cn(
+                          "flex min-h-[88px] flex-col items-center justify-center gap-1 rounded-xl border p-3 text-center transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-[var(--theme-accent)]",
+                          selected
+                            ? "t-fill-15 t-rule-strong"
+                            : "t-panel-3-glass t-rule hover:bg-[color-mix(in_srgb,var(--theme-ink)_8%,transparent)]"
+                        )}
+                      >
+                        <span aria-hidden="true" className="text-xl font-semibold leading-none t-ink-strong" style={{ fontFamily: option.family }}>
+                          Aa
+                        </span>
+                        <span className="mt-1 text-xs font-semibold t-ink-strong">{option.label}</span>
+                        <span className="text-[10px] t-ink-muted">{option.description}</span>
+                      </span>
+                    </label>
+                  );
+                })}
+              </div>
+            </fieldset>
           </div>
 
           <div className="flex items-center justify-between gap-3 rounded-xl border t-rule t-panel-4-glass-50 p-3.5 sm:rounded-2xl sm:p-5">

@@ -200,7 +200,10 @@ function fileToDataUrl(file: File, normalizedMimeType: string): Promise<string> 
   });
 }
 
-function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ type: string }> }) {
+function isProgressOnlyAssistantMessage(
+  message: { role: string; parts: Array<{ type: string }> },
+  showThinkingContext = false
+) {
   const hasWebSearchTool = message.parts.some((part) => {
     const candidate = part as { type?: string; toolName?: string };
     return candidate.type === "tool-webSearch" ||
@@ -227,6 +230,8 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
       (candidate.type === "dynamic-tool" && isSupportedBuiltInAgentToolName(candidate.toolName)) ||
       (typeof candidate.type === "string" && candidate.type.startsWith("tool-") && isSupportedBuiltInAgentToolName(candidate.type.replace(/^tool-/, "")));
   });
+  const hasSearchActivity = message.parts.some((part) => part.type === "data-search");
+  const hasThoughtSearchActivity = showThinkingContext && hasSearchActivity && message.parts.some((part) => part.type === "data-thought");
 
   return (
     message.role === "assistant" &&
@@ -239,7 +244,8 @@ function isProgressOnlyAssistantMessage(message: { role: string; parts: Array<{ 
     ) &&
     !hasActiveText &&
     !hasMeaningfulThought &&
-    !hasAgentToolActivity
+    !hasAgentToolActivity &&
+    !hasThoughtSearchActivity
   );
 }
 
@@ -366,9 +372,16 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
   const [agentMode, setAgentMode] = useState(false);
   const [agentCheckPending, setAgentCheckPending] = useState(false);
   const [agentActivities, setAgentActivities] = useState<AgentActivity[]>([]);
+  const agentActivitiesRef = useRef<AgentActivity[]>(agentActivities);
+  agentActivitiesRef.current = agentActivities;
   const [pendingAgentToolCount, setPendingAgentToolCount] = useState(0);
   const pendingAgentToolCallsRef = useRef(new Set<string>());
   const agentToolAbortControllersRef = useRef(new Map<string, AbortController>());
+  const agentAbortReasonsRef = useRef(new Map<string, {
+    action: "taking-too-long" | "abort";
+    partialOutput: string;
+  }>());
+  const suppressAutomaticToolContinuationRef = useRef(false);
   const [isAutoRetrying, setIsAutoRetrying] = useState(false);
 
   const handleBlurMessagesToggle = () => {
@@ -743,7 +756,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         let output: unknown;
         try {
           if (agentModePreference === "nova-built-in") {
-            const result = await executeBuiltInAgentTool(chatId, toolName, inputRecord) as Record<string, unknown>;
+            const result = await executeBuiltInAgentTool(chatId, toolName, inputRecord, abortController.signal) as Record<string, unknown>;
             output = result;
             const stdout = typeof result.stdout === "string" ? result.stdout : typeof result.content === "string" ? result.content : "";
             updateAgentActivity(toolCallId, {
@@ -787,17 +800,48 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
           output = { ...inputRecord, ok: false, error: message };
           updateAgentActivity(toolCallId, { status: "error", error: message });
         }
+        const abortReason = agentAbortReasonsRef.current.get(toolCallId);
+        if (!abortReason && toolName === "runCommand" && output && typeof output === "object") {
+          const commandResult = output as Record<string, unknown>;
+          if (commandResult.ok === false) {
+            output = {
+              ...commandResult,
+              agentNote: "This command failed, so the user's task is not complete. Use the exit status and output to diagnose it, then immediately run a corrected or compatible alternative command and verify the result. Do not repeat the same failed command unchanged, stop at a narrated plan, or ask the user to confirm this already authorized task. If no available command or access can complete it, state the exact blocker.",
+            };
+          }
+        }
+        if (abortReason) {
+          const baseOutput = output && typeof output === "object"
+            ? output as Record<string, unknown>
+            : inputRecord;
+          const message = abortReason.action === "taking-too-long"
+            ? "Command stopped because it was taking too long."
+            : "Agent run aborted by user.";
+          output = {
+            ...baseOutput,
+            ok: false,
+            error: message,
+            ...(abortReason.action === "taking-too-long"
+              ? {
+                  agentNote: "The user stopped this command because it was taking too long. Do not repeat the same command unchanged. Use any partial output, then choose a faster or narrower command, or modify/fix the command or script to remove the delay, and continue the task. Do not mention this internal note to the user.",
+                  ...(abortReason.partialOutput ? { partialOutput: abortReason.partialOutput } : {}),
+                }
+              : {}),
+          };
+          updateAgentActivity(toolCallId, { status: "error", error: message });
+        }
         try {
           agentToolOutputRef.current?.(toolName, toolCallId, output);
         } finally {
           pendingAgentToolCallsRef.current.delete(toolCallId);
           agentToolAbortControllersRef.current.delete(toolCallId);
+          agentAbortReasonsRef.current.delete(toolCallId);
           setPendingAgentToolCount((count) => Math.max(0, count - 1));
         }
       })();
     },
     sendAutomaticallyWhen: ({ messages }) =>
-      lastAssistantMessageIsCompleteWithToolCalls({ messages }),
+      !suppressAutomaticToolContinuationRef.current && lastAssistantMessageIsCompleteWithToolCalls({ messages }),
   });
 
   const previousChatStatusRef = useRef(status);
@@ -858,6 +902,12 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
         let messageChanged = false;
         const parts = (message.parts as any[]).flatMap((part) => {
+          if (part?.type === "data-thought" && part.data?.status === "thinking") {
+            changed = true;
+            messageChanged = true;
+            return [{ ...part, data: { ...part.data, status: "error" } }];
+          }
+
           const staticToolName = typeof part?.type === "string" && part.type.startsWith("tool-")
             ? part.type.slice("tool-".length)
             : "";
@@ -1071,6 +1121,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
   const startSendWithRetry = useCallback((payload: any) => {
     lastOutgoingRef.current = { type: "send", payload, retryable: false, retryFn: "sendMessage" };
+    suppressAutomaticToolContinuationRef.current = false;
+    agentAbortReasonsRef.current.clear();
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
     lastAssistantActivityKeyRef.current = null;
@@ -1090,6 +1142,8 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
         editedMessageId: retryable ? options?.editedMessageId : undefined,
         retryFn: retryable ? "sendMessage" : "regenerate",
       };
+      suppressAutomaticToolContinuationRef.current = false;
+      agentAbortReasonsRef.current.clear();
       retryAttemptRef.current = 0;
       suppressingErrorRef.current = false;
       lastAssistantActivityKeyRef.current = null;
@@ -1109,6 +1163,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     lastOutgoingRef.current = null;
     retryAttemptRef.current = 0;
     suppressingErrorRef.current = false;
+    suppressAutomaticToolContinuationRef.current = true;
     stoppedMidGenerationRef.current = true;
     setIsAutoRetrying(false);
     for (const controller of agentToolAbortControllersRef.current.values()) controller.abort();
@@ -1118,6 +1173,21 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     lastAssistantIdForStopRef.current = lastAssistant?.id ?? null;
     stop();
   }, [clearStreamTimer, stop]);
+
+  const handleAgentCommandAction = useCallback((
+    toolCallId: string,
+    action: "taking-too-long" | "abort"
+  ) => {
+    const partialOutput = agentActivitiesRef.current.find((activity) => activity.id === toolCallId)?.logs ?? "";
+    agentAbortReasonsRef.current.set(toolCallId, { action, partialOutput });
+
+    if (action === "abort") {
+      handleStop();
+      return;
+    }
+
+    agentToolAbortControllersRef.current.get(toolCallId)?.abort();
+  }, [handleStop]);
 
   useEffect(() => {
     if (hasPaidAccess) {
@@ -1309,15 +1379,15 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
     for (let i = 0; i < messages.length; i++) {
       const message = messages[i];
       if (message.role === "system") continue;
-      if (isProgressOnlyAssistantMessage(message)) continue;
+      if (isProgressOnlyAssistantMessage(message, showThinkingContext)) continue;
       const nextMessage = messages[i + 1];
-      if (isProgressOnlyAssistantMessage(message) && nextMessage?.role === "assistant") {
+      if (isProgressOnlyAssistantMessage(message, showThinkingContext) && nextMessage?.role === "assistant") {
         continue;
       }
       result.push(message);
     }
     return result;
-  }, [messages]);
+  }, [messages, showThinkingContext]);
 
   const visibleMessages = computeVisibleMessages();
   const dedupedVisibleMessages = visibleMessages.filter(
@@ -2149,7 +2219,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             />
           </div>
 
-          <div className="w-full max-w-3xl z-10">
+          <div className="w-full max-w-[var(--app-content-width,48rem)] z-10">
             <div className={cn(landingConfigReady && "nova-welcome-stagger-3")}>
             <ChatInput
               input={input}
@@ -2182,7 +2252,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             />
             </div>
             {!hasPaidAccess && !telegramBonusGranted && !telegramBonusSuccess && (
-              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center justify-between gap-3 rounded-2xl border t-sky-rule t-sky-fill px-4 py-2.5 shadow-lg shadow-[color:var(--theme-sky-fill)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+              <div className={cn("mx-auto mt-4 flex w-full max-w-[var(--app-content-width,48rem)] items-center justify-between gap-3 rounded-2xl border t-sky-rule t-sky-fill px-4 py-2.5 shadow-lg shadow-[color:var(--theme-sky-fill)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
                 <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug t-sky-ink">
                   Join the Telegram group to unlock{" "}
                   <span className="font-semibold t-sky-ink-strong">+{TELEGRAM_BONUS_MESSAGES} messages</span>
@@ -2199,7 +2269,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
               </div>
             )}
             {!hasPaidAccess && telegramBonusSuccess && !telegramBonusGranted && (
-              <div className={cn("mx-auto mt-4 flex w-full max-w-3xl items-center gap-2 rounded-2xl border t-success-deep-rule t-success-deep px-4 py-2.5 shadow-lg shadow-[color:var(--theme-success-deep)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
+              <div className={cn("mx-auto mt-4 flex w-full max-w-[var(--app-content-width,48rem)] items-center gap-2 rounded-2xl border t-success-deep-rule t-success-deep px-4 py-2.5 shadow-lg shadow-[color:var(--theme-success-deep)] backdrop-blur-md", landingConfigReady && "nova-welcome-stagger-3")}>
                 <Check className="h-3.5 w-3.5 shrink-0 t-success-deep-icon" />
                 <p className="min-w-0 text-[11px] sm:text-xs font-medium leading-snug t-success-deep-ink">
                   Telegram bonus unlocked —{" "}
@@ -2291,7 +2361,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
             aria-label="Conversation"
             className="flex-1 overflow-y-auto px-2 sm:px-4 pt-24 sm:pt-20 pb-44 sm:pb-52 sm:scroll-smooth nova-conversation-enter-delayed"
           >
-            <div className="max-w-3xl mx-auto space-y-2 sm:space-y-4">
+            <div className="max-w-[var(--app-content-width,48rem)] mx-auto space-y-2 sm:space-y-4">
               {dedupedVisibleMessages.map((message, i) => {
                 const isLastAssistant = i === dedupedVisibleMessages.length - 1 && message.role === "assistant";
                 const isCurrentStreamingAssistant = isLastAssistant && isTurnBusy;
@@ -2309,6 +2379,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
                     <ChatMessage
                       message={message}
                       agentActivities={isLastAssistant && message.role === "assistant" ? agentActivities : undefined}
+                      onAgentCommandAction={isLastAssistant && message.role === "assistant" ? handleAgentCommandAction : undefined}
                       onRegenerate={
                         message.role === "assistant"
                           ? () => handleRegenerate(message.id)
@@ -2347,7 +2418,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
               
               {displayError && (
-                <div className="flex gap-3 w-full max-w-3xl mx-auto py-3">
+                <div className="flex gap-3 w-full max-w-[var(--app-content-width,48rem)] mx-auto py-3">
                   <div className="flex items-center gap-2.5 text-xs sm:text-sm leading-relaxed t-danger-deep-ink t-danger-deep border t-danger-deep-rule rounded-xl px-4 py-3 backdrop-blur-md shadow-lg shadow-[color:var(--theme-shadow-banner)]">
                     <AlertTriangle className="w-4 h-4 shrink-0 t-danger-deep-ink" />
                     <span>{displayError}</span>
@@ -2369,7 +2440,7 @@ export function ChatView({ chatId, model, modelSettings, onModelChange, onFirstM
 
           
           <div className={cn("absolute bottom-0 left-0 right-0 z-20 pointer-events-none pt-10 pb-3 sm:pb-5 px-2 sm:px-4", temporaryMode ? "t-grad-bottom-alt" : "t-grad-bottom")}>
-            <div className="pointer-events-auto max-w-3xl mx-auto nova-conversation-enter">
+            <div className="pointer-events-auto max-w-[var(--app-content-width,48rem)] mx-auto nova-conversation-enter">
               <ChatInput
                 input={input}
                 onInputChange={setInput}

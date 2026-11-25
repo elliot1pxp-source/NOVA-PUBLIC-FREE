@@ -80,6 +80,9 @@ function notifyPaidTierChange() {
 
 export function openPaidTierDialog() {
   if (typeof window === "undefined") return;
+  if (window.location.pathname !== "/paid-tier") {
+    window.history.pushState({ ...window.history.state, novaOverlay: true }, "", "/paid-tier");
+  }
   window.dispatchEvent(new CustomEvent(PAID_TIER_DIALOG_EVENT));
 }
 

@@ -2,7 +2,8 @@
 
 import { useEffect, useLayoutEffect } from "react";
 import { closeThemeChannel, getThemeBacklightEnabled, useTheme } from "@/lib/theme";
-import { loadAppUiScale, loadHighContrast, loadReduceMotion } from "@/lib/storage";
+import { DEFAULT_APP_CONTENT_WIDTH, loadAppContentWidth, loadAppFontChoice, loadAppUiScale, loadHighContrast, loadReduceMotion } from "@/lib/storage";
+import { applyAppContentWidth, applyAppFontChoice } from "@/lib/appearance";
 
 /**
  * Zero-output mount point for the theme store.
@@ -27,6 +28,8 @@ export function ThemeBoot() {
 
   useLayoutEffect(() => {
     document.documentElement.style.setProperty("--app-ui-scale", String(loadAppUiScale()));
+    applyAppFontChoice(loadAppFontChoice());
+    applyAppContentWidth(loadAppContentWidth() || DEFAULT_APP_CONTENT_WIDTH);
     document.documentElement.setAttribute(
       "data-theme-backlight",
       getThemeBacklightEnabled() ? "on" : "off"
